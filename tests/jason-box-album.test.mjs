@@ -11,7 +11,7 @@ import { promisify } from 'util';
 import ffmpegPath from 'ffmpeg-static';
 import { utworzBoxy, zamontujTrasyBoxow } from '../services/BoxyMuzyki.js';
 import { utworzWydaniaBoxow } from '../services/WydaniaBoxow.js';
-import { utworzJasona, zamontujTrasyJasona, stacjaZUtworuBoxu, albumBoxu, kluczStacji, okladkaZPlikow, naglowekWav, folderWydania, idPlaylistySuno, kluczTytulu, dopasujKlipy, czystyTekst, rozdzialDlaAktu, rozdzialyProzy } from '../services/JasonOrchestrator.js';
+import { utworzJasona, zamontujTrasyJasona, stacjaZUtworuBoxu, albumBoxu, kluczStacji, okladkaZPlikow, naglowekWav, folderWydania, idPlaylistySuno, kluczTytulu, dopasujKlipy, czystyTekst, rozdzialDlaAktu, rozdzialyProzy, odczytajKwestie } from '../services/JasonOrchestrator.js';
 import { czyDlaSparowanych } from '../services/StrazMostu.js';
 
 const uruchom = promisify(execFile);
@@ -379,4 +379,24 @@ test('rozdział Rękopisu dla aktu: po kolejności, bez dziur i bez wyjścia poz
     assert.deepEqual(rozdzialyProzy([{ tytul: 'Rozdział 1', tresc: 'X'.repeat(900) }]).map((x) => x.tytul), ['Rozdział 1']);
     assert.deepEqual(rozdzialyProzy([]), []);
     assert.deepEqual(rozdzialyProzy([{ tytul: 'pusty', tresc: '' }]), []);
+});
+
+// ── 🎭 Kwestie Kaela i Elary ──
+// W Teatrze mówią tylko oni dwoje. Model lubi dokładać didaskalia i komentarz — przepuszczamy wyłącznie kwestie.
+
+test('kwestie z odpowiedzi modelu: tylko Elara i Kael, bez monologu i bez zmyślania', () => {
+    const o = odczytajKwestie(['Here are the lines:', 'Elara: The crack is still there.', 'Kael: I know. I stopped sweeping it.', 'Narrator: they look away'].join('\n'));
+    assert.deepEqual(o, [{ postac: 'elara', tekst: 'The crack is still there.' }, { postac: 'kael', tekst: 'I know. I stopped sweeping it.' }]);
+    assert.deepEqual(odczytajKwestie(['- Elara: „Slow down.”', '— Kael: "I am trying."'].join('\n')),
+        [{ postac: 'elara', tekst: 'Slow down.' }, { postac: 'kael', tekst: 'I am trying.' }], 'myślnik i cudzysłowy zdjęte');
+    // ta sama osoba dwa razy z rzędu = monolog pocięty na kawałki, nie wymiana zdań
+    assert.deepEqual(odczytajKwestie(['Kael: Stay a little.', 'Kael: Please stay.', 'Elara: I am still here.'].join('\n')),
+        [{ postac: 'kael', tekst: 'Stay a little.' }, { postac: 'elara', tekst: 'I am still here.' }]);
+    // nikt inny nie mówi w tym Teatrze
+    assert.deepEqual(odczytajKwestie(['Chronicler: the rain falls', 'Waiter: more coffee?'].join('\n')), []);
+    assert.deepEqual(odczytajKwestie('I cannot help with that.'), []);
+    assert.deepEqual(odczytajKwestie(''), []);
+    assert.equal(odczytajKwestie(['Elara: aaa', 'Kael: bbb', 'Elara: ccc', 'Kael: ddd'].join('\n'), { maks: 2 }).length, 2, 'limit kwestii na akt');
+    assert.ok(odczytajKwestie(`Elara: ${'x'.repeat(400)}`)[0].tekst.length <= 220, 'kwestia przycięta — to ma być zdanie, nie akapit');
+    assert.deepEqual(odczytajKwestie(['<think>plan</think>', 'Elara: Here.'].join('\n')), [{ postac: 'elara', tekst: 'Here.' }], 'myślenie modelu nie wchodzi na scenę');
 });

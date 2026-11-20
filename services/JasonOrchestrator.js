@@ -602,6 +602,26 @@ export function rozdzialyProzy(rozdzialy) {
     return (proza.length ? proza : l).map((r) => ({ tytul: tn(r.tytul, 120), tresc: String(r.tresc).replace(/\r/g, '').trim() }));
 }
 
+/**
+ * 🎭 Kwestie Kaela i Elary z odpowiedzi modelu. Bierzemy WYŁĄCZNIE linie „Imię: tekst” dwojga bohaterów —
+ * wszystko inne (didaskalia, komentarz modelu, trzecia osoba) odpada, bo w Teatrze mówią tylko oni.
+ * Jedna osoba nie mówi dwa razy z rzędu: to wymiana zdań, nie monolog pocięty na kawałki.
+ */
+export function odczytajKwestie(odp, { maks = 3, dlugosc = 220 } = {}) {
+    const out = [];
+    for (const linia of String(odp ?? '').replace(/<think>[\s\S]*?<\/think>/g, '').replace(/[*#_`]/g, '').split(/\n+/)) {
+        const m = /^\s*[-–—•]?\s*(elara|kael)\s*[:：]\s*(.+?)\s*$/i.exec(linia);
+        if (!m) continue;
+        const postac = m[1].toLowerCase();
+        const tekst = tn(m[2].replace(/^[„"'»]|[”"'«]$/g, ''), dlugosc);
+        if (tekst.length < 2) continue;
+        if (out.length && out[out.length - 1].postac === postac) continue;
+        out.push({ postac, tekst });
+        if (out.length >= Math.max(1, Math.min(6, Number(maks) || 3))) break;
+    }
+    return out;
+}
+
 /** Tekst do Spotify / Musixmatch: bez tagów produkcyjnych `[Verse 1 - …]` i etykiet mówców `(Kael:)`; sekcje rozdziela pusta linia. */
 export function czystyTekst(lyrics) {
     const out = [];
@@ -1761,8 +1781,11 @@ export function utworzJasona(cfg) {
                 const glos = lit && lek?.plik && bz(lek.tekst) === bz(lit) ? plikGlosu(lek) : null;
                 const spiew = kto.get(String(sc.sekcja).split(' · ')[0].toLowerCase()) ?? null;
                 // wersy jako kwestie wokalistów (tylko przy narracji literackiej; bez niej zostają ♪ w tekście, jak dotąd)
-                const kwestie = lit ? (sc.wersy ?? []).map((w, ix) => { const g = spiew ? spiew[ix % spiew.length] : 'narrator', lw = k.lektorWersy?.[sc.nr]?.[ix];
+                const spiewane = lit ? (sc.wersy ?? []).map((w, ix) => { const g = spiew ? spiew[ix % spiew.length] : 'narrator', lw = k.lektorWersy?.[sc.nr]?.[ix];
                     return { speaker: g, speakerLabel: GLOSY_WOKALNE[g] ?? 'Kronikarz', text: w, ...(lw?.plik && bz(lw.tekst) === bz(w) ? { audioUrl: plikGlosu(lw) } : {}) }; }) : [];
+                // 🎭 najpierw MÓWIĄ (kwestie Kaela i Elary), potem ŚPIEWAJĄ — tak idzie akt na scenie
+                const mowione = (k.dialogi?.[sc.nr] ?? []).map((q) => ({ speaker: q.postac, speakerLabel: GLOSY_WOKALNE[q.postac] ?? q.postac, text: q.tekst, mowione: true }));
+                const kwestie = [...mowione, ...spiewane];
                 strony.push({ chapterTitle: `Akt ${sc.nr} · ${sc.sekcja}`, imageCaption: sc.sekcja, dialogueLines: kwestie,
                     narrativeText: lit ?? [sc.obraz, sc.wersy.length ? sc.wersy.map((w) => `♪ ${w}`).join('\n') : ''].filter(Boolean).join('\n\n'),
                     ...(glos ? { audioUrl: glos } : {}),
@@ -1888,6 +1911,41 @@ export function utworzJasona(cfg) {
         if (zRekopisu) { const kz = await wczytaj(id); kz.narracjaZ = { serial: tn(serialWej, 160) || kz.teoStory?.serial, rozdzialow: rozdzialy.length, kiedy: new Date().toISOString() }; await zapisz(kz); }
         return { akty: sb.sceny.length, dopisane: n, zRekopisu: zRekopisu ? { rozdzialow: rozdzialy.length, serial: tn(serialWej, 160) || k.teoStory?.serial || null } : null, kampania: await wczytaj(id) };
     }
+    /**
+     * 🎭 Kwestie Kaela i Elary w akcie (Suweren 2026-11-20: „dopisz, by Kael i Elara coś mówili w teatrze”).
+     * Do tej pory Teatr miał narrację Kronikarza i śpiewane wersy — bohaterowie milczeli, bo kanon mówił
+     * „sceny bez słów”. Suweren zmienił kanon, więc dopisujemy IM kwestie: krótkie, z manuskryptu, nie zamiast
+     * narracji tylko obok niej. Model dostaje rozdział prozy, fakty aktu i gotową narrację; oddaje linie
+     * „Elara: …” / „Kael: …”, a `odczytajKwestie` przepuszcza tylko je.
+     */
+    async function dopiszDialogi(id, { odNowa = false, serial: serialWej = null, kwestii = 2 } = {}) {
+        if (!cfg.pisz) throw new Error('Most nie ma podłączonego modelu pisarskiego (Kronikarz).');
+        let k = await wczytaj(id);
+        const sb = k && await czytajStoryboard(k);
+        if (!sb) throw new Error('Kwestie piszę do aktów storyboardu — najpierw „🎬 Projektuj Teledysk w TeO Story”.');
+        const serial = tn(serialWej, 160) || k.narracjaZ?.serial || k.teoStory?.serial;
+        let rozdzialy = [];
+        if (serial && cfg.rekopis) rozdzialy = rozdzialyProzy((await cfg.rekopis(serial))?.rozdzialy ?? []);
+        const ile = Math.max(1, Math.min(4, Number(kwestii) || 2));
+        const system = `You write dialogue for a two-person musical theatre piece. The only speakers are ELARA and KAEL. Answer with EXACTLY ${ile} lines, each on its own line, in this shape:\nElara: <line>\nKael: <line>\nEnglish, present tense, spoken aloud — short (max 14 words), plain, no stage directions, no quotation marks, no narration, no names other than Elara and Kael. They speak to each other in this exact moment of the song; keep to the given scene and manuscript, invent no new events or places. They never say the song's lyric line.`;
+        let n = 0, pominiete = 0;
+        for (const [ix, sc] of sb.sceny.entries()) {
+            k = await wczytaj(id);
+            if (!odNowa && Array.isArray(k.dialogi?.[sc.nr]) && k.dialogi[sc.nr].length) continue;
+            const r = rozdzialy.length ? rozdzialy[rozdzialDlaAktu(ix, sb.sceny.length, rozdzialy.length)] : null;
+            const narr = typeof k.narracja?.[sc.nr] === 'string' ? k.narracja[sc.nr] : '';
+            const prompt = `${r ? `MANUSCRIPT — „${r.tytul}”:\n${tn(r.tresc, 4000)}\n\n` : ''}Act ${sc.nr} · ${sc.sekcja}.\nOn screen: ${sc.obraz}\n${narr ? `What the Chronicler narrates here: ${narr}\n` : ''}${sc.wersy?.length ? `Sung in this act (do NOT repeat it): ${sc.wersy.join(' / ')}\n` : 'This act is instrumental — only their voices.\n'}Write the ${ile} lines now.`;
+            const kwestie = odczytajKwestie(await cfg.pisz(system, prompt), { maks: ile });
+            if (!kwestie.length) { pominiete++; continue; }   // model nie oddał kwestii — akt zostaje bez słów, nic nie zmyślamy
+            k = await wczytaj(id); k.dialogi = { ...(k.dialogi ?? {}), [sc.nr]: kwestie }; await zapisz(k); n++;
+        }
+        const uwagi = [];
+        if (pominiete) uwagi.push(`${pominiete} aktów zostało bez kwestii — model nie oddał linii „Elara:”/„Kael:”, a nie dopisuję ich z niczego.`);
+        if (!rozdzialy.length) uwagi.push('Bez Rękopisu — kwestie powstały z samych faktów aktu; wskaż „serial” z opowieścią, żeby trzymały się prozy.');
+        wiesc(`🎭 Jason: Kael i Elara mówią w „${k.stacja.tytul}” — kwestie w ${n} aktach.`);
+        return { akty: sb.sceny.length, dopisane: n, pominiete, serial: serial ?? null, uwagi, kampania: await wczytaj(id) };
+    }
+
     /** Żywa Księga z Opodysku w Wypożyczalni — NIEWYSTAWIONA (widać ją w Dzienniku Żywych Wpisów; do portalu trafia dopiero po „wystaw”). */
     async function zlozKsiege(id, { tier: tierWej = null, cenaEur: cenaWej = null, wystaw = false } = {}) {
         const k = await wczytaj(id);
@@ -1900,7 +1958,9 @@ export function utworzJasona(cfg) {
         const book = { id: `zk-opodysk-${String(k.stacja.nr).padStart(2, '0')}-${slugKsiegi(k.stacja.tytul)}`, title: k.stacja.tytul, subtitle: `${k.artysci.join(' & ')} · ${k.album}`,
             author: k.artysci.join(' & '), narrator: 'Kronikarz', language: 'en', sourceType: 'zywa-ksiega', pages: strony,
             // 🎭 obsada głosów księgi: narracja = Kronikarz (George), wersy śpiewane = Elara i Kael (Voice Cast 0.00G)
-            characters: ['elara', 'kael'].filter((g) => k.artysci.some((a) => String(a).toLowerCase().includes(g))).map((g) => ({ id: g, name: GLOSY_WOKALNE[g], role: 'wokal' })) };
+            // 🎭 obsada = kto NAPRAWDĘ odzywa się w księdze: wokaliści z nazwy artysty + bohaterowie z kwestii
+            characters: ['elara', 'kael'].filter((g) => k.artysci.some((a) => String(a).toLowerCase().includes(g)) || Object.values(k.dialogi ?? {}).some((q) => q.some((x) => x.postac === g)))
+                .map((g) => ({ id: g, name: GLOSY_WOKALNE[g], role: 'wokal' })) };
         const live = spotifyLive(k, await ustawienia());
         if (live) book.spotify = { url: live.url };
         book.opodysk = await opodyskMeta(k, sb);
@@ -2265,7 +2325,7 @@ export function utworzJasona(cfg) {
         decyduj: (id, akcja, { powod } = {}) => (akcja === 'okladka' ? przerysujOkladke(id) : akcja === 'spotify' ? przygotujSpotify(id) : akcja === 'bez-spotify' ? pominSpotify(id) : rozstrzygnij(id, akcja, { powod })),
     };
 
-    return { wykonaj, ponow, rozstrzygnij, przerysujOkladke, importujBox, boxyDoImportu, tekstyZSuno, zdejmijTeksty, _czekajOkladki: (id) => rysowane.get(id) ?? Promise.resolve(), przygotujSpotify, pominSpotify, otworzFolder, teoStory, storyboard, kadrSceny, sciezkaKadru, opodysk, pokazOpodysk, sciezkaOpodysku, zapiszPartyture, sciezkaPartytury, ustawLektora, ustawAtmosfere, glosyKampanii, zlozKsiege, zlozManuskrypt, zlozKsiegeIManuskrypt, zlozWszystkieKsiegi, wystawWszystkie, wzbogacNarracje, podepnijTeledysk, ustawGlosWersa, opisKarty, wycofajDubleStacji, zapiszCanvas, sciezkaCanvasu, synchronizujSpotify, spotifyLive, sciezkaManuskryptu, kodPergaminu, zapiszPergamin, sciezkaPergaminu, wydajDoWypozyczalni, wydajAlbum, plikZAdresu, sciezkaAudio, opodyski, ustaw, gablota, dodajDoGabloty, zmienWGablocie, usunZGabloty, _czekajKolejki: () => kolejka, stacje, dodajStacje, usunStacje, sciezkaWydania, ustawienia, ustawDystrybutora, lista, kampania: wczytaj, glosy: listaGlosow, sciezkaOkladki, zrodloIzby, _czekaj: (id) => wRobocie.get(id) ?? Promise.resolve() };
+    return { wykonaj, ponow, rozstrzygnij, przerysujOkladke, importujBox, boxyDoImportu, tekstyZSuno, zdejmijTeksty, _czekajOkladki: (id) => rysowane.get(id) ?? Promise.resolve(), przygotujSpotify, pominSpotify, otworzFolder, teoStory, storyboard, kadrSceny, sciezkaKadru, opodysk, pokazOpodysk, sciezkaOpodysku, zapiszPartyture, sciezkaPartytury, dopiszDialogi, ustawLektora, ustawAtmosfere, glosyKampanii, zlozKsiege, zlozManuskrypt, zlozKsiegeIManuskrypt, zlozWszystkieKsiegi, wystawWszystkie, wzbogacNarracje, podepnijTeledysk, ustawGlosWersa, opisKarty, wycofajDubleStacji, zapiszCanvas, sciezkaCanvasu, synchronizujSpotify, spotifyLive, sciezkaManuskryptu, kodPergaminu, zapiszPergamin, sciezkaPergaminu, wydajDoWypozyczalni, wydajAlbum, plikZAdresu, sciezkaAudio, opodyski, ustaw, gablota, dodajDoGabloty, zmienWGablocie, usunZGabloty, _czekajKolejki: () => kolejka, stacje, dodajStacje, usunStacje, sciezkaWydania, ustawienia, ustawDystrybutora, lista, kampania: wczytaj, glosy: listaGlosow, sciezkaOkladki, zrodloIzby, _czekaj: (id) => wRobocie.get(id) ?? Promise.resolve() };
 }
 
 /** Trasy. `dostep(req, res)` = maszyna albo sparowany telefon (Stół Narad w StoL); Straż wpuszcza z telefonu tylko start i odczyt. */
@@ -2365,6 +2425,9 @@ export function zamontujTrasyJasona(app, J, { dostep = async () => ({ urzadzenie
     app.post('/api/jason/kampanie/:id/ksiega', async (req, res) => { try { res.json({ success: true, ...(await J.zlozKsiegeIManuskrypt(req.params.id)) }); } catch (e) { blad(res, e); } });
     // ✍️ bogata narracja aktów (model Kronikarza, tylko z faktów storyboardu) i 🎬 teledysk z Tablicy Produkcji podpięty do Opodysku
     app.post('/api/jason/kampanie/:id/narracja', async (req, res) => { try { const w = await J.wzbogacNarracje(req.params.id, { odNowa: req.body?.odNowa === true, zRekopisu: req.body?.zRekopisu === true, serial: req.body?.serial ?? null }); res.json({ success: true, akty: w.akty, dopisane: w.dopisane, zRekopisu: w.zRekopisu, narracja: w.kampania.narracja ?? {} }); } catch (e) { blad(res, e); } });
+    app.post('/api/jason/kampanie/:id/dialogi', async (req, res) => {
+        try { const w = await J.dopiszDialogi(req.params.id, { odNowa: req.body?.odNowa === true, serial: req.body?.serial ?? null, kwestii: req.body?.kwestii }); res.json({ success: true, akty: w.akty, dopisane: w.dopisane, pominiete: w.pominiete, serial: w.serial, uwagi: w.uwagi, dialogi: w.kampania.dialogi ?? {} }); } catch (e) { blad(res, e); }
+    });
     app.post('/api/jason/kampanie/:id/teledysk', async (req, res) => { try { const k = await J.podepnijTeledysk(req.params.id, req.body?.plik); res.json({ success: true, teledysk: k.teledysk }); } catch (e) { blad(res, e); } });
     // 📝 własny opis karty każdej stacji (model Kronikarza) — `POST /api/jason/opodyski/opisy {odNowa?}`
     app.post('/api/jason/opodyski/opisy', async (req, res) => { try { const wyn = []; const widziane = new Set(); for (const k of await J.lista()) { if (k.stan !== 'przyjeta' || !k.spotify || widziane.has(k.stacja.nr)) continue; widziane.add(k.stacja.nr); wyn.push({ nr: k.stacja.nr, opis: await J.opisKarty(k.id, { odNowa: req.body?.odNowa === true }) }); } res.json({ success: true, opisy: wyn.sort((a, b) => a.nr - b.nr) }); } catch (e) { blad(res, e); } });
