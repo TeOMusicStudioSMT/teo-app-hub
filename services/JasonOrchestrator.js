@@ -1288,11 +1288,15 @@ export function utworzJasona(cfg) {
         await fs.rename(tmp, plikBoxowSuno).catch(async () => { await fs.copyFile(tmp, plikBoxowSuno); await fs.rm(tmp, { force: true }); });
     }
 
-    /** Najdłuższe słowo tytułu — ostatnia szansa, gdy w Suno utwór nazywa się trochę inaczej („Maind Flame” ↔ „Mind Flame”). */
-    const najdluzszeSlowo = (t) => (kluczTytulu(t).split(' ').filter((w) => w.length >= 4).sort((a, b) => b.length - a.length)[0] ?? '');
+    /**
+     * Słowa tytułu do szukania, od najdłuższego — gdy w Suno utwór nazywa się trochę inaczej.
+     * Na żywo: „Maind Flame” na dysku ↔ „Mind Flame” w Suno. Szukanie po „maind” nie oddaje NIC,
+     * więc jedno słowo nie wystarczy — próbujemy po kolei każdego, dopóki któreś czegoś nie znajdzie.
+     */
+    const slowaTytulu = (t) => kluczTytulu(t).split(' ').filter((w) => w.length >= 4).sort((a, b) => b.length - a.length);
     /** Biblioteka konta Suno (`library-search`, bez kredytów) — dla stacji, których nie ma w playliście. */
     async function szukajWBibliotece(tytul) {
-        const zapytania = [...new Set([tn(tytul, 80), najdluzszeSlowo(tytul)].filter(Boolean))];
+        const zapytania = [...new Set([tn(tytul, 80), ...slowaTytulu(tytul)].filter(Boolean))].slice(0, 4);
         for (const query of zapytania) {
             const d = daneWyniku((await cfg.suno.wywolaj('library-search', { query, limit: 20 }, { zapisz: false })).wynik);
             const items = Array.isArray(d.items) ? d.items : Array.isArray(d.clips) ? d.clips : [];
