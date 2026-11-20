@@ -520,7 +520,11 @@ export function kluczTytulu(t) {
  * a sekunda w sekundę zgadza się tylko ten sam nagrany utwór. Tytuł jest rozjemcą, gdy długości są bliskie.
  * Każdy klip trafia do najwyżej jednej stacji; czego nie da się rozstrzygnąć, zostaje NIEDOPASOWANE z powodem.
  */
-export function dopasujKlipy(stacje, klipy, { tolerancja = 2, przewaga = 0.3 } = {}) {
+export function dopasujKlipy(stacje, klipy, { tolerancja = 2, przewaga = 0.3, obceTytuly = [] } = {}) {
+    // Klucze tytułów WSZYSTKICH stacji albumu. Długość potrafi się powtórzyć między różnymi utworami
+    // (Box 03 na żywo: „The EnD oF List” 136,6 s i inne podejście do „Connect” też 136,6 s), więc klip
+    // nazwany jak INNA stacja nie wchodzi tu na samą długość — to byłby cudzy tekst pod cudzym tytułem.
+    const obce = [...stacje.map((x) => kluczTytulu(x.tytul)), ...obceTytuly.map((x) => kluczTytulu(x))].filter(Boolean);
     const k = (Array.isArray(klipy) ? klipy : []).map((x, i) => ({
         i, id: x?.id ?? null, tytul: tn(x?.title, 200), klucz: kluczTytulu(x?.title),
         sekundy: Number(x?.metadata?.duration) || null, zajety: false,
@@ -546,8 +550,14 @@ export function dopasujKlipy(stacje, klipy, { tolerancja = 2, przewaga = 0.3 } =
             wziete.set(para.nr, { x: null, powod: `dwa klipy równie blisko tej długości („${para.x.tytul}” i „${rywal.x.tytul}”), a tytuł nie rozstrzyga — nie zgaduję` });
             continue;
         }
+        const zgodnyTytul = pasujeTytul(para.x.klucz, klucz);
+        const cudzy = !zgodnyTytul && obce.find((o) => o !== klucz && pasujeTytul(para.x.klucz, o));
+        if (cudzy) {
+            wziete.set(para.nr, { x: null, powod: `klip „${para.x.tytul}” ma tę długość, ale nazywa się jak inny utwór albumu („${cudzy}”) — nie podstawiam cudzego tekstu` });
+            continue;
+        }
         para.x.zajety = true;
-        wziete.set(para.nr, { x: para.x, po: pasujeTytul(para.x.klucz, klucz) ? 'długości i tytule' : 'długości', roznica: Math.round(para.d * 10) / 10 });
+        wziete.set(para.nr, { x: para.x, po: zgodnyTytul ? 'długości i tytule' : 'długości', roznica: Math.round(para.d * 10) / 10 });
     }
 
     // Co zostało bez długości (albo bez pary w tolerancji) — ostatnia szansa po tytule
@@ -1278,8 +1288,21 @@ export function utworzJasona(cfg) {
         await fs.rename(tmp, plikBoxowSuno).catch(async () => { await fs.copyFile(tmp, plikBoxowSuno); await fs.rm(tmp, { force: true }); });
     }
 
+    /** Najdłuższe słowo tytułu — ostatnia szansa, gdy w Suno utwór nazywa się trochę inaczej („Maind Flame” ↔ „Mind Flame”). */
+    const najdluzszeSlowo = (t) => (kluczTytulu(t).split(' ').filter((w) => w.length >= 4).sort((a, b) => b.length - a.length)[0] ?? '');
+    /** Biblioteka konta Suno (`library-search`, bez kredytów) — dla stacji, których nie ma w playliście. */
+    async function szukajWBibliotece(tytul) {
+        const zapytania = [...new Set([tn(tytul, 80), najdluzszeSlowo(tytul)].filter(Boolean))];
+        for (const query of zapytania) {
+            const d = daneWyniku((await cfg.suno.wywolaj('library-search', { query, limit: 20 }, { zapisz: false })).wynik);
+            const items = Array.isArray(d.items) ? d.items : Array.isArray(d.clips) ? d.clips : [];
+            if (items.length) return { items, query };
+        }
+        return { items: [], query: zapytania[0] ?? '' };
+    }
+
     const teksciarze = new Set();
-    async function tekstyZSuno(boxId, { playlista = null, okladki = true, nadpisz = false } = {}) {
+    async function tekstyZSuno(boxId, { playlista = null, okladki = true, nadpisz = false, zBiblioteki = true } = {}) {
         if (!cfg.suno?.wywolaj) throw new Error('Most nie ma podłączonego Suno MCP.');
         const box = String(boxId);
         const idP = idPlaylistySuno(playlista) ?? (await playlistyBoxow())[box] ?? null;
@@ -1300,12 +1323,25 @@ export function utworzJasona(cfg) {
             const klipy = Array.isArray(d.items) ? d.items : Array.isArray(d.clips) ? d.clips : [];
             if (!klipy.length) throw new Error('Ta playlista Suno nie oddała żadnego utworu (sprawdź adres i czy należy do konta Katedry).');
 
-            const { dopasowane, nieuzyte } = dopasujKlipy(stacje.map((k) => ({ nr: k.stacja.nr, tytul: k.stacja.tytul, sekundy: k.spotify?.master?.sekundy ?? null })), klipy);
+            const wszystkieTytuly = wszystkie.map((k) => k.stacja.tytul);
+            const doStacji = (k) => ({ nr: k.stacja.nr, tytul: k.stacja.tytul, sekundy: k.spotify?.master?.sekundy ?? null });
+            const { dopasowane, nieuzyte } = dopasujKlipy(stacje.map(doStacji), klipy, { obceTytuly: wszystkieTytuly });
             const zrobione = [], bez = [], bledy = [];
             for (const m of dopasowane) {
                 const k = stacje.find((x) => x.stacja.nr === m.nr);
-                if (!m.klip) { bez.push({ nr: m.nr, tytul: m.tytul, powod: m.powod }); continue; }
-                try { zrobione.push(await tekstDoStacji(k, m, idP, okladki)); }
+                let dop = m;
+                // Playlista nie zna tego utworu? Pytamy BIBLIOTEKĘ konta po tytule (też bez kredytów) i bierzemy
+                // tylko klip, którego długość zgadza się co do sekundy — sam tytuł w Suno bywa inny.
+                if (!dop.klip && (k.spotify?.master?.sekundy ?? null) && zBiblioteki) {
+                    try {
+                        const { items, query } = await szukajWBibliotece(k.stacja.tytul);
+                        const r = dopasujKlipy([doStacji(k)], items, { tolerancja: 1, obceTytuly: wszystkieTytuly })?.dopasowane?.[0];
+                        if (r?.klip) dop = { ...r, po: `${r.po} (biblioteka: „${query}”)` };
+                        else if (items.length) dop = { ...dop, powod: `${dop.powod}; w bibliotece po „${query}” też nie — ${tn(r?.powod ?? '', 120)}` };
+                    } catch (e) { bledy.push(`Stacja ${m.nr} „${m.tytul}”: biblioteka — ${tn(e.message, 160)}`); }
+                }
+                if (!dop.klip) { bez.push({ nr: m.nr, tytul: m.tytul, powod: dop.powod }); continue; }
+                try { zrobione.push(await tekstDoStacji(k, dop, idP, okladki)); }
                 catch (e) { bledy.push(`Stacja ${m.nr} „${m.tytul}”: ${tn(e.message, 200)}`); }
             }
             await zapamietajPlayliste(box, idP);
@@ -1348,6 +1384,28 @@ export function utworzJasona(cfg) {
             tekst: !!tekst, znakow: tekst.length, styl: !!styl, okladka, url: k.suno.url };
     }
 
+    /**
+     * 🧹 Zdjęcie tekstu ze stacji — gdy dopasowanie okazało się cudze. Tekst, styl z Suno i `lyrics_clean.txt`
+     * znikają, DŹWIĘK I OKŁADKA ZOSTAJĄ (to osobne rzeczy, a plik na dysku jest dalej ten sam).
+     */
+    async function zdejmijTeksty(boxId, nry = []) {
+        const box = String(boxId);
+        const chce = new Set((Array.isArray(nry) ? nry : [nry]).map((x) => Number(x)).filter((x) => x > 0));
+        if (!chce.size) throw new Error('Podaj numery stacji, z których zdjąć tekst.');
+        const zdjete = [];
+        for (const k of (await lista()).filter((x) => x.zBoxu?.box === box && chce.has(Number(x.stacja?.nr)))) {
+            const kat = sciezkaWydania(k);
+            if (kat) await fs.rm(path.join(kat, 'lyrics_clean.txt'), { force: true });
+            k.stacja = { ...k.stacja, lyrics: '', styl: '' };
+            delete k.suno;
+            await zapisz(k);
+            await odswiezPaczkeTekstem(k);
+            zdjete.push({ nr: k.stacja.nr, tytul: k.stacja.tytul });
+        }
+        if (!zdjete.length) throw Object.assign(new Error('Żadna stacja tego Boxu nie ma takich numerów.'), { kod: 404 });
+        return { box, zdjete };
+    }
+
     /** Paczka wydawnicza po dopisaniu tekstu: `lyrics_clean.txt`, okładka i metadane — bez ruszania dźwięku. */
     async function odswiezPaczkeTekstem(k, { okladka = false } = {}) {
         const kat = sciezkaWydania(k);
@@ -1358,7 +1416,12 @@ export function utworzJasona(cfg) {
             await fs.writeFile(path.join(kat, 'lyrics_clean.txt'), `${tekst}\n`, 'utf8');
             if (!pliki.includes('lyrics_clean.txt')) pliki.push('lyrics_clean.txt');
             uwagi.push(`lyrics_clean.txt z konta Suno (klip ${k.suno?.klip ?? '—'}) — bez tagów produkcyjnych.`);
-        } else uwagi.push('Bez lyrics_clean.txt — ten klip nie ma tekstu w Suno (instrumental albo utwór z opisu).');
+        } else {
+            // tekst zdjęty albo go nie było — plik znika też ze SPISU paczki, żeby metadane nie obiecywały czegoś, czego nie ma
+            const i = pliki.indexOf('lyrics_clean.txt');
+            if (i >= 0) pliki.splice(i, 1);
+            uwagi.push('Bez lyrics_clean.txt — ten klip nie ma tekstu w Suno (instrumental albo utwór z opisu).');
+        }
         if (okladka) {
             const o = await coverWydania(k, kat).catch(() => null);
             if (o) {
@@ -2134,7 +2197,7 @@ export function utworzJasona(cfg) {
         decyduj: (id, akcja, { powod } = {}) => (akcja === 'okladka' ? przerysujOkladke(id) : akcja === 'spotify' ? przygotujSpotify(id) : akcja === 'bez-spotify' ? pominSpotify(id) : rozstrzygnij(id, akcja, { powod })),
     };
 
-    return { wykonaj, ponow, rozstrzygnij, przerysujOkladke, importujBox, boxyDoImportu, tekstyZSuno, _czekajOkladki: (id) => rysowane.get(id) ?? Promise.resolve(), przygotujSpotify, pominSpotify, otworzFolder, teoStory, storyboard, kadrSceny, sciezkaKadru, opodysk, pokazOpodysk, sciezkaOpodysku, zapiszPartyture, sciezkaPartytury, ustawLektora, ustawAtmosfere, glosyKampanii, zlozKsiege, zlozManuskrypt, zlozKsiegeIManuskrypt, zlozWszystkieKsiegi, wystawWszystkie, wzbogacNarracje, podepnijTeledysk, ustawGlosWersa, opisKarty, wycofajDubleStacji, zapiszCanvas, sciezkaCanvasu, synchronizujSpotify, spotifyLive, sciezkaManuskryptu, kodPergaminu, zapiszPergamin, sciezkaPergaminu, wydajDoWypozyczalni, wydajAlbum, plikZAdresu, sciezkaAudio, opodyski, ustaw, gablota, dodajDoGabloty, zmienWGablocie, usunZGabloty, _czekajKolejki: () => kolejka, stacje, dodajStacje, usunStacje, sciezkaWydania, ustawienia, ustawDystrybutora, lista, kampania: wczytaj, glosy: listaGlosow, sciezkaOkladki, zrodloIzby, _czekaj: (id) => wRobocie.get(id) ?? Promise.resolve() };
+    return { wykonaj, ponow, rozstrzygnij, przerysujOkladke, importujBox, boxyDoImportu, tekstyZSuno, zdejmijTeksty, _czekajOkladki: (id) => rysowane.get(id) ?? Promise.resolve(), przygotujSpotify, pominSpotify, otworzFolder, teoStory, storyboard, kadrSceny, sciezkaKadru, opodysk, pokazOpodysk, sciezkaOpodysku, zapiszPartyture, sciezkaPartytury, ustawLektora, ustawAtmosfere, glosyKampanii, zlozKsiege, zlozManuskrypt, zlozKsiegeIManuskrypt, zlozWszystkieKsiegi, wystawWszystkie, wzbogacNarracje, podepnijTeledysk, ustawGlosWersa, opisKarty, wycofajDubleStacji, zapiszCanvas, sciezkaCanvasu, synchronizujSpotify, spotifyLive, sciezkaManuskryptu, kodPergaminu, zapiszPergamin, sciezkaPergaminu, wydajDoWypozyczalni, wydajAlbum, plikZAdresu, sciezkaAudio, opodyski, ustaw, gablota, dodajDoGabloty, zmienWGablocie, usunZGabloty, _czekajKolejki: () => kolejka, stacje, dodajStacje, usunStacje, sciezkaWydania, ustawienia, ustawDystrybutora, lista, kampania: wczytaj, glosy: listaGlosow, sciezkaOkladki, zrodloIzby, _czekaj: (id) => wRobocie.get(id) ?? Promise.resolve() };
 }
 
 /** Trasy. `dostep(req, res)` = maszyna albo sparowany telefon (Stół Narad w StoL); Straż wpuszcza z telefonu tylko start i odczyt. */
@@ -2152,6 +2215,10 @@ export function zamontujTrasyJasona(app, J, { dostep = async () => ({ urzadzenie
     app.post('/api/jason/boxy/:box/teksty', async (req, res) => {
         const d = await dostep(req, res); if (!d) return;
         try { res.json({ success: true, ...(await J.tekstyZSuno(req.params.box, { playlista: req.body?.playlista ?? null, okladki: req.body?.okladki !== false, nadpisz: req.body?.nadpisz === true })) }); } catch (e) { blad(res, e); }
+    });
+    app.post('/api/jason/boxy/:box/teksty/zdejmij', async (req, res) => {
+        const d = await dostep(req, res); if (!d) return;
+        try { res.json({ success: true, ...(await J.zdejmijTeksty(req.params.box, req.body?.stacje ?? [])) }); } catch (e) { blad(res, e); }
     });
     app.post('/api/jason/boxy/:box/import', async (req, res) => {
         const d = await dostep(req, res); if (!d) return;

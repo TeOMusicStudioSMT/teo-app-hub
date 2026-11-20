@@ -218,6 +218,17 @@ test('adres playlisty, klucz tytułu i dopasowanie klipów po długości', () =>
             { id: 'b', title: 'TeOello - Sanctuary', metadata: { duration: 186.76 } }]);
     assert.deepEqual(sasiedzi.dopasowane.map((x) => [x.nr, x.klip?.id ?? null]), [[1, 'a'], [3, 'b']]);
     assert.equal(kluczTytulu('TeOello - Onyks (Orion SMT) (C)'), 'onyks orion smt c', 'prefiks wykonawcy zdjęty — inaczej tytuł nic nie rozstrzyga');
+
+    // 📻 Box 03 na żywo, drugi błąd: w dużej playliście INNE podejście do „Connect” trwa dokładnie tyle,
+    // co „The EnD oF List”. Sama długość podstawiłaby cudzy tekst pod cudzym tytułem.
+    const cudzy = dopasujKlipy([{ nr: 11, tytul: 'The EnD oF List', sekundy: 136.6 }],
+        [{ id: 'zly', title: 'TeOello - Connect (Orion SMT)', metadata: { duration: 136.6 } }],
+        { obceTytuly: ['Connect', 'GaMe'] });
+    assert.equal(cudzy.dopasowane[0].klip, null);
+    assert.match(cudzy.dopasowane[0].powod, /nazywa się jak inny utwór albumu/);
+    const wlasciwy = dopasujKlipy([{ nr: 11, tytul: 'The EnD oF List', sekundy: 136.6 }],
+        [{ id: 'ok', title: 'TeOello - The EnD oF List (A)', metadata: { duration: 136.6 } }], { obceTytuly: ['Connect'] });
+    assert.equal(wlasciwy.dopasowane[0].klip.id, 'ok');
     // każdy klip trafia do najwyżej jednej stacji
     const raz = dopasujKlipy([{ nr: 1, tytul: 'A', sekundy: 100 }, { nr: 2, tytul: 'B', sekundy: 100 }], [{ id: 'x', title: 'A', metadata: { duration: 100 } }]);
     assert.equal(raz.dopasowane[0].klip.id, 'x');
@@ -290,6 +301,44 @@ test('teksty z Suno trafiają do stacji i do paczki — bez kredytów i bez pobi
 
         // bez adresu bierzemy zapamiętaną playlistę
         assert.equal((await J.tekstyZSuno('proba', { okladki: false })).playlista, '694b5d22-a76b-4121-b5fe-f39e7075b484');
+    } finally { await fs.rm(tmp, { recursive: true, force: true }); }
+});
+
+test('czego nie ma w playliście, szukamy w bibliotece konta; zły tekst da się zdjąć', async () => {
+    const tekstMcp = (o) => ({ content: [{ type: 'text', text: JSON.stringify(o) }] });
+    const zapytania = [];
+    const suno = {
+        async wywolaj(nazwa, args, opcje = {}) {
+            if (nazwa === 'playlists-list-clips') return { wynik: tekstMcp({ items: [{ id: 'k1', title: '1. Pierwsza', metadata: { duration: 1.0 } }] }), utwory: [] };
+            if (nazwa === 'library-search') { zapytania.push(args.query); return { wynik: tekstMcp({ items: [{ id: 'bib', title: 'Album - Druga (A)', metadata: { duration: 1.0 } }] }), utwory: [] };
+            }
+            if (nazwa === 'audio-retrieve') return { wynik: tekstMcp({ id: args.id, song_url: `https://suno.com/song/${args.id}`, metadata: { duration: 1.0, lyrics: `tekst ${args.id}`, style: 'Styl' } }), utwory: [] };
+            throw new Error(`atrapa nie zna ${nazwa}`);
+        },
+    };
+    const { tmp, muzyka, Boxy, Wydania } = await katedra({ okladka: false });
+    const J = utworzJasona({ katalog: tmp, katalogMuzyki: muzyka, ffmpeg: ffmpegPath, uruchom, suno, boxy: () => Boxy, wydaniaBoxow: () => Wydania });
+    try {
+        await J.importujBox('proba');
+        const w = await J.tekstyZSuno('proba', { playlista: '694b5d22-a76b-4121-b5fe-f39e7075b484', okladki: false });
+        assert.equal(w.zrobione.length, 2);
+        const zBib = w.zrobione.find((x) => x.nr === 2);
+        assert.match(zBib.po, /biblioteka/, 'stacja spoza playlisty znaleziona w bibliotece konta');
+        assert.ok(zapytania.length, 'biblioteka naprawdę pytana');
+
+        const k2 = (await J.lista()).find((k) => k.zBoxu && k.stacja.nr === 2);
+        assert.equal(k2.stacja.lyrics, 'tekst bib');
+        assert.ok(k2.spotify.pliki.includes('lyrics_clean.txt'));
+
+        // 🧹 zdjęcie tekstu: znika tekst, styl i plik — dźwięk zostaje
+        const z = await J.zdejmijTeksty('proba', [2]);
+        assert.deepEqual(z.zdjete.map((x) => x.nr), [2]);
+        const po = (await J.lista()).find((k) => k.zBoxu && k.stacja.nr === 2);
+        assert.equal(po.stacja.lyrics, '');
+        assert.equal(po.suno, undefined);
+        assert.ok(!po.spotify.pliki.includes('lyrics_clean.txt'));
+        assert.ok(po.spotify.master.sekundy > 0, 'dźwięk paczki nietknięty');
+        await assert.rejects(() => J.zdejmijTeksty('proba', [99]), /takich numer/);
     } finally { await fs.rm(tmp, { recursive: true, force: true }); }
 });
 
