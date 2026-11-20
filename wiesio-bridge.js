@@ -9632,6 +9632,10 @@ zamontujTrasyElevenLabs(app, ElevenLabs, {
         if (miejsce?.rodzaj === 'opodysk' && cel.scena && cel.wers != null) { await Jason.ustawGlosWersa(miejsce.id, cel.scena, cel.wers, { plik: wynik.nazwa, rola: zlecenie.rola ?? 'elara', tekst: zlecenie.tekst ?? '' }); return { wers: true }; }
         if (miejsce?.rodzaj === 'opodysk' && cel.scena) { await Jason.ustawLektora(miejsce.id, cel.scena, { plik: wynik.nazwa, rola: zlecenie.rola ?? 'kronikarz', tekst: zlecenie.tekst ?? (zlecenie.segmenty ?? []).map((x) => x.tekst).join(' '), glosy: wynik.glosy }); return { scena: Number(cel.scena) }; }
         if (miejsce?.rodzaj === 'wpis' && cel.wpis) return { wpis: await KsiegaWielowymiarowa.ustawAudio(miejsce.id, String(cel.wpis), wynik.plik) };
+        // 📚 Żywa Księga Wypożyczalni (także PRZEKŁAD — `cel.jezyk`): nagranie od razu ląduje przy stronie albo kwestii.
+        // Bez tego plik leżał w archiwum głosów, a księga dalej mówiła głosem przeglądarki — trasa `audio-strony`
+        // przyjmuje tylko adresy, które Katedra umie rozpisać na plik, a archiwum ElevenLabs nie jest jednym z nich.
+        if (miejsce?.rodzaj === 'ksiega' && cel.strona != null) return { strona: await Wypozyczalnia.dodajAudioStrony(miejsce.id, { jezyk: cel.jezyk ?? null, strona: cel.strona, wers: cel.wers ?? null, plik: wynik.plik }) };
         return null;
     },
     poEfekcie: async ({ miejsce, cel, wynik }) => (miejsce?.rodzaj === 'opodysk' && cel.atmosfera ? { atmosfera: await Jason.ustawAtmosfere(miejsce.id, { plik: wynik.nazwa, opis: wynik.opis, sekundy: wynik.sekundy, petla: wynik.petla }) } : null),
