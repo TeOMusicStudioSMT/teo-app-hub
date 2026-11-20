@@ -11,7 +11,7 @@ import { promisify } from 'util';
 import ffmpegPath from 'ffmpeg-static';
 import { utworzBoxy, zamontujTrasyBoxow } from '../services/BoxyMuzyki.js';
 import { utworzWydaniaBoxow } from '../services/WydaniaBoxow.js';
-import { utworzJasona, zamontujTrasyJasona, stacjaZUtworuBoxu, albumBoxu, kluczStacji, okladkaZPlikow, naglowekWav, folderWydania } from '../services/JasonOrchestrator.js';
+import { utworzJasona, zamontujTrasyJasona, stacjaZUtworuBoxu, albumBoxu, kluczStacji, okladkaZPlikow, naglowekWav, folderWydania, idPlaylistySuno, kluczTytulu, dopasujKlipy, czystyTekst } from '../services/JasonOrchestrator.js';
 import { czyDlaSparowanych } from '../services/StrazMostu.js';
 
 const uruchom = promisify(execFile);
@@ -174,4 +174,120 @@ test('trasy: spis Boxów i wciągnięcie przez HTTP', async () => {
         assert.equal(r.status, 404);
         assert.equal((await (await fetch(`${baza}/api/jason/boxy`)).json()).boxy[0].zPaczka, 2);
     } finally { srv.close(); await fs.rm(tmp, { recursive: true, force: true }); }
+});
+
+// ── 📝 Teksty z konta Suno do stacji Boxu ──
+// Utwór z Boxu to plik na dysku: tekstu Katedra nie zna, więc storyboard miał jedno ujęcie.
+// Dopasowanie idzie po DŁUGOŚCI (tytuł w Suno bywa inny: „Matryca Zero” ↔ „Matrix Zero”).
+
+test('adres playlisty, klucz tytułu i dopasowanie klipów po długości', () => {
+    assert.equal(idPlaylistySuno('https://suno.com/playlist/694b5d22-a76b-4121-b5fe-f39e7075b484'), '694b5d22-a76b-4121-b5fe-f39e7075b484');
+    assert.equal(idPlaylistySuno('694B5D22-A76B-4121-B5FE-F39E7075B484'), '694b5d22-a76b-4121-b5fe-f39e7075b484');
+    assert.equal(idPlaylistySuno('https://suno.com/playlist/nie-uuid'), null);
+    assert.equal(kluczTytulu('10. Matryca Zero'), 'matryca zero');
+    assert.equal(kluczTytulu('3.The Graviton Stream'), 'the graviton stream');
+
+    const stacje = [{ nr: 1, tytul: 'Solar Puso', sekundy: 358.5 }, { nr: 2, tytul: 'Fresh Tab', sekundy: 252.7 },
+        { nr: 10, tytul: 'Matryca Zero', sekundy: 283 }, { nr: 11, tytul: 'Bez pary', sekundy: 12 }, { nr: 12, tytul: 'Bez długości', sekundy: null }];
+    const klipy = [{ id: 'a', title: '1. Solar Puso', metadata: { duration: 358.52 } },
+        { id: 'b', title: '2. Fresh Tab (New Session)', metadata: { duration: 252.72 } },
+        { id: 'c', title: '10. Matrix Zero (I AM)', metadata: { duration: 283.0 } },
+        { id: 'd', title: 'Obcy utwór', metadata: { duration: 99 } }];
+    const { dopasowane, nieuzyte } = dopasujKlipy(stacje, klipy);
+    assert.deepEqual(dopasowane.map((x) => [x.nr, x.klip?.id ?? null, x.po ?? null]),
+        [[1, 'a', 'długości i tytule'], [2, 'b', 'długości i tytule'], [10, 'c', 'długości'], [11, null, null], [12, null, null]]);
+    assert.match(dopasowane[3].powod, /nie ma w tej playli/);
+    assert.match(dopasowane[4].powod, /nie ma długości/);
+    assert.deepEqual(nieuzyte.map((x) => x.id), ['d'], 'obcy utwór playlisty nie wchodzi nigdzie na siłę');
+
+    // dwa klipy tej samej długości i bez rozstrzygającego tytułu — NIE zgadujemy
+    const dwa = dopasujKlipy([{ nr: 1, tytul: 'Coś', sekundy: 100 }],
+        [{ id: 'x', title: 'Inny', metadata: { duration: 100 } }, { id: 'y', title: 'Jeszcze inny', metadata: { duration: 100.5 } }]);
+    assert.equal(dwa.dopasowane[0].klip, null);
+    assert.match(dwa.dopasowane[0].powod, /ma tę samą długość/);
+    // każdy klip trafia do najwyżej jednej stacji
+    const raz = dopasujKlipy([{ nr: 1, tytul: 'A', sekundy: 100 }, { nr: 2, tytul: 'B', sekundy: 100 }], [{ id: 'x', title: 'A', metadata: { duration: 100 } }]);
+    assert.equal(raz.dopasowane[0].klip.id, 'x');
+    assert.equal(raz.dopasowane[1].klip, null);
+});
+
+test('teksty z Suno trafiają do stacji i do paczki — bez kredytów i bez pobierania dźwięku', async () => {
+    const wywolania = [];
+    const tekstMcp = (o) => ({ content: [{ type: 'text', text: JSON.stringify(o) }] });
+    const LYRICS = '[Verse 1]\nThe concrete cracks, the flower grows\n[Chorus]\nSolar puso';
+    const suno = {
+        async wywolaj(nazwa, args, opcje = {}) {
+            wywolania.push({ nazwa, args, opcje });
+            if (nazwa === 'playlists-list-clips') {
+                return { wynik: tekstMcp({ items: [
+                    { id: 'k1', title: '1. Pierwsza (Solar)', metadata: { duration: 1.0, style: 'Organic House, 432Hz' } },
+                    { id: 'k2', title: '2. Druga', metadata: { duration: 1.0, style: 'Downtempo' } },
+                ] }), utwory: [] };
+            }
+            if (nazwa === 'audio-retrieve') {
+                return { wynik: tekstMcp({ id: args.id, song_url: `https://suno.com/song/${args.id}`,
+                    metadata: { duration: 1.0, lyrics: args.id === 'k1' ? LYRICS : '', style: args.id === 'k1' ? 'Organic House, 432Hz' : 'Downtempo' } }), utwory: [] };
+            }
+            throw new Error(`atrapa nie zna narzędzia ${nazwa}`);
+        },
+    };
+    const { tmp, muzyka, Boxy, Wydania } = await katedra({ okladka: false });
+    const J = utworzJasona({ katalog: tmp, katalogMuzyki: muzyka, ffmpeg: ffmpegPath, uruchom, suno,
+        boxy: () => Boxy, wydaniaBoxow: () => Wydania, autor: async () => 'Mistrz Arkadiusz' });
+    try {
+        await J.importujBox('proba');
+        const w = await J.tekstyZSuno('proba', { playlista: 'https://suno.com/playlist/694b5d22-a76b-4121-b5fe-f39e7075b484', okladki: false });
+        assert.equal(w.playlista, '694b5d22-a76b-4121-b5fe-f39e7075b484');
+        assert.equal(w.zrobione.length, 2, 'obie stacje dopasowane (tytuł rozstrzyga przy równej długości)');
+        assert.deepEqual(w.zrobione.map((x) => [x.nr, x.tekst]), [[1, true], [2, false]]);
+        assert.ok(w.uwagi.some((u) => /nie ma tekstu w Suno/.test(u)), 'o braku tekstu mówimy wprost');
+        assert.ok(w.uwagi.some((u) => /storyboard/.test(u)));
+
+        // żadne wywołanie nie wydaje kredytów ani nie pobiera dźwięku
+        assert.deepEqual([...new Set(wywolania.map((x) => x.nazwa))], ['playlists-list-clips', 'audio-retrieve']);
+        assert.ok(wywolania.every((x) => x.opcje.zapisz === false), 'nic nie ląduje w bibliotece mostu');
+
+        const k1 = (await J.lista()).find((k) => k.zBoxu && k.stacja.nr === 1);
+        assert.match(k1.stacja.lyrics, /concrete cracks/);
+        assert.equal(k1.stacja.styl, 'Organic House, 432Hz');
+        assert.equal(k1.suno.klip, 'k1');
+        assert.equal(k1.suno.url, 'https://suno.com/song/k1');
+        assert.equal(k1.suno.po, 'długości i tytule');
+
+        // paczka wydawnicza: lyrics_clean.txt bez tagów produkcyjnych, metadane poprawione
+        const kat = path.join(muzyka, ...k1.spotify.folder.split('/'));
+        assert.ok(k1.spotify.pliki.includes('lyrics_clean.txt'));
+        const czysty = await fs.readFile(path.join(kat, 'lyrics_clean.txt'), 'utf8');
+        assert.ok(!czysty.includes('[Verse'), 'tagi produkcyjne zdjęte');
+        assert.match(czysty, /flower grows/);
+        assert.ok(JSON.parse(await fs.readFile(path.join(kat, 'spotify_metadata.json'), 'utf8')).files.lyrics, 'metadane wiedzą o tekście');
+
+        // stacja bez tekstu: pliku nie ma i mówimy dlaczego
+        const k2 = (await J.lista()).find((k) => k.zBoxu && k.stacja.nr === 2);
+        assert.equal(k2.stacja.lyrics, '');
+        assert.ok(!k2.spotify.pliki.includes('lyrics_clean.txt'));
+        assert.ok(k2.spotify.uwagi.some((u) => /nie ma tekstu w Suno/.test(u)));
+
+        // Teatr Opodysku niesie link do utworu w Suno; spis Boxów liczy teksty i pamięta playlistę
+        const o = await J.opodyski();
+        assert.equal(o.utwory.find((x) => x.zBoxu && x.nr === 1).suno, 'https://suno.com/song/k1');
+        const sp = await J.boxyDoImportu();
+        assert.equal(sp.boxy[0].zTekstem, 1);
+        assert.equal(sp.boxy[0].playlista, '694b5d22-a76b-4121-b5fe-f39e7075b484');
+
+        // bez adresu bierzemy zapamiętaną playlistę
+        assert.equal((await J.tekstyZSuno('proba', { okladki: false })).playlista, '694b5d22-a76b-4121-b5fe-f39e7075b484');
+    } finally { await fs.rm(tmp, { recursive: true, force: true }); }
+});
+
+test('bez Suno i bez stacji — powody wprost', async () => {
+    const { tmp, muzyka, Boxy, Wydania } = await katedra();
+    const bezSuno = utworzJasona({ katalog: tmp, katalogMuzyki: muzyka, ffmpeg: ffmpegPath, uruchom, boxy: () => Boxy, wydaniaBoxow: () => Wydania });
+    const zSuno = utworzJasona({ katalog: tmp, katalogMuzyki: muzyka, ffmpeg: ffmpegPath, uruchom, boxy: () => Boxy, wydaniaBoxow: () => Wydania,
+        suno: { async wywolaj() { return { wynik: { content: [] }, utwory: [] }; } } });
+    try {
+        await assert.rejects(() => bezSuno.tekstyZSuno('proba', { playlista: 'https://suno.com/playlist/694b5d22-a76b-4121-b5fe-f39e7075b484' }), /Suno MCP/);
+        await assert.rejects(() => zSuno.tekstyZSuno('proba', { playlista: 'nie-adres' }), /adres playlisty/);
+        await assert.rejects(() => zSuno.tekstyZSuno('proba', { playlista: 'https://suno.com/playlist/694b5d22-a76b-4121-b5fe-f39e7075b484' }), /Wciągnij Box|nie ma jeszcze stacji/);
+    } finally { await fs.rm(tmp, { recursive: true, force: true }); }
 });

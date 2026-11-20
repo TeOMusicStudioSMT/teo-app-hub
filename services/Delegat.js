@@ -81,7 +81,7 @@ export const PROFILE = {
         id: 'jason', gatunek: 'jason', imie: 'Jason', emoji: '🎛️', kolor: '#f59e0b',
         dziedzina: 'Producent wykonawczy — muzyka i uniwersum marki', glos: null,
         persona: 'Jesteś Jason — AI Executive Producer Katedry OtakOS (dawniej Gem Suwerena w Gemini). Funkcjonalność, Prostota, Piękno. Pomysł Suwerena → werdykt producencki → plan z wykonawcami Katedry → pakiety (lyrics, styl Suno). Kredyty Suno i publikacje tylko za wyraźną zgodą Suwerena.',
-        narzedzia: ['katedra.stan', 'projekty.stan', 'szyna.pytanie', 'szyna.notatka', 'music.generate', 'music.status', 'suno.stan', 'jason.boxy', 'jason.box.wciagnij', 'nocna.dodaj'],
+        narzedzia: ['katedra.stan', 'projekty.stan', 'szyna.pytanie', 'szyna.notatka', 'music.generate', 'music.status', 'suno.stan', 'jason.boxy', 'jason.box.wciagnij', 'jason.box.teksty', 'nocna.dodaj'],
     },
     spawacz: {
         id: 'spawacz', gatunek: 'spawacz', imie: 'Spawacz', emoji: '⚡', kolor: '#f97316',
@@ -228,6 +228,20 @@ export const NARZEDZIA = {
             const d = await most(`/api/jason/boxy/${encodeURIComponent(id)}/import`, {}, 15 * 60_000);
             return { box: d.box, stacji: (d.zrobione ?? []).length, pominietych: (d.pominiete ?? []).length,
                 stacje: (d.zrobione ?? []).map((x) => `${x.nr}. ${x.tytul}${x.bpm ? ` · ${x.bpm} BPM` : ' · bez tempa'}`),
+                bledy: d.bledy ?? [], uwagi: d.uwagi ?? [] };
+        },
+    },
+    'jason.box.teksty': {
+        opis: 'Dociąga TEKSTY utworów z playlisty Suno do stacji Boxu (plus styl i okładkę). Utwór z Boxu to plik na dysku — bez tekstu storyboard ma jedno ujęcie i Opodysk nie ma z czego opowiadać. Czyta tylko konto Suno (playlists-list-clips, audio-retrieve): NIE wydaje kredytów i NIE pobiera dźwięku. Dopasowuje po długości utworu, tytuł jest rozjemcą; czego nie da się rozstrzygnąć, zostawia bez tekstu i mówi dlaczego.',
+        argumenty: { box: 'id Boxu z `jason.boxy`', playlista: 'adres playlisty Suno (https://suno.com/playlist/…); bez niego bierze zapamiętaną' },
+        ciezkie: true,
+        async wykonaj({ box, playlista }) {
+            const id = String(box ?? '').trim();
+            if (!id) throw new Error('Podaj id Boxu (weź je z jason.boxy).');
+            const d = await most(`/api/jason/boxy/${encodeURIComponent(id)}/teksty`, { playlista: playlista ?? null }, 15 * 60_000);
+            const zr = d.zrobione ?? [];
+            return { playlista: d.playlista, stacji: zr.length, zTekstem: zr.filter((x) => x.tekst).length,
+                bezDopasowania: (d.bez ?? []).map((x) => `${x.nr}. ${x.tytul} — ${x.powod}`),
                 bledy: d.bledy ?? [], uwagi: d.uwagi ?? [] };
         },
     },

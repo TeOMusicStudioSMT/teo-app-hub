@@ -25,7 +25,7 @@ type Kampania = {
     zBoxu?: { box: string; nazwaBoxu?: string; nr: number; odcisk: string } | null;
 };
 // 📻 Box Muzyki jako album Jasona (`/api/jason/boxy`): ile utworów ma na dysku i ile z nich jest już stacją z paczką.
-type BoxJasona = { id: string; nazwa: string; artysci?: string | null; utworow: number; album: string; stacji: number; zPaczka: number };
+type BoxJasona = { id: string; nazwa: string; artysci?: string | null; utworow: number; album: string; stacji: number; zPaczka: number; zTekstem?: number; playlista?: string | null };
 type KadrSceny = { plik?: string; stan?: string; blad?: string; wersja?: number };
 type Scena = { nr: number; sekcja: string; zrodlo?: string | null; od: number; do: number; kto: string[]; plan?: string; energia?: string; instrumental?: boolean; wersy: string[]; opis: string; obraz: string; prompt169: string; prompt916: string; kadry?: Record<string, KadrSceny> };
 type Storyboard = { sceny: Scena[]; bpm?: number | null; sekundy?: number | null };
@@ -45,6 +45,7 @@ export const JasonKampania: React.FC<{ bridgeUrl?: string; kompakt?: boolean; sk
     // 📻 album: '' = „Zero Gravity Heart” z Suno, inaczej id Boxu Muzyki wciągniętego jako album
     const [boxy, setBoxy] = useState<BoxJasona[]>([]);
     const [album, setAlbum] = useState('');
+    const [playlista, setPlaylista] = useState('');   // 📝 adres playlisty Suno z tym albumem
     const [nowa, setNowa] = useState(false);
     const [sb, setSb] = useState<Storyboard | null>(null);
     const [napisyOpowiesci, setNapisyOpowiesci] = useState(true);
@@ -198,6 +199,7 @@ export const JasonKampania: React.FC<{ bridgeUrl?: string; kompakt?: boolean; sk
         : stacje;
     const wybierzAlbum = (id: string) => {
         setAlbum(id); setGlos(''); setInfo(''); setK(null);
+        setPlaylista(boxy.find((b) => b.id === id)?.playlista ?? '');
         api('/api/jason/kampanie').then((d) => {
             const l: Kampania[] = d.kampanie ?? [];
             setKampanie(l); setStacje(d.stacje ?? []);
@@ -219,6 +221,26 @@ export const JasonKampania: React.FC<{ bridgeUrl?: string; kompakt?: boolean; sk
             if (!d.success) { setInfo(`⚠ ${d.message}`); setTrwa(false); return; }
             const zr = d.zrobione ?? [], pom = d.pominiete ?? [];
             setInfo([`✓ ${b.nazwa}: ${zr.length} ${zr.length === 1 ? 'stacja' : 'stacji'}`, pom.length ? `${pom.length} już było` : '', ...(d.bledy ?? []), ...(d.uwagi ?? [])].filter(Boolean).join(' · '));
+            const sp = await api('/api/jason/boxy').catch(() => null);
+            if (sp?.success) setBoxy(sp.boxy ?? []);
+            wybierzAlbum(b.id);
+        } catch (e: any) { setInfo(`⚠ ${e?.message || e}`); }
+        setTrwa(false);
+    };
+    /**
+     * 📝 „Pobierz teksty z Suno”: utwór z Boxu to plik na dysku — tekstu Katedra nie zna, więc storyboard
+     * wychodził z jednego ujęcia i Opodysk nie miał z czego opowiadać. Tekst, styl i okładkę bierzemy z konta
+     * Suno narzędziami, które NIE wydają kredytów i niczego nie pobierają (żadnego audio-download).
+     */
+    const tekstyZSuno = async (b: BoxJasona) => {
+        const adres = playlista.trim();
+        if (!adres) { setInfo('⚠ Wklej adres playlisty Suno z tym albumem (https://suno.com/playlist/…).'); return; }
+        setTrwa(true); setInfo(`Czytam playlistę Suno i dopasowuję utwory do stacji „${b.nazwa}”…`);
+        try {
+            const d = await api(`/api/jason/boxy/${encodeURIComponent(b.id)}/teksty`, { playlista: adres });
+            if (!d.success) { setInfo(`⚠ ${d.message}`); setTrwa(false); return; }
+            const zr = d.zrobione ?? [], zTekstem = zr.filter((x: { tekst: boolean }) => x.tekst).length;
+            setInfo([`✓ ${b.nazwa}: ${zTekstem}/${zr.length} stacji z tekstem`, (d.bez ?? []).length ? `${d.bez.length} bez dopasowania` : '', ...(d.bledy ?? []), ...(d.uwagi ?? [])].filter(Boolean).join(' · '));
             const sp = await api('/api/jason/boxy').catch(() => null);
             if (sp?.success) setBoxy(sp.boxy ?? []);
             wybierzAlbum(b.id);
@@ -292,6 +314,21 @@ export const JasonKampania: React.FC<{ bridgeUrl?: string; kompakt?: boolean; sk
                         </>}
                 </div>
             </div>
+            {/* 📝 Box: teksty z konta Suno — bez nich storyboard ma jedno ujęcie, a Opodysk czarne tło */}
+            {boxAkt && (
+                <div className="mt-2 flex flex-wrap items-center gap-2 rounded-lg border border-violet-500/30 bg-slate-950/40 p-2">
+                    <span className="text-violet-300/80">📝 Teksty z Suno: <b className="text-violet-100">{boxAkt.zTekstem ?? 0}/{boxAkt.stacji}</b></span>
+                    <input value={playlista} onChange={(e) => setPlaylista(e.target.value)} disabled={trwa || pracuje}
+                        placeholder="https://suno.com/playlist/… (playlista z tym albumem)"
+                        className="min-w-[16rem] flex-1 rounded border border-violet-500/40 bg-slate-950 px-2 py-1 text-violet-100" />
+                    <button onClick={() => void tekstyZSuno(boxAkt)} disabled={trwa || pracuje || !playlista.trim()}
+                        title="Czyta playlistę i klipy z konta Suno (bez kredytów, bez pobierania dźwięku): tekst, styl i okładkę dopasowuje do stacji po DŁUGOŚCI utworu, tytuł jest rozjemcą."
+                        className="rounded-lg border border-violet-400/50 px-2.5 py-1 font-bold text-violet-100 hover:bg-violet-800/40 disabled:opacity-50">
+                        {boxAkt.zTekstem === boxAkt.stacji && boxAkt.stacji > 0 ? '↻ Odśwież teksty' : '📝 Pobierz teksty z Suno'}
+                    </button>
+                    <span className="w-full text-[10px] text-violet-300/60">Bez tekstu storyboard ma jedno ujęcie — Opodysk nie ma z czego opowiadać. Kredytów Suno to nie rusza.</span>
+                </div>
+            )}
             {nowa && (
                 <div className="mt-2 flex flex-col gap-1.5 rounded-lg border border-violet-500/30 bg-slate-950/40 p-2">
                     <div className="flex flex-wrap gap-1.5">

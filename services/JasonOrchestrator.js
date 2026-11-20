@@ -497,6 +497,52 @@ export function okladkaZPlikow(nazwy = []) {
     return obrazy.find((n) => /^(cover|folder|okladka|okładka|front|album|artwork)\./i.test(n)) ?? (obrazy.length === 1 ? obrazy[0] : null);
 }
 
+/** Adres playlisty Suno → id. Przyjmuje sam UUID albo link `https://suno.com/playlist/<uuid>`. */
+export function idPlaylistySuno(x) {
+    const m = /([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/i.exec(String(x ?? ''));
+    return m ? m[1].toLowerCase() : null;
+}
+/** „1. Solar Puso” → „solar puso”: numer z przodu, interpunkcja i wielkość liter nie mogą decydować o dopasowaniu. */
+export function kluczTytulu(t) {
+    return String(t ?? '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+        .replace(/^\s*\d{1,2}\s*[.)\-_]?\s*/, '').replace(/[^a-z0-9]+/g, ' ').trim();
+}
+/**
+ * 🎵➡️📝 Dopasowanie klipów Suno do stacji Boxu. DŁUGOŚĆ rozstrzyga, nie tytuł: utwór na dysku bywa nazwany
+ * inaczej niż w Suno („10. Matryca Zero” ↔ „10. Matrix Zero”, „2. Fresh Tab” ↔ „2. Fresh Tab (New Session)”),
+ * a sekunda w sekundę zgadza się tylko ten sam nagrany utwór. Tytuł jest rozjemcą, gdy długości są bliskie.
+ * Każdy klip trafia do najwyżej jednej stacji; czego nie da się rozstrzygnąć, zostaje NIEDOPASOWANE z powodem.
+ */
+export function dopasujKlipy(stacje, klipy, { tolerancja = 2 } = {}) {
+    const k = (Array.isArray(klipy) ? klipy : []).map((x, i) => ({
+        i, id: x?.id ?? null, tytul: tn(x?.title, 200), klucz: kluczTytulu(x?.title),
+        sekundy: Number(x?.metadata?.duration) || null, zajety: false,
+    })).filter((x) => x.id);
+    const wynik = [];
+    for (const st of stacje) {
+        const sek = Number(st.sekundy) || null, klucz = kluczTytulu(st.tytul);
+        const wolne = k.filter((x) => !x.zajety);
+        const poDlugosci = sek ? wolne.filter((x) => x.sekundy && Math.abs(x.sekundy - sek) <= tolerancja) : [];
+        const poTytule = wolne.filter((x) => x.klucz && (x.klucz === klucz || x.klucz.startsWith(`${klucz} `) || klucz.startsWith(`${x.klucz} `)));
+        const oba = poDlugosci.filter((x) => poTytule.includes(x));
+        const wybor = oba.length === 1 ? { x: oba[0], po: 'długości i tytule' }
+            : poDlugosci.length === 1 ? { x: poDlugosci[0], po: 'długości' }
+            : poTytule.length === 1 ? { x: poTytule[0], po: 'tytule' }
+            : null;
+        if (!wybor) {
+            wynik.push({ nr: st.nr, tytul: st.tytul, klip: null, powod: !sek ? 'stacja nie ma długości — nie ma po czym dopasować'
+                : poDlugosci.length > 1 ? `${poDlugosci.length} klipów ma tę samą długość — nie zgaduję`
+                : poTytule.length > 1 ? `${poTytule.length} klipów ma ten sam tytuł — nie zgaduję`
+                : 'nie ma w tej playliście klipu o tej długości ani tytule' });
+            continue;
+        }
+        wybor.x.zajety = true;
+        const roznica = sek && wybor.x.sekundy ? Math.round(Math.abs(wybor.x.sekundy - sek) * 10) / 10 : null;
+        wynik.push({ nr: st.nr, tytul: st.tytul, klip: { id: wybor.x.id, tytul: wybor.x.tytul, sekundy: wybor.x.sekundy }, po: wybor.po, roznica, powod: null });
+    }
+    return { dopasowane: wynik, nieuzyte: k.filter((x) => !x.zajety).map((x) => ({ id: x.id, tytul: x.tytul, sekundy: x.sekundy })) };
+}
+
 /** Tekst do Spotify / Musixmatch: bez tagów produkcyjnych `[Verse 1 - …]` i etykiet mówców `(Kael:)`; sekcje rozdziela pusta linia. */
 export function czystyTekst(lyrics) {
     const out = [];
@@ -1051,10 +1097,12 @@ export function utworzJasona(cfg) {
         const B = uslugaBoxow();
         if (!B?.spis) return { boxy: [], powod: 'Most nie ma podłączonych Boxów Muzyki.' };
         const kam = (await lista()).filter((x) => x.zBoxu?.box);
+        const pl = await playlistyBoxow();
         const boxy = (await B.spis()).map((b) => {
             const moje = kam.filter((x) => x.zBoxu.box === b.id);
             return { id: b.id, nazwa: b.nazwa, artysci: b.artysci ?? null, utworow: b.utworow, album: albumBoxu(b),
-                stacji: moje.length, zPaczka: moje.filter((x) => x.spotify).length };
+                stacji: moje.length, zPaczka: moje.filter((x) => x.spotify).length,
+                zTekstem: moje.filter((x) => x.stacja?.lyrics).length, playlista: pl[b.id] ?? null };
         });
         return { boxy };
     }
@@ -1172,6 +1220,121 @@ export function utworzJasona(cfg) {
 
         k.spotify = { folder, pliki, master: { ...h, zrodlo: wav ? 'wav-boxu' : 'audio-boxu', sekundy, bajtow }, okladka, uwagi, kiedy: new Date().toISOString() };
         delete k.spotifyPominiete;
+        await zapisz(k);
+        return k;
+    }
+
+    // ── 📝 TEKSTY Z SUNO DO STACJI BOXU ──
+    /**
+     * Suweren 2026-11-20: „brakuje mu danych do nakręcenia Opodysku… brak tekstu lyrics… i nie ma na czym oprzeć
+     * historii… Jason mógłby wyciągnąć dane z playlisty bez ściągania”. Utwór z Boxu to plik na dysku — tekstu
+     * Katedra nie zna, więc storyboard wychodził z jednego ujęcia, a Opodysk nie miał z czego opowiadać.
+     *
+     * Ten krok bierze tekst STAMTĄD, GDZIE POWSTAŁ: z konta Suno Suwerena, narzędziami, które NIC NIE KOSZTUJĄ
+     * (`playlists-list-clips` i `audio-retrieve` nie są oznaczone jako wydające kredyty) i niczego nie pobierają —
+     * żadnego `audio-download`, bo limit pobrań komercyjnych jest mały i pilnujemy go od początku.
+     * Z klipu bierzemy tekst, styl i okładkę; dźwięk zostaje ten, który już leży na dysku Katedry.
+     */
+    const plikBoxowSuno = path.join(cfg.katalog, 'jason', 'boxy-suno.json');
+    async function playlistyBoxow() {
+        try { const d = JSON.parse(await fs.readFile(plikBoxowSuno, 'utf8')); return d && typeof d === 'object' ? d.boxy ?? {} : {}; } catch { return {}; }
+    }
+    async function zapamietajPlayliste(boxId, idP) {
+        const d = { ...(await playlistyBoxow()), [boxId]: idP };
+        await fs.mkdir(path.dirname(plikBoxowSuno), { recursive: true });
+        const tmp = `${plikBoxowSuno}.${process.pid}.tmp`;
+        await fs.writeFile(tmp, JSON.stringify({ boxy: d }, null, 2));
+        await fs.rename(tmp, plikBoxowSuno).catch(async () => { await fs.copyFile(tmp, plikBoxowSuno); await fs.rm(tmp, { force: true }); });
+    }
+
+    const teksciarze = new Set();
+    async function tekstyZSuno(boxId, { playlista = null, okladki = true } = {}) {
+        if (!cfg.suno?.wywolaj) throw new Error('Most nie ma podłączonego Suno MCP.');
+        const box = String(boxId);
+        const idP = idPlaylistySuno(playlista) ?? (await playlistyBoxow())[box] ?? null;
+        if (!idP) throw new Error('Podaj adres playlisty Suno z tym albumem (https://suno.com/playlist/… albo samo id).');
+        if (teksciarze.has(box)) throw new Error('Teksty tego Boxu właśnie się pobierają.');
+        teksciarze.add(box);
+        try {
+            const stacje = (await lista()).filter((k) => k.zBoxu?.box === box && k.stan !== 'odrzucona').sort((a, b) => a.stacja.nr - b.stacja.nr);
+            if (!stacje.length) throw Object.assign(new Error('Ten Box nie ma jeszcze stacji — najpierw „📻 Wciągnij Box jako album”.'), { kod: 409 });
+
+            const d = daneWyniku((await cfg.suno.wywolaj('playlists-list-clips', { id: idP }, { zapisz: false })).wynik);
+            const klipy = Array.isArray(d.items) ? d.items : Array.isArray(d.clips) ? d.clips : [];
+            if (!klipy.length) throw new Error('Ta playlista Suno nie oddała żadnego utworu (sprawdź adres i czy należy do konta Katedry).');
+
+            const { dopasowane, nieuzyte } = dopasujKlipy(stacje.map((k) => ({ nr: k.stacja.nr, tytul: k.stacja.tytul, sekundy: k.spotify?.master?.sekundy ?? null })), klipy);
+            const zrobione = [], bez = [], bledy = [];
+            for (const m of dopasowane) {
+                const k = stacje.find((x) => x.stacja.nr === m.nr);
+                if (!m.klip) { bez.push({ nr: m.nr, tytul: m.tytul, powod: m.powod }); continue; }
+                try { zrobione.push(await tekstDoStacji(k, m, idP, okladki)); }
+                catch (e) { bledy.push(`Stacja ${m.nr} „${m.tytul}”: ${tn(e.message, 200)}`); }
+            }
+            await zapamietajPlayliste(box, idP);
+            const uwagi = [];
+            if (bez.length) uwagi.push(`${bez.length} stacji bez tekstu — nie zgaduję, który klip to który (powody przy stacjach).`);
+            if (nieuzyte.length) uwagi.push(`${nieuzyte.length} utworów z playlisty nie trafiło do żadnej stacji: ${nieuzyte.map((x) => `„${x.tytul}”`).join(', ')}.`);
+            const bezTekstu = zrobione.filter((x) => !x.znakow).length;
+            if (bezTekstu) uwagi.push(`${bezTekstu} dopasowanych klipów nie ma tekstu w Suno (instrumental albo utwór z opisu) — storyboard oprze się na stylu i dźwięku.`);
+            if (zrobione.some((x) => x.tekst)) uwagi.push('Teraz „🎬 Projektuj teledysk” złoży storyboard 0.00G z tekstu — dopiero wtedy Opodysk ma z czego opowiadać.');
+            if (zrobione.length) wiesc(`📝 Jason: teksty z Suno trafiły do ${zrobione.length} ${zrobione.length === 1 ? 'stacji' : 'stacji'} Boxu — ${zrobione.filter((x) => x.tekst).length} z tekstem${zrobione.filter((x) => x.okladka).length ? `, ${zrobione.filter((x) => x.okladka).length} z okładką` : ''}. Kredytów Suno to nie ruszyło.`);
+            return { box, playlista: idP, zrobione, bez, nieuzyte, bledy, uwagi };
+        } finally { teksciarze.delete(box); }
+    }
+
+    /** Jedna stacja: tekst, styl i okładka z klipu Suno → kampania i paczka wydawnicza. */
+    async function tekstDoStacji(k, m, idP, okladki) {
+        const dane = daneWyniku((await cfg.suno.wywolaj('audio-retrieve', { id: m.klip.id }, { zapisz: false })).wynik);
+        const meta = dane?.metadata ?? {};
+        const tekst = String(meta.lyrics ?? meta.prompt ?? '').replace(/\r\n/g, '\n').trim().slice(0, 4900);
+        const styl = tn(meta.style ?? meta.tags, 900);
+        k.stacja = { ...k.stacja, lyrics: tekst, styl: styl || k.stacja.styl || '', instrumental: !tekst && !!styl ? k.stacja.instrumental : k.stacja.instrumental };
+        k.suno = { klip: m.klip.id, playlista: idP, tytul: m.klip.tytul, url: dane?.song_url ?? linkOdsluchu(m.klip.id), po: m.po, roznica: m.roznica, kiedy: new Date().toISOString() };
+        let okladka = false;
+        const adres = okladki ? String(dane?.cover_image_url ?? dane?.cover_image_large_url ?? '') : '';
+        if (adres.startsWith('https://') && cfg.pobierz) {
+            try {
+                const bajty = await cfg.pobierz(adres);
+                const kat = path.join(katalog, k.id);
+                await fs.mkdir(kat, { recursive: true });
+                const nazwa = `okladka-suno${/\.png(\?|$)/i.test(adres) ? '.png' : '.jpg'}`;
+                await fs.writeFile(path.join(kat, nazwa), bajty);
+                k.okladka = { plik: nazwa, wersja: (k.okladka?.wersja ?? 0) + 1, zSuno: m.klip.id, prompt: null };
+                okladka = true;
+            } catch { /* okładka to dodatek — brak nie psuje tekstu */ }
+        }
+        await zapisz(k);
+        await odswiezPaczkeTekstem(k, { okladka });
+        return { nr: k.stacja.nr, tytul: k.stacja.tytul, klip: m.klip.tytul, po: m.po, roznica: m.roznica,
+            tekst: !!tekst, znakow: tekst.length, styl: !!styl, okladka, url: k.suno.url };
+    }
+
+    /** Paczka wydawnicza po dopisaniu tekstu: `lyrics_clean.txt`, okładka i metadane — bez ruszania dźwięku. */
+    async function odswiezPaczkeTekstem(k, { okladka = false } = {}) {
+        const kat = sciezkaWydania(k);
+        if (!kat || !k.spotify) return k;
+        const pliki = [...k.spotify.pliki], uwagi = k.spotify.uwagi.filter((u) => !/lyrics_clean\.txt|Bez okładki|Okładka/.test(u));
+        const tekst = czystyTekst(k.stacja.lyrics);
+        if (tekst) {
+            await fs.writeFile(path.join(kat, 'lyrics_clean.txt'), `${tekst}\n`, 'utf8');
+            if (!pliki.includes('lyrics_clean.txt')) pliki.push('lyrics_clean.txt');
+            uwagi.push(`lyrics_clean.txt z konta Suno (klip ${k.suno?.klip ?? '—'}) — bez tagów produkcyjnych.`);
+        } else uwagi.push('Bez lyrics_clean.txt — ten klip nie ma tekstu w Suno (instrumental albo utwór z opisu).');
+        if (okladka) {
+            const o = await coverWydania(k, kat).catch(() => null);
+            if (o) {
+                k.spotify.okladka = o;
+                if (!pliki.includes(o.plik)) pliki.push(o.plik);
+                uwagi.push('Okładka z konta Suno powiększona do 3000×3000 (Lanczos) — powiększenie nie dodaje szczegółów, których nie było w oryginale.');
+            } else uwagi.push('Okładka z Suno nie przeszła na 3000×3000 — zostaje poprzednia albo żadna.');
+        } else if (!k.spotify.okladka) uwagi.push('Bez okładki — narysuj ją Paletą („🎨 Przerysuj okładkę”); dystrybutor wymaga 3000×3000.');
+        const autor = await Promise.resolve(cfg.autor?.()).catch(() => null);
+        const meta = metadaneSpotify(k, { autor: typeof autor === 'string' ? autor : null, sekundy: k.spotify.master?.sekundy ?? null, master: k.spotify.master ?? null });
+        if (!k.spotify.okladka) meta.files.cover = null;
+        if (!tekst) meta.files.lyrics = null;
+        await fs.writeFile(path.join(kat, 'spotify_metadata.json'), JSON.stringify(meta, null, 2), 'utf8');
+        k.spotify = { ...k.spotify, pliki, uwagi };
         await zapisz(k);
         return k;
     }
@@ -1791,7 +1954,7 @@ export function utworzJasona(cfg) {
                 partytura: k.partytura?.plik ? { url: `${b}/opodysk/partytura/wideo?v=${k.partytura.wersja ?? 1}`, sekundy: k.partytura.sekundy ?? null } : null,
                 ...glosyKampanii(k), ...adresyDruku(k),
                 canvas: k.canvas?.plik ? { url: `${b}/canvas/wideo?v=${k.canvas.wersja ?? 1}`, sekundy: k.canvas.sekundy ?? 8, wariant: k.canvas.wariant ?? null, od: k.canvas.od ?? null } : null, spotifyLive: spotifyLive(k, u),
-                wypozyczalnia: k.wypozyczalnia ?? null, spotify: k.zBoxu ? null : u.spotify.utwory[k.stacja.nr] ?? null, suno: k.wybrana?.id ? linkOdsluchu(k.wybrana.id) : null,
+                wypozyczalnia: k.wypozyczalnia ?? null, spotify: k.zBoxu ? null : u.spotify.utwory[k.stacja.nr] ?? null, suno: k.suno?.url ?? (k.wybrana?.id ? linkOdsluchu(k.wybrana.id) : null),
                 zBoxu: k.zBoxu ? { box: k.zBoxu.box, nazwa: k.zBoxu.nazwaBoxu ?? k.zBoxu.box, nr: k.zBoxu.nr } : null });
         }
         utwory.sort((a, b) => (a.album === b.album ? a.nr - b.nr : String(a.album).localeCompare(String(b.album))));
@@ -1933,7 +2096,7 @@ export function utworzJasona(cfg) {
         decyduj: (id, akcja, { powod } = {}) => (akcja === 'okladka' ? przerysujOkladke(id) : akcja === 'spotify' ? przygotujSpotify(id) : akcja === 'bez-spotify' ? pominSpotify(id) : rozstrzygnij(id, akcja, { powod })),
     };
 
-    return { wykonaj, ponow, rozstrzygnij, przerysujOkladke, importujBox, boxyDoImportu, _czekajOkladki: (id) => rysowane.get(id) ?? Promise.resolve(), przygotujSpotify, pominSpotify, otworzFolder, teoStory, storyboard, kadrSceny, sciezkaKadru, opodysk, pokazOpodysk, sciezkaOpodysku, zapiszPartyture, sciezkaPartytury, ustawLektora, ustawAtmosfere, glosyKampanii, zlozKsiege, zlozManuskrypt, zlozKsiegeIManuskrypt, zlozWszystkieKsiegi, wystawWszystkie, wzbogacNarracje, podepnijTeledysk, ustawGlosWersa, opisKarty, wycofajDubleStacji, zapiszCanvas, sciezkaCanvasu, synchronizujSpotify, spotifyLive, sciezkaManuskryptu, kodPergaminu, zapiszPergamin, sciezkaPergaminu, wydajDoWypozyczalni, wydajAlbum, plikZAdresu, sciezkaAudio, opodyski, ustaw, gablota, dodajDoGabloty, zmienWGablocie, usunZGabloty, _czekajKolejki: () => kolejka, stacje, dodajStacje, usunStacje, sciezkaWydania, ustawienia, ustawDystrybutora, lista, kampania: wczytaj, glosy: listaGlosow, sciezkaOkladki, zrodloIzby, _czekaj: (id) => wRobocie.get(id) ?? Promise.resolve() };
+    return { wykonaj, ponow, rozstrzygnij, przerysujOkladke, importujBox, boxyDoImportu, tekstyZSuno, _czekajOkladki: (id) => rysowane.get(id) ?? Promise.resolve(), przygotujSpotify, pominSpotify, otworzFolder, teoStory, storyboard, kadrSceny, sciezkaKadru, opodysk, pokazOpodysk, sciezkaOpodysku, zapiszPartyture, sciezkaPartytury, ustawLektora, ustawAtmosfere, glosyKampanii, zlozKsiege, zlozManuskrypt, zlozKsiegeIManuskrypt, zlozWszystkieKsiegi, wystawWszystkie, wzbogacNarracje, podepnijTeledysk, ustawGlosWersa, opisKarty, wycofajDubleStacji, zapiszCanvas, sciezkaCanvasu, synchronizujSpotify, spotifyLive, sciezkaManuskryptu, kodPergaminu, zapiszPergamin, sciezkaPergaminu, wydajDoWypozyczalni, wydajAlbum, plikZAdresu, sciezkaAudio, opodyski, ustaw, gablota, dodajDoGabloty, zmienWGablocie, usunZGabloty, _czekajKolejki: () => kolejka, stacje, dodajStacje, usunStacje, sciezkaWydania, ustawienia, ustawDystrybutora, lista, kampania: wczytaj, glosy: listaGlosow, sciezkaOkladki, zrodloIzby, _czekaj: (id) => wRobocie.get(id) ?? Promise.resolve() };
 }
 
 /** Trasy. `dostep(req, res)` = maszyna albo sparowany telefon (Stół Narad w StoL); Straż wpuszcza z telefonu tylko start i odczyt. */
@@ -1947,6 +2110,10 @@ export function zamontujTrasyJasona(app, J, { dostep = async () => ({ urzadzenie
     app.get('/api/jason/boxy', async (req, res) => {
         const d = await dostep(req, res); if (!d) return;
         try { res.json({ success: true, ...(await J.boxyDoImportu()) }); } catch (e) { blad(res, e); }
+    });
+    app.post('/api/jason/boxy/:box/teksty', async (req, res) => {
+        const d = await dostep(req, res); if (!d) return;
+        try { res.json({ success: true, ...(await J.tekstyZSuno(req.params.box, { playlista: req.body?.playlista ?? null, okladki: req.body?.okladki !== false })) }); } catch (e) { blad(res, e); }
     });
     app.post('/api/jason/boxy/:box/import', async (req, res) => {
         const d = await dostep(req, res); if (!d) return;
