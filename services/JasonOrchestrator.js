@@ -1851,7 +1851,7 @@ export function utworzJasona(cfg) {
      * Rękopis jest bogatszy niż opis ujęcia i to on jest opowieścią; storyboard zostaje kotwicą obrazu.
      * Akty i rozdziały biegną przez ten sam utwór, więc łączy je KOLEJNOŚĆ (`rozdzialDlaAktu`), nie zgadywanie.
      */
-    async function wzbogacNarracje(id, { odNowa = false, zRekopisu = false } = {}) {
+    async function wzbogacNarracje(id, { odNowa = false, zRekopisu = false, serial: serialWej = null } = {}) {
         if (!cfg.pisz) throw new Error('Most nie ma podłączonego modelu pisarskiego (Kronikarz).');
         let k = await wczytaj(id);
         const sb = k && await czytajStoryboard(k);
@@ -1859,10 +1859,16 @@ export function utworzJasona(cfg) {
         let rozdzialy = [];
         if (zRekopisu) {
             if (!cfg.rekopis) throw new Error('Most nie ma podłączonego Rękopisu.');
-            const serial = k.teoStory?.serial;
-            if (!serial) throw new Error('Ta stacja nie ma projektu w TeO Story — bez niego nie wiem, który Rękopis czytać.');
+            // 📁 Stacja ma SWÓJ projekt teledysku (tam leżą kadry storyboardu), a opowieść bywa w INNYM projekcie —
+            // tym z „PRZEKUJ W SERIAL” w Pokoju Opowieści (Solar Puso: kadry w „Teledysk — Solar Puso”, proza
+            // w „Solar Puso: Między Zwrotkami”). Którego Rękopisu użyć, mówi Suweren; sami nie zgadujemy.
+            const serial = tn(serialWej, 160) || k.teoStory?.serial;
+            if (!serial) throw new Error('Nie wiem, który Rękopis czytać — podaj `serial` (projekt z opowieścią) albo załóż stacji projekt w TeO Story.');
             rozdzialy = rozdzialyProzy((await cfg.rekopis(serial))?.rozdzialy ?? []);
-            if (!rozdzialy.length) throw new Error(`Rękopis projektu „${serial}” nie ma prozy — najpierw „✍️ Skryba: z opowieści”.`);
+            if (!rozdzialy.length) {
+                throw new Error(`Rękopis projektu „${serial}” nie ma prozy. Jeśli opowieść powstała w innym projekcie (np. z „PRZEKUJ W SERIAL”), podaj jego nazwę w polu „serial”; inaczej najpierw „✍️ Skryba: z opowieści”.`);
+            }
+            k.narracjaZ = { serial, rozdzialow: rozdzialy.length };
         }
         const system = zRekopisu
             ? 'You are the Chronicler of a musical-theatre storybook. You are given the AUTHOR\'S MANUSCRIPT for this part of the story and the facts of one musical act. Write EXACTLY two short literary paragraphs in English (about 90-130 words total) narrating that act. Third person, present tense, sensory and concrete. Stay inside the manuscript: use its images, gestures and mood, condense them — do NOT invent events, names or places that are not there. Quote at most one short phrase of the lyric. No headings, no markdown, no lists, no stage directions.'
@@ -1879,7 +1885,8 @@ export function utworzJasona(cfg) {
             k = await wczytaj(id); k.narracja = { ...(k.narracja ?? {}), [sc.nr]: akapity.join('\n\n') }; await zapisz(k); n++;
         }
         wiesc(`✍️ Jason: narracja literacka „${k.stacja.tytul}” — ${n} aktów dopisanych modelem Kronikarza${zRekopisu ? ' z prozy Skryby' : ''}.`);
-        return { akty: sb.sceny.length, dopisane: n, zRekopisu: zRekopisu ? { rozdzialow: rozdzialy.length, serial: k.teoStory?.serial ?? null } : null, kampania: await wczytaj(id) };
+        if (zRekopisu) { const kz = await wczytaj(id); kz.narracjaZ = { serial: tn(serialWej, 160) || kz.teoStory?.serial, rozdzialow: rozdzialy.length, kiedy: new Date().toISOString() }; await zapisz(kz); }
+        return { akty: sb.sceny.length, dopisane: n, zRekopisu: zRekopisu ? { rozdzialow: rozdzialy.length, serial: tn(serialWej, 160) || k.teoStory?.serial || null } : null, kampania: await wczytaj(id) };
     }
     /** Żywa Księga z Opodysku w Wypożyczalni — NIEWYSTAWIONA (widać ją w Dzienniku Żywych Wpisów; do portalu trafia dopiero po „wystaw”). */
     async function zlozKsiege(id, { tier: tierWej = null, cenaEur: cenaWej = null, wystaw = false } = {}) {
@@ -2357,7 +2364,7 @@ export function zamontujTrasyJasona(app, J, { dostep = async () => ({ urzadzenie
     // 📖 Żywa Księga + Manuskrypt PDF z Opodysku (tylko maszyna): księga zawsze, PDF gdy Chrome jest; `/ksiegi` = wszystkie stacje do listy Żywych Wpisów
     app.post('/api/jason/kampanie/:id/ksiega', async (req, res) => { try { res.json({ success: true, ...(await J.zlozKsiegeIManuskrypt(req.params.id)) }); } catch (e) { blad(res, e); } });
     // ✍️ bogata narracja aktów (model Kronikarza, tylko z faktów storyboardu) i 🎬 teledysk z Tablicy Produkcji podpięty do Opodysku
-    app.post('/api/jason/kampanie/:id/narracja', async (req, res) => { try { const w = await J.wzbogacNarracje(req.params.id, { odNowa: req.body?.odNowa === true, zRekopisu: req.body?.zRekopisu === true }); res.json({ success: true, akty: w.akty, dopisane: w.dopisane, zRekopisu: w.zRekopisu, narracja: w.kampania.narracja ?? {} }); } catch (e) { blad(res, e); } });
+    app.post('/api/jason/kampanie/:id/narracja', async (req, res) => { try { const w = await J.wzbogacNarracje(req.params.id, { odNowa: req.body?.odNowa === true, zRekopisu: req.body?.zRekopisu === true, serial: req.body?.serial ?? null }); res.json({ success: true, akty: w.akty, dopisane: w.dopisane, zRekopisu: w.zRekopisu, narracja: w.kampania.narracja ?? {} }); } catch (e) { blad(res, e); } });
     app.post('/api/jason/kampanie/:id/teledysk', async (req, res) => { try { const k = await J.podepnijTeledysk(req.params.id, req.body?.plik); res.json({ success: true, teledysk: k.teledysk }); } catch (e) { blad(res, e); } });
     // 📝 własny opis karty każdej stacji (model Kronikarza) — `POST /api/jason/opodyski/opisy {odNowa?}`
     app.post('/api/jason/opodyski/opisy', async (req, res) => { try { const wyn = []; const widziane = new Set(); for (const k of await J.lista()) { if (k.stan !== 'przyjeta' || !k.spotify || widziane.has(k.stacja.nr)) continue; widziane.add(k.stacja.nr); wyn.push({ nr: k.stacja.nr, opis: await J.opisKarty(k.id, { odNowa: req.body?.odNowa === true }) }); } res.json({ success: true, opisy: wyn.sort((a, b) => a.nr - b.nr) }); } catch (e) { blad(res, e); } });
