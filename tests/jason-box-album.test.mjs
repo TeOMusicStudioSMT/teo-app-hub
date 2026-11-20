@@ -200,11 +200,24 @@ test('adres playlisty, klucz tytułu i dopasowanie klipów po długości', () =>
     assert.match(dopasowane[4].powod, /nie ma długości/);
     assert.deepEqual(nieuzyte.map((x) => x.id), ['d'], 'obcy utwór playlisty nie wchodzi nigdzie na siłę');
 
-    // dwa klipy tej samej długości i bez rozstrzygającego tytułu — NIE zgadujemy
+    // dwa klipy RÓWNIE blisko i bez rozstrzygającego tytułu — NIE zgadujemy
     const dwa = dopasujKlipy([{ nr: 1, tytul: 'Coś', sekundy: 100 }],
-        [{ id: 'x', title: 'Inny', metadata: { duration: 100 } }, { id: 'y', title: 'Jeszcze inny', metadata: { duration: 100.5 } }]);
+        [{ id: 'x', title: 'Inny', metadata: { duration: 100 } }, { id: 'y', title: 'Jeszcze inny', metadata: { duration: 100.05 } }]);
     assert.equal(dwa.dopasowane[0].klip, null);
-    assert.match(dwa.dopasowane[0].powod, /ma tę samą długość/);
+    assert.match(dwa.dopasowane[0].powod, /równie blisko/);
+    // ale gdy jeden jest WYRAŹNIE bliżej — bierzemy go, zamiast odmawiać
+    const blizej = dopasujKlipy([{ nr: 1, tytul: 'Coś', sekundy: 100 }],
+        [{ id: 'x', title: 'Inny', metadata: { duration: 100 } }, { id: 'y', title: 'Jeszcze inny', metadata: { duration: 101.5 } }]);
+    assert.equal(blizej.dopasowane[0].klip.id, 'x');
+
+    // 📻 Box 03 na żywo: dwa utwory albumu dzieli 0,8 s, a KAŻDY klip w Suno ma ten sam prefiks wykonawcy.
+    // Przy „wszystko w ±2 s” obie stacje były niejednoznaczne, choć każda miała swoją parę co do setnej sekundy.
+    const sasiedzi = dopasujKlipy(
+        [{ nr: 1, tytul: 'TeOello', sekundy: 187.6 }, { nr: 3, tytul: 'Sanctuary', sekundy: 186.8 }],
+        [{ id: 'a', title: 'TeOello - TeOello (Elara S.M.T.) (B)', metadata: { duration: 187.64 } },
+            { id: 'b', title: 'TeOello - Sanctuary', metadata: { duration: 186.76 } }]);
+    assert.deepEqual(sasiedzi.dopasowane.map((x) => [x.nr, x.klip?.id ?? null]), [[1, 'a'], [3, 'b']]);
+    assert.equal(kluczTytulu('TeOello - Onyks (Orion SMT) (C)'), 'onyks orion smt c', 'prefiks wykonawcy zdjęty — inaczej tytuł nic nie rozstrzyga');
     // każdy klip trafia do najwyżej jednej stacji
     const raz = dopasujKlipy([{ nr: 1, tytul: 'A', sekundy: 100 }, { nr: 2, tytul: 'B', sekundy: 100 }], [{ id: 'x', title: 'A', metadata: { duration: 100 } }]);
     assert.equal(raz.dopasowane[0].klip.id, 'x');

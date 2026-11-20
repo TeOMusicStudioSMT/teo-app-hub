@@ -237,7 +237,8 @@ export const JasonKampania: React.FC<{ bridgeUrl?: string; kompakt?: boolean; sk
         if (!adres) { setInfo('⚠ Wklej adres playlisty Suno z tym albumem (https://suno.com/playlist/…).'); return; }
         setTrwa(true); setInfo(`Czytam playlistę Suno i dopasowuję utwory do stacji „${b.nazwa}”…`);
         try {
-            const d = await api(`/api/jason/boxy/${encodeURIComponent(b.id)}/teksty`, { playlista: adres });
+            const komplet = (b.zTekstem ?? 0) >= b.stacji && b.stacji > 0;
+            const d = await api(`/api/jason/boxy/${encodeURIComponent(b.id)}/teksty`, { playlista: adres, nadpisz: komplet });
             if (!d.success) { setInfo(`⚠ ${d.message}`); setTrwa(false); return; }
             const zr = d.zrobione ?? [], zTekstem = zr.filter((x: { tekst: boolean }) => x.tekst).length;
             setInfo([`✓ ${b.nazwa}: ${zTekstem}/${zr.length} stacji z tekstem`, (d.bez ?? []).length ? `${d.bez.length} bez dopasowania` : '', ...(d.bledy ?? []), ...(d.uwagi ?? [])].filter(Boolean).join(' · '));

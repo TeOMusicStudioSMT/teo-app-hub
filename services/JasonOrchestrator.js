@@ -502,10 +502,17 @@ export function idPlaylistySuno(x) {
     const m = /([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/i.exec(String(x ?? ''));
     return m ? m[1].toLowerCase() : null;
 }
-/** „1. Solar Puso” → „solar puso”: numer z przodu, interpunkcja i wielkość liter nie mogą decydować o dopasowaniu. */
+/**
+ * „1. Solar Puso” → „solar puso”: numer z przodu, interpunkcja i wielkość liter nie mogą decydować o dopasowaniu.
+ * Zdejmujemy też prefiks wykonawcy („TeOello - Onyks (Orion SMT)” → „onyks orion smt”) — cały album bywa nazwany
+ * jednym szyldem i wtedy KAŻDY klip zaczynałby się tak samo, a tytuł przestawałby cokolwiek rozstrzygać.
+ */
 export function kluczTytulu(t) {
-    return String(t ?? '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
-        .replace(/^\s*\d{1,2}\s*[.)\-_]?\s*/, '').replace(/[^a-z0-9]+/g, ' ').trim();
+    let x = String(t ?? '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+        .replace(/^\s*\d{1,2}\s*[.)\-_]?\s*/, '');
+    const m = /^[^-–—]{1,40}\s[-–—]\s(.+)$/.exec(x);
+    if (m && m[1].trim()) x = m[1];
+    return x.replace(/[^a-z0-9]+/g, ' ').trim();
 }
 /**
  * 🎵➡️📝 Dopasowanie klipów Suno do stacji Boxu. DŁUGOŚĆ rozstrzyga, nie tytuł: utwór na dysku bywa nazwany
@@ -513,32 +520,56 @@ export function kluczTytulu(t) {
  * a sekunda w sekundę zgadza się tylko ten sam nagrany utwór. Tytuł jest rozjemcą, gdy długości są bliskie.
  * Każdy klip trafia do najwyżej jednej stacji; czego nie da się rozstrzygnąć, zostaje NIEDOPASOWANE z powodem.
  */
-export function dopasujKlipy(stacje, klipy, { tolerancja = 2 } = {}) {
+export function dopasujKlipy(stacje, klipy, { tolerancja = 2, przewaga = 0.3 } = {}) {
     const k = (Array.isArray(klipy) ? klipy : []).map((x, i) => ({
         i, id: x?.id ?? null, tytul: tn(x?.title, 200), klucz: kluczTytulu(x?.title),
         sekundy: Number(x?.metadata?.duration) || null, zajety: false,
     })).filter((x) => x.id);
-    const wynik = [];
-    for (const st of stacje) {
-        const sek = Number(st.sekundy) || null, klucz = kluczTytulu(st.tytul);
-        const wolne = k.filter((x) => !x.zajety);
-        const poDlugosci = sek ? wolne.filter((x) => x.sekundy && Math.abs(x.sekundy - sek) <= tolerancja) : [];
-        const poTytule = wolne.filter((x) => x.klucz && (x.klucz === klucz || x.klucz.startsWith(`${klucz} `) || klucz.startsWith(`${x.klucz} `)));
-        const oba = poDlugosci.filter((x) => poTytule.includes(x));
-        const wybor = oba.length === 1 ? { x: oba[0], po: 'długości i tytule' }
-            : poDlugosci.length === 1 ? { x: poDlugosci[0], po: 'długości' }
-            : poTytule.length === 1 ? { x: poTytule[0], po: 'tytule' }
-            : null;
-        if (!wybor) {
-            wynik.push({ nr: st.nr, tytul: st.tytul, klip: null, powod: !sek ? 'stacja nie ma długości — nie ma po czym dopasować'
-                : poDlugosci.length > 1 ? `${poDlugosci.length} klipów ma tę samą długość — nie zgaduję`
-                : poTytule.length > 1 ? `${poTytule.length} klipów ma ten sam tytuł — nie zgaduję`
-                : 'nie ma w tej playliście klipu o tej długości ani tytule' });
+    const pasujeTytul = (a, b) => !!a && !!b && (a === b || a.startsWith(`${b} `) || b.startsWith(`${a} `));
+
+    // Najpierw pary POŁĄCZONE DŁUGOŚCIĄ, od najbliższej: dwa utwory albumu potrafią różnić się o 0,8 s,
+    // więc „wszystko w ±2 s” byłoby dla obu niejednoznaczne, a przecież każdy ma swoją parę co do dziesiątej sekundy.
+    const pary = [];
+    for (const [nr, st] of stacje.entries()) {
+        const sek = Number(st.sekundy) || null;
+        if (!sek) continue;
+        for (const x of k) if (x.sekundy && Math.abs(x.sekundy - sek) <= tolerancja) pary.push({ nr, x, d: Math.abs(x.sekundy - sek) });
+    }
+    pary.sort((a, b) => a.d - b.d);
+    const wziete = new Map();   // indeks stacji → { x, po, roznica }
+    for (const para of pary) {
+        if (wziete.has(para.nr) || para.x.zajety) continue;
+        const klucz = kluczTytulu(stacje[para.nr].tytul);
+        // konkurent = inny wolny klip równie blisko tej długości; tytuł może go rozstrzygnąć
+        const rywal = pary.find((y) => y.nr === para.nr && y.x !== para.x && !y.x.zajety && y.d - para.d < przewaga);
+        if (rywal && !(pasujeTytul(para.x.klucz, klucz) && !pasujeTytul(rywal.x.klucz, klucz))) {
+            wziete.set(para.nr, { x: null, powod: `dwa klipy równie blisko tej długości („${para.x.tytul}” i „${rywal.x.tytul}”), a tytuł nie rozstrzyga — nie zgaduję` });
             continue;
         }
-        wybor.x.zajety = true;
-        const roznica = sek && wybor.x.sekundy ? Math.round(Math.abs(wybor.x.sekundy - sek) * 10) / 10 : null;
-        wynik.push({ nr: st.nr, tytul: st.tytul, klip: { id: wybor.x.id, tytul: wybor.x.tytul, sekundy: wybor.x.sekundy }, po: wybor.po, roznica, powod: null });
+        para.x.zajety = true;
+        wziete.set(para.nr, { x: para.x, po: pasujeTytul(para.x.klucz, klucz) ? 'długości i tytule' : 'długości', roznica: Math.round(para.d * 10) / 10 });
+    }
+
+    // Co zostało bez długości (albo bez pary w tolerancji) — ostatnia szansa po tytule
+    const wynik = [];
+    for (const [nr, st] of stacje.entries()) {
+        const wziety = wziete.get(nr);
+        if (wziety?.x) {
+            wynik.push({ nr: st.nr, tytul: st.tytul, klip: { id: wziety.x.id, tytul: wziety.x.tytul, sekundy: wziety.x.sekundy }, po: wziety.po, roznica: wziety.roznica, powod: null });
+            continue;
+        }
+        if (wziety?.powod) { wynik.push({ nr: st.nr, tytul: st.tytul, klip: null, powod: wziety.powod }); continue; }
+        const klucz = kluczTytulu(st.tytul);
+        const poTytule = k.filter((x) => !x.zajety && pasujeTytul(x.klucz, klucz));
+        if (poTytule.length === 1) {
+            poTytule[0].zajety = true;
+            const r = Number(st.sekundy) && poTytule[0].sekundy ? Math.round(Math.abs(poTytule[0].sekundy - st.sekundy) * 10) / 10 : null;
+            wynik.push({ nr: st.nr, tytul: st.tytul, klip: { id: poTytule[0].id, tytul: poTytule[0].tytul, sekundy: poTytule[0].sekundy }, po: 'tytule', roznica: r, powod: null });
+            continue;
+        }
+        wynik.push({ nr: st.nr, tytul: st.tytul, klip: null, powod: !Number(st.sekundy) ? 'stacja nie ma długości — nie ma po czym dopasować'
+            : poTytule.length > 1 ? `${poTytule.length} klipów ma ten sam tytuł — nie zgaduję`
+            : 'nie ma w tej playliście klipu o tej długości ani tytule' });
     }
     return { dopasowane: wynik, nieuzyte: k.filter((x) => !x.zajety).map((x) => ({ id: x.id, tytul: x.tytul, sekundy: x.sekundy })) };
 }
@@ -1248,7 +1279,7 @@ export function utworzJasona(cfg) {
     }
 
     const teksciarze = new Set();
-    async function tekstyZSuno(boxId, { playlista = null, okladki = true } = {}) {
+    async function tekstyZSuno(boxId, { playlista = null, okladki = true, nadpisz = false } = {}) {
         if (!cfg.suno?.wywolaj) throw new Error('Most nie ma podłączonego Suno MCP.');
         const box = String(boxId);
         const idP = idPlaylistySuno(playlista) ?? (await playlistyBoxow())[box] ?? null;
@@ -1256,8 +1287,14 @@ export function utworzJasona(cfg) {
         if (teksciarze.has(box)) throw new Error('Teksty tego Boxu właśnie się pobierają.');
         teksciarze.add(box);
         try {
-            const stacje = (await lista()).filter((k) => k.zBoxu?.box === box && k.stan !== 'odrzucona').sort((a, b) => a.stacja.nr - b.stacja.nr);
-            if (!stacje.length) throw Object.assign(new Error('Ten Box nie ma jeszcze stacji — najpierw „📻 Wciągnij Box jako album”.'), { kod: 409 });
+            const wszystkie = (await lista()).filter((k) => k.zBoxu?.box === box && k.stan !== 'odrzucona').sort((a, b) => a.stacja.nr - b.stacja.nr);
+            if (!wszystkie.length) throw Object.assign(new Error('Ten Box nie ma jeszcze stacji — najpierw „📻 Wciągnij Box jako album”.'), { kod: 409 });
+            // Drugie przejście z INNEJ playlisty nie rusza stacji, które tekst już mają — inaczej gotowy tekst
+            // zostałby podmieniony klipem o zbliżonej długości z zupełnie innego albumu. `nadpisz` = świadome odświeżenie.
+            const stacje = nadpisz ? wszystkie : wszystkie.filter((k) => !k.stacja?.lyrics);
+            const juzMialy = wszystkie.length - stacje.length;
+            if (!stacje.length) return { box, playlista: idPlaylistySuno(playlista) ?? idP, zrobione: [], bez: [], nieuzyte: [], bledy: [], juzMialy,
+                uwagi: [`Wszystkie ${juzMialy} stacji mają już tekst — „↻ Odśwież teksty” pobierze je od nowa.`] };
 
             const d = daneWyniku((await cfg.suno.wywolaj('playlists-list-clips', { id: idP }, { zapisz: false })).wynik);
             const klipy = Array.isArray(d.items) ? d.items : Array.isArray(d.clips) ? d.clips : [];
@@ -1279,7 +1316,8 @@ export function utworzJasona(cfg) {
             if (bezTekstu) uwagi.push(`${bezTekstu} dopasowanych klipów nie ma tekstu w Suno (instrumental albo utwór z opisu) — storyboard oprze się na stylu i dźwięku.`);
             if (zrobione.some((x) => x.tekst)) uwagi.push('Teraz „🎬 Projektuj teledysk” złoży storyboard 0.00G z tekstu — dopiero wtedy Opodysk ma z czego opowiadać.');
             if (zrobione.length) wiesc(`📝 Jason: teksty z Suno trafiły do ${zrobione.length} ${zrobione.length === 1 ? 'stacji' : 'stacji'} Boxu — ${zrobione.filter((x) => x.tekst).length} z tekstem${zrobione.filter((x) => x.okladka).length ? `, ${zrobione.filter((x) => x.okladka).length} z okładką` : ''}. Kredytów Suno to nie ruszyło.`);
-            return { box, playlista: idP, zrobione, bez, nieuzyte, bledy, uwagi };
+            if (juzMialy) uwagi.unshift(`${juzMialy} stacji miało już tekst — nie ruszam ich (odświeżenie: „↻”).`);
+            return { box, playlista: idP, zrobione, bez, nieuzyte, bledy, juzMialy, uwagi };
         } finally { teksciarze.delete(box); }
     }
 
@@ -2113,7 +2151,7 @@ export function zamontujTrasyJasona(app, J, { dostep = async () => ({ urzadzenie
     });
     app.post('/api/jason/boxy/:box/teksty', async (req, res) => {
         const d = await dostep(req, res); if (!d) return;
-        try { res.json({ success: true, ...(await J.tekstyZSuno(req.params.box, { playlista: req.body?.playlista ?? null, okladki: req.body?.okladki !== false })) }); } catch (e) { blad(res, e); }
+        try { res.json({ success: true, ...(await J.tekstyZSuno(req.params.box, { playlista: req.body?.playlista ?? null, okladki: req.body?.okladki !== false, nadpisz: req.body?.nadpisz === true })) }); } catch (e) { blad(res, e); }
     });
     app.post('/api/jason/boxy/:box/import', async (req, res) => {
         const d = await dostep(req, res); if (!d) return;
