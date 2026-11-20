@@ -169,6 +169,9 @@ export function utworzWypozyczalnie({ katalog, stripe = null, adres = async () =
         const mapa = await fs.readFile(plikMapy, 'utf8').then((t) => JSON.parse(t), () => ({}));
         const przedMapa = JSON.stringify(mapa);
         const kluczZrodla = async (lok) => { const st = await fs.stat(lok).catch(() => null); return st ? `${lok}|${st.size}|${Math.round(st.mtimeMs)}` : null; };
+        // Okładka bywa podana jako dataURL (nie ma pliku na dysku) — wtedy kluczem jest jej treść,
+        // inaczej KAŻDE wydanie dokładałoby ten sam obrazek pod nową nazwą.
+        const kluczData = (b64) => `data|${crypto.createHash('sha1').update(String(b64)).digest('hex')}`;
         const zMapy = async (klucz) => { const n = klucz ? mapa[klucz] : null; return n && await fs.access(path.join(kat, n)).then(() => true, () => false) ? n : null; };
         let n = 0;
         const swoje = (url) => typeof url === 'string' && url.startsWith(`/wizytowka/teostory/${id}/`);
@@ -181,7 +184,7 @@ export function utworzWypozyczalnie({ katalog, stripe = null, adres = async () =
             const lok = obrazLokalny(url);
             const m = /^data:image\/(png|jpe?g|webp);base64,(.+)$/.exec(url);
             if (!lok && !m) return /^https:\/\//.test(url) ? url : undefined;
-            const klucz = lok ? await kluczZrodla(lok) : null, stara = await zMapy(klucz);
+            const klucz = lok ? await kluczZrodla(lok) : kluczData(m[2]), stara = await zMapy(klucz);
             if (stara) { const a = `/wizytowka/teostory/${id}/obraz/${stara}`; juz.set(url, a); return a; }
             const nazwa = `obraz-${++n}.${lok ? path.extname(lok).slice(1) || 'png' : m[1].replace('jpeg', 'jpg')}`;
             if (lok) await fs.copyFile(lok, path.join(kat, nazwa)); else await fs.writeFile(path.join(kat, nazwa), Buffer.from(m[2], 'base64'));
