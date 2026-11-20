@@ -11,7 +11,7 @@ import { promisify } from 'util';
 import ffmpegPath from 'ffmpeg-static';
 import { utworzBoxy, zamontujTrasyBoxow } from '../services/BoxyMuzyki.js';
 import { utworzWydaniaBoxow } from '../services/WydaniaBoxow.js';
-import { utworzJasona, zamontujTrasyJasona, stacjaZUtworuBoxu, albumBoxu, kluczStacji, okladkaZPlikow, naglowekWav, folderWydania, idPlaylistySuno, kluczTytulu, dopasujKlipy, czystyTekst, rozdzialDlaAktu, rozdzialyProzy, odczytajKwestie } from '../services/JasonOrchestrator.js';
+import { utworzJasona, zamontujTrasyJasona, stacjaZUtworuBoxu, albumBoxu, kluczStacji, okladkaZPlikow, naglowekWav, folderWydania, idPlaylistySuno, kluczTytulu, dopasujKlipy, czystyTekst, rozdzialDlaAktu, rozdzialyProzy, odczytajKwestie, albumZPodtytulu, dubelStacji } from '../services/JasonOrchestrator.js';
 import { czyDlaSparowanych } from '../services/StrazMostu.js';
 
 const uruchom = promisify(execFile);
@@ -399,4 +399,25 @@ test('kwestie z odpowiedzi modelu: tylko Elara i Kael, bez monologu i bez zmyśl
     assert.equal(odczytajKwestie(['Elara: aaa', 'Kael: bbb', 'Elara: ccc', 'Kael: ddd'].join('\n'), { maks: 2 }).length, 2, 'limit kwestii na akt');
     assert.ok(odczytajKwestie(`Elara: ${'x'.repeat(400)}`)[0].tekst.length <= 220, 'kwestia przycięta — to ma być zdanie, nie akapit');
     assert.deepEqual(odczytajKwestie(['<think>plan</think>', 'Elara: Here.'].join('\n')), [{ postac: 'elara', tekst: 'Here.' }], 'myślenie modelu nie wchodzi na scenę');
+});
+
+// ── 🧹 Dubel stacji w Wypożyczalni ──
+// Numer stacji zaczyna się od 01 w KAŻDYM Boxie, więc sam numer nie mówi, która to karta.
+
+test('dubel stacji: tylko ta sama stacja TEGO SAMEGO albumu; cudzej wystawionej księgi nie ruszamy', () => {
+    const cel = { nr: 1, zachowaj: 'zk-opodysk-01-solar-puso', album: 'Solar Pulse' };
+    const velvet = { id: 'zk-opodysk-01-velvet-booth-for-two', podtytul: 'Elara & Kael · Zero Gravity Heart (0.00G Sessions)', wystawiona: true };
+    // 2026-11-20: wydanie Solar Puso zdjęło z portalu darmowy Prolog Boxu 1. Nigdy więcej.
+    assert.equal(dubelStacji(velvet, cel), false, 'inny album = inna księga, choć ten sam numer stacji');
+    assert.equal(dubelStacji({ id: 'opodysk-01-solar-puso', podtytul: 'TeO · 0.00G · Solar Pulse', wystawiona: true }, cel), true, 'ta sama stacja tego samego albumu, stary schemat id');
+    assert.equal(dubelStacji({ id: 'zk-opodysk-01-solar-puso', podtytul: 'TeO · 0.00G · Solar Pulse', wystawiona: true }, cel), false, 'karty, którą właśnie wydaliśmy, nie wycofujemy');
+    assert.equal(dubelStacji({ id: 'zk-opodysk-02-closer-than-gravity', podtytul: 'TeO · 0.00G · Solar Pulse', wystawiona: true }, cel), false, 'inna stacja tego albumu zostaje');
+    assert.equal(dubelStacji({ id: 'opodysk-01-stara', podtytul: 'TeO · 0.00G · Solar Pulse', wystawiona: false }, cel), false, 'schowanej nie ma po co chować');
+    assert.equal(dubelStacji({ id: 'opodysk-01-bez-podtytulu', podtytul: '', wystawiona: true }, cel), false, 'nie wiadomo z jakiego albumu = zostawiamy');
+    assert.equal(dubelStacji({ id: 'opodysk-01-solar', podtytul: 'TeO · 0.00G · Solar Pulse', wystawiona: true }, { nr: 1, album: '' }), false, 'bez naszego albumu nic nie wycofujemy');
+    assert.equal(dubelStacji({ id: 'alchemia-w-kuchni-0-00g', podtytul: 'TeO · 0.00G · Solar Pulse', wystawiona: true }, cel), false, 'księga spoza Opodysków w ogóle nie podlega sprzątaniu');
+    assert.equal(albumZPodtytulu('Elara & Kael · Zero Gravity Heart (0.00G Sessions)'), 'Zero Gravity Heart (0.00G Sessions)');
+    assert.equal(albumZPodtytulu('TeO · 0.00G · Solar Pulse'), 'Solar Pulse');
+    assert.equal(albumZPodtytulu('Sama nazwa'), '', 'bez separatora albumu nie znamy');
+    assert.equal(albumZPodtytulu(null), '');
 });

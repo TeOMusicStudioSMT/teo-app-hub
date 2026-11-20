@@ -491,6 +491,25 @@ export function stacjaZUtworuBoxu({ box, u, bpm = null, sekundy = null } = {}) {
 export function albumBoxu(box) { return tn(box?.nazwa, 100) || tn(box?.id, 100) || 'Box'; }
 /** Klucz stacji w albumie: Boxy to osobne albumy, więc sam numer nie wystarcza do rozpoznania dubla. */
 export const kluczStacji = (k) => `${String(k?.album ?? '').toLowerCase()}|${Number(k?.stacja?.nr) || 0}`;
+/** Album karty w Wypożyczalni — podtytuł to „artyści · album", więc album stoi po ostatnim separatorze. */
+export const albumZPodtytulu = (p) => { const c = String(p ?? '').split(' · '); return c.length > 1 ? c.at(-1).trim() : ''; };
+/**
+ * Czy karta `w` w Wypożyczalni to dubel tej stacji TEGO albumu — czyli czy wolno ją wycofać.
+ *
+ * ⚠️ ALBUM JEST TU RÓŻNICĄ MIĘDZY SPRZĄTANIEM A KASOWANIEM CUDZEJ PÓŁKI. Numer stacji zaczyna się od 01
+ * w KAŻDYM Boxie, a w identyfikatorze karty albumu nie ma. Zmierzone (2026-11-20): wydanie „Solar Puso"
+ * (Solar Pulse, stacja 01) zdjęło z portalu darmowy Prolog Boxu 1 — „Velvet Booth for Two" (Zero Gravity
+ * Heart, też stacja 01). Ta sama pomyłka co przy `kluczStacji`: numer bez albumu to nie tożsamość.
+ *
+ * Gdy albumu nie da się odczytać (stare karty bez podtytułu), odpowiedź brzmi NIE — schowanie cudzej
+ * wystawionej księgi jest gorszą szkodą niż dwie karty obok siebie.
+ */
+export function dubelStacji(w, { nr, zachowaj = null, album = null } = {}) {
+    if (!w?.wystawiona || !w.id || w.id === zachowaj) return false;
+    if (!new RegExp(`^(?:zk-)?opodysk-${String(nr).padStart(2, '0')}-`).test(String(w.id))) return false;
+    const moj = String(album ?? '').trim().toLowerCase(), jej = albumZPodtytulu(w.podtytul).toLowerCase();
+    return !!moj && !!jej && moj === jej;
+}
 /** Obraz z katalogu Boxu na okładkę — tylko znane nazwy albo jedyny obraz w katalogu. */
 export function okladkaZPlikow(nazwy = []) {
     const obrazy = nazwy.filter((n) => /\.(jpe?g|png|webp)$/i.test(String(n)));
@@ -1854,12 +1873,12 @@ export function utworzJasona(cfg) {
     }
     /** Cena wypożyczenia (48 h) płatnych Opodysków: 2,99 € (Suweren 2026-11-15); Stacja 1 to darmowy Prolog. */
     const CENA_DOMYSLNA = 2.99;
-    /** 🧹 Jedna stacja = jedna karta w Wypożyczalni: inne wystawione pozycje tej samej stacji (`opodysk-NN-…` / `zk-opodysk-NN-…`) są wycofywane (nie kasowane — wracają przez „wystaw”). */
-    async function wycofajDubleStacji(nr, zachowaj) {
+    /** 🧹 Jedna stacja = jedna karta w Wypożyczalni: duble TEGO albumu wycofujemy (nie kasujemy — wracają przez „wystaw”). Co jest dublem, mówi `dubelStacji`. */
+    async function wycofajDubleStacji(nr, zachowaj, album = null) {
         if (!cfg.wypozyczalnia?.katalog || !cfg.wypozyczalnia?.wycofaj) return [];
-        const re = new RegExp(`^(?:zk-)?opodysk-${String(nr).padStart(2, '0')}-`), wycofane = [];
-        for (const w of await cfg.wypozyczalnia.katalog()) if (re.test(String(w.id)) && w.id !== zachowaj && w.wystawiona) { await cfg.wypozyczalnia.wycofaj(w.id); wycofane.push(w.id); }
-        if (wycofane.length) wiesc(`🧹 Jason: stacja ${nr} ma jedną kartę w Wypożyczalni — wycofałem duble: ${wycofane.join(', ')}.`);
+        const wycofane = [];
+        for (const w of await cfg.wypozyczalnia.katalog()) if (dubelStacji(w, { nr, zachowaj, album })) { await cfg.wypozyczalnia.wycofaj(w.id); wycofane.push(w.id); }
+        if (wycofane.length) wiesc(`🧹 Jason: stacja ${nr} albumu „${album}" ma jedną kartę w Wypożyczalni — wycofałem duble: ${wycofane.join(', ')}.`);
         return wycofane;
     }
     /** 📝 Opis karty: dwa zdania zachęty z tytułu i tekstu utworu (model Kronikarza) — każda stacja ma własny, nie powtarzający się wstęp Aktu 1. */
@@ -2032,7 +2051,7 @@ export function utworzJasona(cfg) {
         if (typeof k.opisKarty === 'string' && k.opisKarty.trim()) book.description = k.opisKarty.trim();
         let wpis = await cfg.wypozyczalnia.publikuj({ book, rentalTier: tier, cenaEur: tier === 'demo' ? 0 : cenaEur, wystaw, media: await mediaOpodysku(k) });
         if (wystaw && wpis.wystawiona === false && cfg.wypozyczalnia.wystaw) wpis = await cfg.wypozyczalnia.wystaw(wpis.id);
-        if (wpis.wystawiona !== false) await wycofajDubleStacji(k.stacja.nr, wpis.id);
+        if (wpis.wystawiona !== false) await wycofajDubleStacji(k.stacja.nr, wpis.id, k.album);
         const k2 = await wczytaj(id);
         k2.ksiega = { id: wpis.id, stron: strony.length, zKlatkami: strony.filter((s) => s.imageUrl).length, zStoryboardu: !!sb, tier: wpis.tier ?? tier, cenaEur: wpis.cenaEur ?? 0, spotify: !!live, wystawiona: wpis.wystawiona !== false, kiedy: new Date().toISOString() };
         await zapisz(k2);
@@ -2315,7 +2334,7 @@ export function utworzJasona(cfg) {
             title: k.stacja.tytul, subtitle: `${k.artysci.join(' & ')} · ${k.album}`, author: k.artysci.join(' & '), narrator: k.artysci.join(' & '), language: 'en', sourceType: 'opodysk',
             opodysk: { album: k.album, stacja: k.stacja.nr, bpm: sb.bpm ?? null, sekundy: sb.sekundy ?? null, aktow: sb.sceny.length }, characters: [], pages: strony };
         const wpis = await cfg.wypozyczalnia.publikuj({ book, rentalTier: poziom, cenaEur: cena });
-        await wycofajDubleStacji(k.stacja.nr, wpis.id);
+        await wycofajDubleStacji(k.stacja.nr, wpis.id, k.album);
         k.wypozyczalnia = { id: wpis.id, tier: poziom, cenaEur: poziom === 'demo' ? 0 : cena, aktow: strony.length, wystawiona: wpis.wystawiona !== false, kiedy: new Date().toISOString() };
         await zapisz(k);
         wiesc(`📚 Jason: spektakl Opodysku „${k.stacja.tytul}” jest w Wypożyczalni teostory.studio (${poziom === 'demo' ? 'za darmo' : `${cena.toFixed(2)} € / 48 h`}, ${strony.length} aktów).`);
