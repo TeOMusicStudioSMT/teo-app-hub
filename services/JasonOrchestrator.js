@@ -1772,34 +1772,58 @@ export function utworzJasona(cfg) {
         const sb = await czytajStoryboard(k), kat = sciezkaWydania(k), strony = [], tekst = czystyTekst(k.stacja.lyrics ?? '');
         const bz = (t) => String(t ?? '').replace(/\s+/g, ' ').trim();
         const plikGlosu = (w) => `/api/elevenlabs/plik/opodysk/${k.id}/${w.plik}`;
+        /**
+         * 🎚️ Ile naprawdę trwa nagranie kwestii — Teatr prowadzi zegar po tej liczbie.
+         *
+         * Bez niej czytnik szacuje czas z DŁUGOŚCI TEKSTU (`text.length / 15`), więc dymek gaśnie w połowie
+         * zdania albo wisi po ciszy. Mierzymy raz i zapisujemy przy nagraniu (`sekundy`) — przy kolejnym
+         * składaniu księgi ffmpeg już nie startuje.
+         */
+        let zmierzone = false;
+        const sekundyGlosu = async (w) => {
+            if (!w?.plik) return null;
+            if (Number.isFinite(w.sekundy) && w.sekundy > 0) return w.sekundy;
+            if (!kat || !cfg.ffmpeg || !cfg.uruchom) return null;
+            const d = await dlugoscPliku(cfg.ffmpeg, cfg.uruchom, path.join(kat, 'voices', w.plik)).catch(() => null);
+            if (!Number.isFinite(d) || d <= 0) return null;
+            w.sekundy = Math.round(d * 100) / 100; zmierzone = true;
+            return w.sekundy;
+        };
+        /** Kwestia z nagraniem — plik i jego długość tylko wtedy, gdy czyta DOKŁADNIE ten tekst. */
+        const zGlosem = async (w, tekstKwestii) => {
+            if (!w?.plik || bz(w.tekst) !== bz(tekstKwestii)) return {};
+            const sek = await sekundyGlosu(w);
+            return { audioUrl: plikGlosu(w), ...(sek ? { durationSeconds: sek } : {}) };
+        };
         if (sb) {
             const kto = spiewajacyZSekcji(k.stacja.lyrics);
             for (const sc of sb.sceny) {
                 const kadr = sc.kadry?.['16:9'], ma = await maKlatke(kat, sc);
                 const lit = typeof k.narracja?.[sc.nr] === 'string' && k.narracja[sc.nr].trim() ? k.narracja[sc.nr].trim() : null, lek = k.lektor?.[sc.nr];
                 // 🎙️ prawdziwy głos ElevenLabs tylko wtedy, gdy nagranie czyta DOKŁADNIE ten tekst, który widać na stronie
-                const glos = lit && lek?.plik && bz(lek.tekst) === bz(lit) ? plikGlosu(lek) : null;
+                const glos = lit ? await zGlosem(lek, lit) : {};
                 // Tekst z Suno nie ma etykiet mówców, więc sekcje nie wskazują wokalisty. Wtedy śpiewa ten,
                 // kogo Suweren wskazał dla tej stacji (`k.wokal`) — a nie Kronikarz, bo on opowiada, nie śpiewa.
                 const spiew = kto.get(String(sc.sekcja).split(' · ')[0].toLowerCase()) ?? (GLOSY_WOKALNE[k.wokal] ? [k.wokal] : null);
                 // wersy jako kwestie wokalistów (tylko przy narracji literackiej; bez niej zostają ♪ w tekście, jak dotąd)
-                const spiewane = lit ? (sc.wersy ?? []).map((w, ix) => { const g = spiew ? spiew[ix % spiew.length] : 'narrator', lw = k.lektorWersy?.[sc.nr]?.[ix];
-                    return { speaker: g, speakerLabel: GLOSY_WOKALNE[g] ?? 'Kronikarz', text: w, ...(lw?.plik && bz(lw.tekst) === bz(w) ? { audioUrl: plikGlosu(lw) } : {}) }; }) : [];
+                const spiewane = lit ? await Promise.all((sc.wersy ?? []).map(async (w, ix) => { const g = spiew ? spiew[ix % spiew.length] : 'narrator';
+                    return { speaker: g, speakerLabel: GLOSY_WOKALNE[g] ?? 'Kronikarz', text: w, ...(await zGlosem(k.lektorWersy?.[sc.nr]?.[ix], w)) }; })) : [];
                 // 🎭 najpierw MÓWIĄ (kwestie Kaela i Elary), potem ŚPIEWAJĄ — tak idzie akt na scenie
                 // 🎙️ nagranie kwestii trafia na scenę tylko wtedy, gdy czyta DOKŁADNIE to zdanie, które widać na stronie
-                const mowione = (k.dialogi?.[sc.nr] ?? []).map((q, ix) => { const lk = k.dialogiGlos?.[sc.nr]?.[ix];
-                    return { speaker: q.postac, speakerLabel: GLOSY_WOKALNE[q.postac] ?? q.postac, text: q.tekst, mowione: true,
-                        ...(lk?.plik && bz(lk.tekst) === bz(q.tekst) ? { audioUrl: plikGlosu(lk) } : {}) }; });
+                const mowione = await Promise.all((k.dialogi?.[sc.nr] ?? []).map(async (q, ix) => ({
+                    speaker: q.postac, speakerLabel: GLOSY_WOKALNE[q.postac] ?? q.postac, text: q.tekst, mowione: true,
+                    ...(await zGlosem(k.dialogiGlos?.[sc.nr]?.[ix], q.tekst)) })));
                 const kwestie = [...mowione, ...spiewane];
                 strony.push({ chapterTitle: `Akt ${sc.nr} · ${sc.sekcja}`, imageCaption: sc.sekcja, dialogueLines: kwestie,
                     narrativeText: lit ?? [sc.obraz, sc.wersy.length ? sc.wersy.map((w) => `♪ ${w}`).join('\n') : ''].filter(Boolean).join('\n\n'),
-                    ...(glos ? { audioUrl: glos } : {}),
+                    ...glos,
                     // akt bez klatki FLUX pokazuje okładkę stacji (karta w portalu nie ma pustego kółka)
                     ...(ma ? { imageUrl: `/api/jason/kampanie/${k.id}/storyboard/kadr/${kadr.plik.split('/').pop()}` } : k.spotify?.okladka ? { imageUrl: `/api/jason/kampanie/${k.id}/spotify/okladka` } : {}) });
             }
         } else for (const sec of sekcjeTekstu(k.stacja.lyrics ?? '')) if (sec.wersy.length) strony.push({ chapterTitle: sec.nazwa, imageCaption: sec.nazwa, narrativeText: sec.wersy.join('\n'), dialogueLines: [] });
         if (tekst.length >= 10) strony.push({ chapterTitle: `Akt ${strony.length + 1} · Tekst utworu`, imageCaption: k.stacja.tytul, narrativeText: tekst, dialogueLines: [] });
         if (!strony.length) throw new Error(`„${k.stacja.tytul}” nie ma tekstu ani storyboardu — nie ma z czego złożyć księgi.`);
+        if (zmierzone) await zapisz(k);   // długości nagrań zostają w kampanii — ffmpeg mierzy każdy plik raz
         return { strony, sb };
     }
     /**

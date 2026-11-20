@@ -158,6 +158,18 @@ export function utworzWypozyczalnie({ katalog, stripe = null, adres = async () =
     async function przeniesObrazy(id, book) {
         const kat = path.join(KS, id);
         await fs.mkdir(kat, { recursive: true });
+        /**
+         * 🧾 Co już tu leży i skąd przyszło — żeby KAŻDE złożenie księgi nie kopiowało tych samych plików od nowa.
+         *
+         * Zmierzone (2026-11-20): po trzech złożeniach Solar Puso katalog miał 46 obrazów na 14 stron.
+         * Klucz = ścieżka źródła + rozmiar + czas zapisu, więc podmieniony plik dostaje nową nazwę,
+         * a nietknięty wraca pod starą. Mapa jest podręczna: gdy jej nie ma albo plik zniknął, kopiujemy jak dawniej.
+         */
+        const plikMapy = path.join(kat, 'zrodla.json');
+        const mapa = await fs.readFile(plikMapy, 'utf8').then((t) => JSON.parse(t), () => ({}));
+        const przedMapa = JSON.stringify(mapa);
+        const kluczZrodla = async (lok) => { const st = await fs.stat(lok).catch(() => null); return st ? `${lok}|${st.size}|${Math.round(st.mtimeMs)}` : null; };
+        const zMapy = async (klucz) => { const n = klucz ? mapa[klucz] : null; return n && await fs.access(path.join(kat, n)).then(() => true, () => false) ? n : null; };
         let n = 0;
         const swoje = (url) => typeof url === 'string' && url.startsWith(`/wizytowka/teostory/${id}/`);
         for (const f of await fs.readdir(kat).catch(() => [])) { const m = /^obraz-(\d+)\./.exec(f); if (m) n = Math.max(n, Number(m[1])); }
@@ -169,8 +181,11 @@ export function utworzWypozyczalnie({ katalog, stripe = null, adres = async () =
             const lok = obrazLokalny(url);
             const m = /^data:image\/(png|jpe?g|webp);base64,(.+)$/.exec(url);
             if (!lok && !m) return /^https:\/\//.test(url) ? url : undefined;
+            const klucz = lok ? await kluczZrodla(lok) : null, stara = await zMapy(klucz);
+            if (stara) { const a = `/wizytowka/teostory/${id}/obraz/${stara}`; juz.set(url, a); return a; }
             const nazwa = `obraz-${++n}.${lok ? path.extname(lok).slice(1) || 'png' : m[1].replace('jpeg', 'jpg')}`;
             if (lok) await fs.copyFile(lok, path.join(kat, nazwa)); else await fs.writeFile(path.join(kat, nazwa), Buffer.from(m[2], 'base64'));
+            if (klucz) mapa[klucz] = nazwa;
             const adres = `/wizytowka/teostory/${id}/obraz/${nazwa}`;
             juz.set(url, adres);
             return adres;
@@ -183,8 +198,11 @@ export function utworzWypozyczalnie({ katalog, stripe = null, adres = async () =
             if (typeof url !== 'string' || !url) return undefined;
             const lok = obrazLokalny(url);
             if (!lok || !/\.mp3$/i.test(lok)) return /^https:\/\//.test(url) ? url : undefined;
+            const klucz = await kluczZrodla(lok), stara = await zMapy(klucz);
+            if (stara) return `/wizytowka/teostory/${id}/audio/${stara}`;
             const nazwa = `audio-${++a}.mp3`;
             await fs.copyFile(lok, path.join(kat, nazwa));
+            if (klucz) mapa[klucz] = nazwa;
             return `/wizytowka/teostory/${id}/audio/${nazwa}`;
         };
         const pages = [];
@@ -199,6 +217,7 @@ export function utworzWypozyczalnie({ katalog, stripe = null, adres = async () =
         }
         const characters = [];
         for (const c of book.characters ?? []) characters.push({ ...c, avatarCutoutUrl: await przenies(c?.avatarCutoutUrl) });
+        if (JSON.stringify(mapa) !== przedMapa) await fs.writeFile(plikMapy, JSON.stringify(mapa, null, 1)).catch(() => {});
         // 🎭 Opodysk: kadry aktów i okładka też jadą do Wypożyczalni (portal rysuje z nich Fuzję i skaner TeOfonu)
         const opodysk = book.opodysk && typeof book.opodysk === 'object' ? { ...book.opodysk, okladka: await przenies(book.opodysk.okladka) ?? null, akty: await Promise.all((Array.isArray(book.opodysk.akty) ? book.opodysk.akty : []).map(async (a) => ({ ...a, obraz: (await przenies(a?.obraz)) ?? null }))) } : undefined;
         return { ...book, id, pages, characters, musicUrl, ...(opodysk ? { opodysk } : {}) };
@@ -573,6 +592,12 @@ export function zamontujTrasyWypozyczalni(app, W, { limitNaMinute = 10, federacj
             if (!p) return res.status(404).json({ success: false, message: 'Nie ma takiego obrazu w tej księdze.' });
             return res.sendFile(p);
         } catch (e) { return res.status(typeof e.kod === 'number' ? e.kod : 400).json({ success: false, message: e.message }); }
+    });
+    // 🎙️ nagrania niewystawionej księgi — ta sama racja co przy obrazach: publiczna trasa dźwięku ma bramkę
+    // wypożyczenia (audiobook nie wycieka za darmo), a gospodarz słucha swojego Teatru zaraz po złożeniu.
+    app.get('/api/books/:id/dzwiek/:plik', (req, res) => {
+        const p = W.plikDzwieku(req.params.id, req.params.plik);
+        return p ? res.sendFile(p) : res.status(404).json({ success: false, message: 'Nie ma takiego nagrania w tej księdze.' });
     });
     app.get('/api/books/:id/praca', (req, res) => res.json({ success: true, praca: W.stanPracy(req.params.id) }));
     // Publiczne (portal teostory.studio przez tunel Katedry)
