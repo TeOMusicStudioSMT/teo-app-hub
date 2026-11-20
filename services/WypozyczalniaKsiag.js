@@ -565,6 +565,15 @@ export function zamontujTrasyWypozyczalni(app, W, { limitNaMinute = 10, federacj
     app.post('/api/books/:id/muzyka', (req, res) => odp(res, W.ustawMuzyke(req.params.id, req.body ?? {})));
     // 📖 pełna księga u gospodarza (czytnik Żywych Ksiąg) — także NIEWYSTAWIONA; Straż trzyma `/api/books` przy maszynie
     app.get('/api/books/:id/pelna', (req, res) => odp(res, W.ksiegaPelna(req.params.id)));
+    // 🖼️ strony niewystawionej księgi: publiczna trasa obrazów wydaje tylko wystawione (i słusznie — to świat),
+    // a czytnik u gospodarza musi je widzieć od razu po złożeniu.
+    app.get('/api/books/:id/obraz/:plik', async (req, res) => {
+        try {
+            const p = await W.plikObrazu(req.params.id, req.params.plik);
+            if (!p) return res.status(404).json({ success: false, message: 'Nie ma takiego obrazu w tej księdze.' });
+            return res.sendFile(p);
+        } catch (e) { return res.status(typeof e.kod === 'number' ? e.kod : 400).json({ success: false, message: e.message }); }
+    });
     app.get('/api/books/:id/praca', (req, res) => res.json({ success: true, praca: W.stanPracy(req.params.id) }));
     // Publiczne (portal teostory.studio przez tunel Katedry)
     const proby = new Map();
