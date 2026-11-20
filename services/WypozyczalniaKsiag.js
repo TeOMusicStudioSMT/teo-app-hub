@@ -367,6 +367,20 @@ export function utworzWypozyczalnie({ katalog, stripe = null, adres = async () =
         return { ksiega: book, dostepDo: doKiedy, naStale: staly };
     }
 
+    /**
+     * 📖 Pełna księga dla MASZYNY Suwerena (czytnik Żywych Ksiąg w TeO Story) — bez bramki wypożyczenia
+     * i bez wymogu wystawienia: u siebie Suweren czyta też to, czego jeszcze nie wystawił.
+     * Bramka Stripe żyje w `czytaj_` i dotyczy świata, nie gospodarza.
+     */
+    async function ksiegaPelna(id) {
+        const wpis = (await katalogPelny()).find((x) => x.id === String(id));
+        if (!wpis) throw Object.assign(new Error('Nie ma takiej księgi w Katedrze.'), { kod: 404 });
+        const p = plikKsiegi(String(id));
+        const book = p ? await czytaj(p, null) : null;
+        if (!book) throw Object.assign(new Error('Księgi nie ma na dysku Katedry.'), { kod: 404 });
+        return { ksiega: book, wpis };
+    }
+
     // ── 🌍 Przekład, 🎨 ilustracje Palety, 🎵 podkład — prace w tle (jedna naraz na księgę), stan w pamięci ──
     const prace = new Map();
     const stanPracy = (id) => prace.get(id) ?? null;
@@ -517,7 +531,7 @@ export function utworzWypozyczalnie({ katalog, stripe = null, adres = async () =
         return zapiszKsiege(id, async (b) => ({ ...b, musicUrl: `/wizytowka/teostory/${id}/audio/muzyka.mp3`, music: { title: tekst(tytul, 120) || path.basename(lok, '.mp3'), author: tekst(autor, 120) || null } })).then((b) => ({ musicUrl: b.musicUrl, music: b.music }));
     }
 
-    return { kluczSuwerena, czySuweren, przelozOpis, plikZAdresu: (u) => obrazLokalny(u), plikObrazu, plikDzwieku, plikMedia, dodajAudioStrony, publikuj, przeloz, ilustruj, ustawMuzyke, stanPracy, oferta, ustawSpotify, wystaw: (id) => ustawWystawienie(id, true), wycofaj: (id) => ustawWystawienie(id, false), katalogPelny, katalogPubliczny, plikOkladki, wypozycz, odbierz, czytaj: czytaj_,
+    return { kluczSuwerena, czySuweren, przelozOpis, plikZAdresu: (u) => obrazLokalny(u), plikObrazu, plikDzwieku, plikMedia, dodajAudioStrony, publikuj, przeloz, ilustruj, ustawMuzyke, stanPracy, oferta, ustawSpotify, wystaw: (id) => ustawWystawienie(id, true), wycofaj: (id) => ustawWystawienie(id, false), katalogPelny, katalogPubliczny, ksiegaPelna, plikOkladki, wypozycz, odbierz, czytaj: czytaj_,
         wypozyczenia: async () => (await czytaj(WYP, { wypozyczenia: [] })).wypozyczenia };
 }
 
@@ -549,6 +563,8 @@ export function zamontujTrasyWypozyczalni(app, W, { limitNaMinute = 10, federacj
     })()));
     app.post('/api/books/:id/ilustruj', (req, res) => odp(res, W.ilustruj(req.params.id, { nadpisz: req.body?.nadpisz === true, ile: Number(req.body?.ile) || 300 }).then((praca) => ({ praca }))));
     app.post('/api/books/:id/muzyka', (req, res) => odp(res, W.ustawMuzyke(req.params.id, req.body ?? {})));
+    // 📖 pełna księga u gospodarza (czytnik Żywych Ksiąg) — także NIEWYSTAWIONA; Straż trzyma `/api/books` przy maszynie
+    app.get('/api/books/:id/pelna', (req, res) => odp(res, W.ksiegaPelna(req.params.id)));
     app.get('/api/books/:id/praca', (req, res) => res.json({ success: true, praca: W.stanPracy(req.params.id) }));
     // Publiczne (portal teostory.studio przez tunel Katedry)
     const proby = new Map();
