@@ -1786,7 +1786,10 @@ export function utworzJasona(cfg) {
                 const spiewane = lit ? (sc.wersy ?? []).map((w, ix) => { const g = spiew ? spiew[ix % spiew.length] : 'narrator', lw = k.lektorWersy?.[sc.nr]?.[ix];
                     return { speaker: g, speakerLabel: GLOSY_WOKALNE[g] ?? 'Kronikarz', text: w, ...(lw?.plik && bz(lw.tekst) === bz(w) ? { audioUrl: plikGlosu(lw) } : {}) }; }) : [];
                 // 🎭 najpierw MÓWIĄ (kwestie Kaela i Elary), potem ŚPIEWAJĄ — tak idzie akt na scenie
-                const mowione = (k.dialogi?.[sc.nr] ?? []).map((q) => ({ speaker: q.postac, speakerLabel: GLOSY_WOKALNE[q.postac] ?? q.postac, text: q.tekst, mowione: true }));
+                // 🎙️ nagranie kwestii trafia na scenę tylko wtedy, gdy czyta DOKŁADNIE to zdanie, które widać na stronie
+                const mowione = (k.dialogi?.[sc.nr] ?? []).map((q, ix) => { const lk = k.dialogiGlos?.[sc.nr]?.[ix];
+                    return { speaker: q.postac, speakerLabel: GLOSY_WOKALNE[q.postac] ?? q.postac, text: q.tekst, mowione: true,
+                        ...(lk?.plik && bz(lk.tekst) === bz(q.tekst) ? { audioUrl: plikGlosu(lk) } : {}) }; });
                 const kwestie = [...mowione, ...spiewane];
                 strony.push({ chapterTitle: `Akt ${sc.nr} · ${sc.sekcja}`, imageCaption: sc.sekcja, dialogueLines: kwestie,
                     narrativeText: lit ?? [sc.obraz, sc.wersy.length ? sc.wersy.map((w) => `♪ ${w}`).join('\n') : ''].filter(Boolean).join('\n\n'),
@@ -1798,6 +1801,22 @@ export function utworzJasona(cfg) {
         if (tekst.length >= 10) strony.push({ chapterTitle: `Akt ${strony.length + 1} · Tekst utworu`, imageCaption: k.stacja.tytul, narrativeText: tekst, dialogueLines: [] });
         if (!strony.length) throw new Error(`„${k.stacja.tytul}” nie ma tekstu ani storyboardu — nie ma z czego złożyć księgi.`);
         return { strony, sb };
+    }
+    /**
+     * 🎙️ Głos KWESTII MÓWIONEJ (Elara / Kael) — plik przypięty do i-tej kwestii aktu.
+     *
+     * Wersy śpiewane mają `lektorWersy`, narracja ma `lektor`, a kwestie Kaela i Elary nie miały nic: na scenie
+     * stały nieme dymki (Suweren 2026-11-20 — „nagrywamy głosy”). Trzymamy osobno od wersów, bo to inny tekst
+     * i inny numer w akcie; gdyby wpadły do jednego worka, nagranie wersu podpięłoby się pod kwestię.
+     */
+    async function ustawGlosKwestii(id, nr, ix, w) {
+        const k = await wczytaj(id), n = Number(nr), i = Number(ix);
+        if (!Number.isInteger(n) || n < 1 || n > 99 || !Number.isInteger(i) || i < 0 || i > 60) throw new Error('Głos kwestii potrzebuje numeru aktu i kwestii.');
+        k.dialogiGlos = { ...(k.dialogiGlos ?? {}) };
+        k.dialogiGlos[n] = { ...(k.dialogiGlos[n] ?? {}) };
+        if (w?.plik) k.dialogiGlos[n][i] = { plik: String(w.plik), rola: String(w.rola ?? 'elara'), tekst: tn(w.tekst, 600), kiedy: new Date().toISOString() }; else delete k.dialogiGlos[n][i];
+        await zapisz(k);
+        return k.dialogiGlos;
     }
     /** 🎙️ Głos wersu (Elara / Kael): plik ElevenLabs przypięty do wersu aktu; trafia do księgi tylko, gdy czyta dokładnie ten wers. */
     async function ustawGlosWersa(id, nr, ix, w) {
@@ -2347,7 +2366,7 @@ export function utworzJasona(cfg) {
         decyduj: (id, akcja, { powod } = {}) => (akcja === 'okladka' ? przerysujOkladke(id) : akcja === 'spotify' ? przygotujSpotify(id) : akcja === 'bez-spotify' ? pominSpotify(id) : rozstrzygnij(id, akcja, { powod })),
     };
 
-    return { wykonaj, ponow, rozstrzygnij, przerysujOkladke, importujBox, boxyDoImportu, tekstyZSuno, zdejmijTeksty, _czekajOkladki: (id) => rysowane.get(id) ?? Promise.resolve(), przygotujSpotify, pominSpotify, otworzFolder, teoStory, storyboard, kadrSceny, sciezkaKadru, opodysk, pokazOpodysk, sciezkaOpodysku, zapiszPartyture, sciezkaPartytury, dopiszDialogi, ustawWokal, ustawLektora, ustawAtmosfere, glosyKampanii, zlozKsiege, zlozManuskrypt, zlozKsiegeIManuskrypt, zlozWszystkieKsiegi, wystawWszystkie, wzbogacNarracje, podepnijTeledysk, ustawGlosWersa, opisKarty, wycofajDubleStacji, zapiszCanvas, sciezkaCanvasu, synchronizujSpotify, spotifyLive, sciezkaManuskryptu, kodPergaminu, zapiszPergamin, sciezkaPergaminu, wydajDoWypozyczalni, wydajAlbum, plikZAdresu, sciezkaAudio, opodyski, ustaw, gablota, dodajDoGabloty, zmienWGablocie, usunZGabloty, _czekajKolejki: () => kolejka, stacje, dodajStacje, usunStacje, sciezkaWydania, ustawienia, ustawDystrybutora, lista, kampania: wczytaj, glosy: listaGlosow, sciezkaOkladki, zrodloIzby, _czekaj: (id) => wRobocie.get(id) ?? Promise.resolve() };
+    return { wykonaj, ponow, rozstrzygnij, przerysujOkladke, importujBox, boxyDoImportu, tekstyZSuno, zdejmijTeksty, _czekajOkladki: (id) => rysowane.get(id) ?? Promise.resolve(), przygotujSpotify, pominSpotify, otworzFolder, teoStory, storyboard, kadrSceny, sciezkaKadru, opodysk, pokazOpodysk, sciezkaOpodysku, zapiszPartyture, sciezkaPartytury, dopiszDialogi, ustawWokal, ustawLektora, ustawGlosKwestii, ustawAtmosfere, glosyKampanii, zlozKsiege, zlozManuskrypt, zlozKsiegeIManuskrypt, zlozWszystkieKsiegi, wystawWszystkie, wzbogacNarracje, podepnijTeledysk, ustawGlosWersa, opisKarty, wycofajDubleStacji, zapiszCanvas, sciezkaCanvasu, synchronizujSpotify, spotifyLive, sciezkaManuskryptu, kodPergaminu, zapiszPergamin, sciezkaPergaminu, wydajDoWypozyczalni, wydajAlbum, plikZAdresu, sciezkaAudio, opodyski, ustaw, gablota, dodajDoGabloty, zmienWGablocie, usunZGabloty, _czekajKolejki: () => kolejka, stacje, dodajStacje, usunStacje, sciezkaWydania, ustawienia, ustawDystrybutora, lista, kampania: wczytaj, glosy: listaGlosow, sciezkaOkladki, zrodloIzby, _czekaj: (id) => wRobocie.get(id) ?? Promise.resolve() };
 }
 
 /** Trasy. `dostep(req, res)` = maszyna albo sparowany telefon (Stół Narad w StoL); Straż wpuszcza z telefonu tylko start i odczyt. */
