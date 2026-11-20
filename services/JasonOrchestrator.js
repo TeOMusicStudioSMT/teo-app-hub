@@ -1055,6 +1055,8 @@ export function utworzJasona(cfg) {
         }
     }
 
+    // ⏳ Paleta (ComfyUI) wstaje ~30 s; tyle prób na klatkę i tyle czekania między nimi, zanim uznamy, że nie wstanie.
+    const PROB_NA_KLATKE = 3, PRZERWA_NA_PALETE = 45_000;
     const budowane = new Set();
     async function przygotujSpotify(id) {
         const k = await wczytaj(id);
@@ -1612,13 +1614,30 @@ export function utworzJasona(cfg) {
             const razem = k.opodysk.postep.razem;
             let zrobione = 0;
             // 1. brakujące klatki 16:9 — po kolei, Paletą (bez okładki jako wzoru)
+            //
+            // ⏳ ComfyUI budzi się ~30 s i przez ten czas KAŻDA klatka odbija się tym samym powodem.
+            // Suweren 2026-11-20: pierwsze „Kręć” przeleciało 14 ujęć w zero sekund i skończyło się błędem,
+            // choć wystarczyło poczekać. Dlatego: jedna próba, a gdy padnie — sprawdzamy powód.
+            // „Wstaje” = czekamy i próbujemy jeszcze raz (do `PROB_NA_KLATKE`); każdy inny błąd kończy kręcenie
+            // od razu, bo 13 kolejnych klatek padnie tak samo i tylko zamaże prawdziwą przyczynę.
             for (const sc of (await czytajStoryboard(k)).sceny) {
                 if (await maKlatke(kat, sc)) continue;
-                rysowaneKadry.add(`${id}:${sc.nr}:16:9`);
-                const s2 = await czytajStoryboard(k), x = s2.sceny.find((y) => y.nr === sc.nr);
-                x.kadry = { ...(x.kadry ?? {}), '16:9': { stan: 'rysuje' } };
-                await zapiszStoryboard(k, s2);
-                await rysujKadr(id, sc.nr, '16:9');
+                let powod = null;
+                for (let proba = 1; proba <= PROB_NA_KLATKE; proba++) {
+                    rysowaneKadry.add(`${id}:${sc.nr}:16:9`);
+                    const s2 = await czytajStoryboard(k), x = s2.sceny.find((y) => y.nr === sc.nr);
+                    x.kadry = { ...(x.kadry ?? {}), '16:9': { stan: 'rysuje' } };
+                    await zapiszStoryboard(k, s2);
+                    await rysujKadr(id, sc.nr, '16:9');
+                    // świeża scena z dysku: `sc` pamięta układ sprzed rysowania, więc nie wie o nowej klatce
+                    const swieza = (await czytajStoryboard(k)).sceny.find((y) => y.nr === sc.nr);
+                    if (await maKlatke(kat, swieza ?? sc)) { powod = null; break; }
+                    powod = swieza?.kadry?.['16:9']?.blad ?? 'Paleta jej nie narysowała';
+                    if (!/wstaje|uruchamia|startuje|chwil/i.test(powod) || proba === PROB_NA_KLATKE) break;
+                    await stan({ etap: `czekam na Paletę (${powod.slice(0, 60)})` });
+                    await new Promise((r) => setTimeout(r, PRZERWA_NA_PALETE));
+                }
+                if (powod) throw new Error(`Ujęcie ${sc.nr} nie ma klatki 16:9 (${powod}) — przerywam, żeby nie palić kolejnych ujęć tym samym błędem.`);
                 zrobione++;
                 await stan({ postep: { zrobione, razem }, etap: `klatka ujęcia ${sc.nr}` });
             }
