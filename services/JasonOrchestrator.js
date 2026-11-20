@@ -1480,6 +1480,9 @@ export function utworzJasona(cfg) {
         await fs.access(kat).catch(() => { throw new Error('Folder paczki zniknął z dysku — złóż paczkę ponownie.'); });
         let sb = odNowa ? null : await czytajStoryboard(k);
         if (sb && !(Number(sb.wersja) >= WERSJA_STORYBOARDU)) sb = null;   // stary układ (5 scen przy stoliku) → nowa opowieść
+        // Storyboard złożony, ZANIM stacja dostała tekst, ma jedno ujęcie na cały utwór (nie było z czego ciąć).
+        // Gdy tekst już jest, taki układ jest nieaktualny z definicji — składamy od nowa, bez pytania.
+        if (sb && (sb.sceny?.length ?? 0) <= 1 && tn(k.stacja?.lyrics, 20)) sb = null;
         const nowyUklad = !sb;
         if (!sb) {
             if ([...rysowaneKadry].some((x) => x.startsWith(`${k.id}:`))) throw new Error('Paleta właśnie rysuje klatki tego storyboardu — poczekaj, aż skończy.');
