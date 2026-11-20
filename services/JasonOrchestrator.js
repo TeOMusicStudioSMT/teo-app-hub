@@ -584,6 +584,24 @@ export function dopasujKlipy(stacje, klipy, { tolerancja = 2, przewaga = 0.3, ob
     return { dopasowane: wynik, nieuzyte: k.filter((x) => !x.zajety).map((x) => ({ id: x.id, tytul: x.tytul, sekundy: x.sekundy })) };
 }
 
+/**
+ * ✍️📖 Który rozdział Rękopisu opowiada ten akt. Skryba tnie opowieść na SCENY (u nas 6), a storyboard
+ * na AKTY muzyczne (14) — nie ma między nimi wspólnego klucza, więc idziemy po KOLEJNOŚCI: oba ciągi
+ * biegną od początku do końca utworu, więc akt i z n trafia w rozdział ⌊i·m/n⌋. Proste i przewidywalne;
+ * gdy Suweren przestawi rozdziały, przestawi się i przypisanie.
+ */
+export function rozdzialDlaAktu(ix, aktow, rozdzialow) {
+    const n = Math.max(1, Number(aktow) || 1), m = Math.max(0, Number(rozdzialow) || 0);
+    if (!m) return null;
+    return Math.min(m - 1, Math.floor((Math.max(0, Number(ix) || 0) * m) / n));
+}
+/** Rozdziały prozy Skryby (bez list ujęć): „[szkic AI · proza] 3. Zaparowane Okno”. */
+export function rozdzialyProzy(rozdzialy) {
+    const l = (Array.isArray(rozdzialy) ? rozdzialy : []).filter((r) => String(r?.tresc ?? '').trim().length > 200);
+    const proza = l.filter((r) => /proza/i.test(String(r?.tytul ?? '')));
+    return (proza.length ? proza : l).map((r) => ({ tytul: tn(r.tytul, 120), tresc: String(r.tresc).replace(/\r/g, '').trim() }));
+}
+
 /** Tekst do Spotify / Musixmatch: bez tagów produkcyjnych `[Verse 1 - …]` i etykiet mówców `(Kael:)`; sekcje rozdziela pusta linia. */
 export function czystyTekst(lyrics) {
     const out = [];
@@ -1827,24 +1845,41 @@ export function utworzJasona(cfg) {
      * ✍️ Bogata narracja Żywej Księgi: dla każdego aktu storyboardu (z Tablicy Produkcji / Reżysera) model Kronikarza pisze 2 akapity literackie.
      * Opiera się TYLKO na tym, co jest w storyboardzie i tekście utworu (nic nie zmyśla w fabule); wynik w `k.narracja[nr]`, ponowne wołanie nie nadpisuje, chyba że `odNowa`.
      */
-    async function wzbogacNarracje(id, { odNowa = false } = {}) {
+    /**
+     * ✍️ Narracja literacka aktu. Domyślnie z FAKTÓW storyboardu, a `zRekopisu` — z PROZY SKRYBY
+     * (Suweren 2026-11-20: „jego opowieść już jest pod teatr… moduł z Żywej Księgi dopisze do tego dialogi”).
+     * Rękopis jest bogatszy niż opis ujęcia i to on jest opowieścią; storyboard zostaje kotwicą obrazu.
+     * Akty i rozdziały biegną przez ten sam utwór, więc łączy je KOLEJNOŚĆ (`rozdzialDlaAktu`), nie zgadywanie.
+     */
+    async function wzbogacNarracje(id, { odNowa = false, zRekopisu = false } = {}) {
         if (!cfg.pisz) throw new Error('Most nie ma podłączonego modelu pisarskiego (Kronikarz).');
         let k = await wczytaj(id);
         const sb = k && await czytajStoryboard(k);
         if (!sb) throw new Error('Narracja powstaje ze storyboardu — najpierw „🎬 Projektuj Teledysk w TeO Story”.');
-        const system = 'You are the Chronicler of a musical-theatre storybook (cinematic, intimate, warm). Write EXACTLY two short literary paragraphs in English (about 90-130 words total) narrating one act of a music video-story. Third person, present tense, sensory and concrete. Use ONLY the facts given (setting, people, mood, lyric line); do not invent plot events, names or places. Quote at most one short phrase of the lyric. No headings, no markdown, no lists, no stage directions.';
+        let rozdzialy = [];
+        if (zRekopisu) {
+            if (!cfg.rekopis) throw new Error('Most nie ma podłączonego Rękopisu.');
+            const serial = k.teoStory?.serial;
+            if (!serial) throw new Error('Ta stacja nie ma projektu w TeO Story — bez niego nie wiem, który Rękopis czytać.');
+            rozdzialy = rozdzialyProzy((await cfg.rekopis(serial))?.rozdzialy ?? []);
+            if (!rozdzialy.length) throw new Error(`Rękopis projektu „${serial}” nie ma prozy — najpierw „✍️ Skryba: z opowieści”.`);
+        }
+        const system = zRekopisu
+            ? 'You are the Chronicler of a musical-theatre storybook. You are given the AUTHOR\'S MANUSCRIPT for this part of the story and the facts of one musical act. Write EXACTLY two short literary paragraphs in English (about 90-130 words total) narrating that act. Third person, present tense, sensory and concrete. Stay inside the manuscript: use its images, gestures and mood, condense them — do NOT invent events, names or places that are not there. Quote at most one short phrase of the lyric. No headings, no markdown, no lists, no stage directions.'
+            : 'You are the Chronicler of a musical-theatre storybook (cinematic, intimate, warm). Write EXACTLY two short literary paragraphs in English (about 90-130 words total) narrating one act of a music video-story. Third person, present tense, sensory and concrete. Use ONLY the facts given (setting, people, mood, lyric line); do not invent plot events, names or places. Quote at most one short phrase of the lyric. No headings, no markdown, no lists, no stage directions.';
         let n = 0;
-        for (const sc of sb.sceny) {
+        for (const [ix, sc] of sb.sceny.entries()) {
             k = await wczytaj(id);
             if (!odNowa && typeof k.narracja?.[sc.nr] === 'string' && k.narracja[sc.nr].trim()) continue;
-            const prompt = `Song: „${k.stacja.tytul}” by ${k.artysci.join(' & ')}, album „${k.album}”, ${k.stacja.bpm ?? sb.bpm ?? '?'} BPM.\nAct ${sc.nr} · ${sc.sekcja} (${sc.plan ?? 'scene'}).\nOn screen: ${sc.obraz}\n${sc.kto?.length ? `Who appears: ${sc.kto.join(', ')}.\n` : ''}${sc.wersy?.length ? `Lyric in this act: ${sc.wersy.join(' / ')}\n` : 'This act is instrumental.\n'}Write the two paragraphs now.`;
+            const r = zRekopisu ? rozdzialy[rozdzialDlaAktu(ix, sb.sceny.length, rozdzialy.length)] : null;
+            const prompt = `${r ? `MANUSCRIPT — „${r.tytul}”:\n${tn(r.tresc, 6000)}\n\n` : ''}Song: „${k.stacja.tytul}” by ${k.artysci.join(' & ')}, album „${k.album}”, ${k.stacja.bpm ?? sb.bpm ?? '?'} BPM.\nAct ${sc.nr} · ${sc.sekcja} (${sc.plan ?? 'scene'}).\nOn screen: ${sc.obraz}\n${sc.kto?.length ? `Who appears: ${sc.kto.join(', ')}.\n` : ''}${sc.wersy?.length ? `Lyric in this act: ${sc.wersy.join(' / ')}\n` : 'This act is instrumental.\n'}Write the two paragraphs now.`;
             const odp = String(await cfg.pisz(system, prompt) ?? '').replace(/<think>[\s\S]*?<\/think>/g, '').replace(/[*#_`]/g, '').replace(/\r/g, '').trim();
             const akapity = odp.split(/\n{2,}/).map((x) => x.replace(/\s+/g, ' ').trim()).filter(Boolean);
             if (akapity.length < 1 || odp.length < 80 || odp.length > 1800) throw new Error(`Akt ${sc.nr}: model oddał nieużyteczny tekst (${odp.length} znaków) — nic nie zapisuję dla tego aktu.`);
             k = await wczytaj(id); k.narracja = { ...(k.narracja ?? {}), [sc.nr]: akapity.join('\n\n') }; await zapisz(k); n++;
         }
-        wiesc(`✍️ Jason: narracja literacka „${k.stacja.tytul}” — ${n} aktów dopisanych modelem Kronikarza.`);
-        return { akty: sb.sceny.length, dopisane: n, kampania: await wczytaj(id) };
+        wiesc(`✍️ Jason: narracja literacka „${k.stacja.tytul}” — ${n} aktów dopisanych modelem Kronikarza${zRekopisu ? ' z prozy Skryby' : ''}.`);
+        return { akty: sb.sceny.length, dopisane: n, zRekopisu: zRekopisu ? { rozdzialow: rozdzialy.length, serial: k.teoStory?.serial ?? null } : null, kampania: await wczytaj(id) };
     }
     /** Żywa Księga z Opodysku w Wypożyczalni — NIEWYSTAWIONA (widać ją w Dzienniku Żywych Wpisów; do portalu trafia dopiero po „wystaw”). */
     async function zlozKsiege(id, { tier: tierWej = null, cenaEur: cenaWej = null, wystaw = false } = {}) {
@@ -2322,7 +2357,7 @@ export function zamontujTrasyJasona(app, J, { dostep = async () => ({ urzadzenie
     // 📖 Żywa Księga + Manuskrypt PDF z Opodysku (tylko maszyna): księga zawsze, PDF gdy Chrome jest; `/ksiegi` = wszystkie stacje do listy Żywych Wpisów
     app.post('/api/jason/kampanie/:id/ksiega', async (req, res) => { try { res.json({ success: true, ...(await J.zlozKsiegeIManuskrypt(req.params.id)) }); } catch (e) { blad(res, e); } });
     // ✍️ bogata narracja aktów (model Kronikarza, tylko z faktów storyboardu) i 🎬 teledysk z Tablicy Produkcji podpięty do Opodysku
-    app.post('/api/jason/kampanie/:id/narracja', async (req, res) => { try { const w = await J.wzbogacNarracje(req.params.id, { odNowa: req.body?.odNowa === true }); res.json({ success: true, akty: w.akty, dopisane: w.dopisane, narracja: w.kampania.narracja ?? {} }); } catch (e) { blad(res, e); } });
+    app.post('/api/jason/kampanie/:id/narracja', async (req, res) => { try { const w = await J.wzbogacNarracje(req.params.id, { odNowa: req.body?.odNowa === true, zRekopisu: req.body?.zRekopisu === true }); res.json({ success: true, akty: w.akty, dopisane: w.dopisane, zRekopisu: w.zRekopisu, narracja: w.kampania.narracja ?? {} }); } catch (e) { blad(res, e); } });
     app.post('/api/jason/kampanie/:id/teledysk', async (req, res) => { try { const k = await J.podepnijTeledysk(req.params.id, req.body?.plik); res.json({ success: true, teledysk: k.teledysk }); } catch (e) { blad(res, e); } });
     // 📝 własny opis karty każdej stacji (model Kronikarza) — `POST /api/jason/opodyski/opisy {odNowa?}`
     app.post('/api/jason/opodyski/opisy', async (req, res) => { try { const wyn = []; const widziane = new Set(); for (const k of await J.lista()) { if (k.stan !== 'przyjeta' || !k.spotify || widziane.has(k.stacja.nr)) continue; widziane.add(k.stacja.nr); wyn.push({ nr: k.stacja.nr, opis: await J.opisKarty(k.id, { odNowa: req.body?.odNowa === true }) }); } res.json({ success: true, opisy: wyn.sort((a, b) => a.nr - b.nr) }); } catch (e) { blad(res, e); } });

@@ -11,7 +11,7 @@ import { promisify } from 'util';
 import ffmpegPath from 'ffmpeg-static';
 import { utworzBoxy, zamontujTrasyBoxow } from '../services/BoxyMuzyki.js';
 import { utworzWydaniaBoxow } from '../services/WydaniaBoxow.js';
-import { utworzJasona, zamontujTrasyJasona, stacjaZUtworuBoxu, albumBoxu, kluczStacji, okladkaZPlikow, naglowekWav, folderWydania, idPlaylistySuno, kluczTytulu, dopasujKlipy, czystyTekst } from '../services/JasonOrchestrator.js';
+import { utworzJasona, zamontujTrasyJasona, stacjaZUtworuBoxu, albumBoxu, kluczStacji, okladkaZPlikow, naglowekWav, folderWydania, idPlaylistySuno, kluczTytulu, dopasujKlipy, czystyTekst, rozdzialDlaAktu, rozdzialyProzy } from '../services/JasonOrchestrator.js';
 import { czyDlaSparowanych } from '../services/StrazMostu.js';
 
 const uruchom = promisify(execFile);
@@ -352,4 +352,31 @@ test('bez Suno i bez stacji — powody wprost', async () => {
         await assert.rejects(() => zSuno.tekstyZSuno('proba', { playlista: 'nie-adres' }), /adres playlisty/);
         await assert.rejects(() => zSuno.tekstyZSuno('proba', { playlista: 'https://suno.com/playlist/694b5d22-a76b-4121-b5fe-f39e7075b484' }), /Wciągnij Box|nie ma jeszcze stacji/);
     } finally { await fs.rm(tmp, { recursive: true, force: true }); }
+});
+
+// ── ✍️📖 Narracja aktów z prozy Skryby ──
+// Skryba tnie opowieść na SCENY, storyboard na AKTY muzyczne — wspólnego klucza nie ma,
+// więc łączy je kolejność: oba ciągi biegną przez ten sam utwór od początku do końca.
+
+test('rozdział Rękopisu dla aktu: po kolejności, bez dziur i bez wyjścia poza zakres', () => {
+    const mapa = [...Array(14).keys()].map((i) => rozdzialDlaAktu(i, 14, 6));
+    assert.deepEqual(mapa, [0, 0, 0, 1, 1, 2, 2, 3, 3, 3, 4, 4, 5, 5]);
+    assert.ok(mapa.every((x, i) => i === 0 || x >= mapa[i - 1]), 'nigdy nie cofa się w opowieści');
+    assert.deepEqual([...new Set(mapa)], [0, 1, 2, 3, 4, 5], 'żaden rozdział nie zostaje pominięty');
+    assert.equal(rozdzialDlaAktu(13, 14, 1), 0, 'jeden rozdział obsługuje wszystkie akty');
+    assert.equal(rozdzialDlaAktu(0, 14, 0), null, 'bez rozdziałów nie ma co przypisywać');
+    assert.equal(rozdzialDlaAktu(99, 14, 6), 5, 'poza zakresem = ostatni rozdział, nigdy undefined');
+
+    // proza Skryby: listy ujęć („scenariusz”) i krótkie notatki do narracji nie wchodzą
+    const r = rozdzialyProzy([
+        { tytul: '[szkic AI · scenariusz] 1. Pęknięcie', tresc: 'K'.repeat(900) },
+        { tytul: '[szkic AI · proza] 1. Pęknięcie', tresc: 'P'.repeat(900) },
+        { tytul: '[szkic AI · proza] 2. Ręce i Ślady', tresc: 'P'.repeat(900) },
+        { tytul: 'notatka', tresc: 'za krótka' },
+    ]);
+    assert.deepEqual(r.map((x) => x.tytul), ['[szkic AI · proza] 1. Pęknięcie', '[szkic AI · proza] 2. Ręce i Ślady']);
+    // Rękopis pisany ręcznie (bez etykiet Skryby) też jest opowieścią — bierzemy wszystko, co ma treść
+    assert.deepEqual(rozdzialyProzy([{ tytul: 'Rozdział 1', tresc: 'X'.repeat(900) }]).map((x) => x.tytul), ['Rozdział 1']);
+    assert.deepEqual(rozdzialyProzy([]), []);
+    assert.deepEqual(rozdzialyProzy([{ tytul: 'pusty', tresc: '' }]), []);
 });

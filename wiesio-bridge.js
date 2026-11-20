@@ -9080,6 +9080,8 @@ const Jason = utworzJasona({ katalog: ANTIGRAVITY_DIR, suno: SunoMcp,
     autor: async () => { const w = await wlascicielKsiegi(); return typeof w === 'string' ? w : w?.nazwa ?? null; },
     // 📻 Boxy Muzyki jako albumy Jasona (`importujBox`) — leniwo, bo Boxy powstają niżej w tym pliku
     boxy: () => Boxy, wydaniaBoxow: () => WydaniaBoxow,
+    // ✍️📖 Rękopis serialu (proza Skryby) — narracja aktów może iść z opowieści, nie tylko z opisu ujęcia
+    rekopis: (serial) => Rekopis.wczytaj(ANTIGRAVITY_DIR, serial),
     pobierz: async (adres) => { const r = await pobierzH2(adres, { signal: AbortSignal.timeout(5 * 60_000) }); if (!r.ok) throw new Error(`HTTP ${r.status}`); return Buffer.from(await r.arrayBuffer()); },
     // 🎬 teledysk: klatki scen od Palety (okładka paczki jako wzór postaci) i projekt w TeO Story Studio
     kadr: async ({ prompt, szer, wys, referencje }) => {
