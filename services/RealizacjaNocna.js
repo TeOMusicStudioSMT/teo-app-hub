@@ -71,6 +71,24 @@ async function most(sciezka, { metoda = 'GET', body } = {}) {
     return { ok: r.ok && d.success !== false, status: r.status, d };
 }
 
+/**
+ * 🖼️ Silnik obrazu sprawdzony NA WEJŚCIU, nie przy pierwszym renderze.
+ *
+ * Zmierzone (2026-11-20): zlecenie z `silnikObrazu: "flux"` przeszło przez noc i dopiero kolejka mówiła
+ * „Nie ma silnika obrazu „flux"" — pięć razy, po jednym na odcinek. Rano: 0/9, 25 minut karty w błoto.
+ * Katedra ma `flux2-klein-4b` i `wan22-klatka`; literówka ma paść w pierwszej sekundzie, nie o świcie.
+ *
+ * Gdy mostu nie da się dopytać o listę — przepuszczamy. Nie blokujemy nocy tym, czego nie wiemy na pewno.
+ */
+export async function czegoNieZnamWSilniku(id) {
+    const chce = String(id ?? '').trim();
+    if (!chce) return null;   // brak wskazania = most weźmie swój domyślny
+    const r = await most('/api/silniki-obrazu').catch(() => null);
+    const lista = (r?.ok && (Array.isArray(r.d.silniki) ? r.d.silniki : r.d.lista)) || [];
+    if (!lista.length || lista.some((x) => x?.id === chce)) return null;
+    return `Nie znam silnika obrazu „${chce}". Katedra ma: ${lista.map((x) => x.id).join(', ')}.`;
+}
+
 function zdarzenie(agent, rodzaj, tresc) {
     try { cfg.szyna?.nadaj?.({ agent, rodzaj, tresc })?.catch?.(() => {}); } catch { /* opcjonalne */ }
 }
@@ -93,10 +111,21 @@ async function przebiegKolejki(z, etap, { projekt, odcinekId, sekundy, silnikObr
     z.etapy.push(krok);
     await zapiszZwierciadlo();
 
-    const start = await most('/api/kolejka/odpal', {
-        metoda: 'POST',
-        body: { projekt, etap, odcinekId: odcinekId || undefined, ile: 60, sklejaj: false, sekundy, silnikObrazu, rezyser, kroki },
-    });
+    // ⏳ ComfyUI budzi się ~30 s i przez ten czas odmawia. To NIE jest awaria — to jest „jeszcze chwila".
+    // Zmierzone (2026-11-20): pierwszy odcinek nocy padł na tym dwa razy (KADR i RUCH) i cała tablica
+    // poszła dalej bez obrazów. Czekamy do 3 minut, zanim uznamy odmowę za prawdziwą.
+    let start = null;
+    for (let proba = 0; proba < 7; proba++) {
+        start = await most('/api/kolejka/odpal', {
+            metoda: 'POST',
+            body: { projekt, etap, odcinekId: odcinekId || undefined, ile: 60, sklejaj: false, sekundy, silnikObrazu, rezyser, kroki },
+        });
+        if (start.ok || !/wstaje|budzi/i.test(String(start.d.message ?? ''))) break;
+        krok.uwaga = `ComfyUI wstaje — czekam (próba ${proba + 1})`;
+        await zapiszZwierciadlo();
+        if (z.przerwane) break;
+        await spij(30_000);
+    }
     if (!start.ok) {
         const msg = String(start.d.message || `HTTP ${start.status}`);
         // „Żaden kadr na etapie" / „Wszystkie kadry mają już ujęcia" — etap zrobiony wcześniej, nie awaria.
@@ -237,8 +266,12 @@ export function zrealizujProdukcje(p) {
     const z = { id, rodzaj: 'produkcja', agent: 'Klatka', projekt: p.projekt, odcinekId: p.odcinekId || null, stan: 'trwa', od: teraz(), etapy: [], film: null, podsumowanie: null, blad: null, przerwane: false };
     zadania.set(id, z); sprzatnij();
     (async () => {
-        try { await przebiegProdukcji(z, p); z.stan = z.przerwane ? 'przerwane' : 'gotowe'; }
-        catch (e) { z.stan = 'blad'; z.blad = e.message; }
+        try {
+            const zly = await czegoNieZnamWSilniku(p.silnikObrazu);
+            if (zly) throw new Error(zly);
+            await przebiegProdukcji(z, p);
+            z.stan = z.przerwane ? 'przerwane' : 'gotowe';
+        } catch (e) { z.stan = 'blad'; z.blad = e.message; }
         z.do = teraz();
         await zapiszZwierciadlo();
     })();
@@ -259,6 +292,8 @@ export function zrealizujTablice(p) {
 
     (async () => {
         try {
+            const zly = await czegoNieZnamWSilniku(p.silnikObrazu);
+            if (zly) throw new Error(zly);
             const pam = await cfg.rezyserPamiec(cfg.katalogKatedry, serial);
             const doZrobienia = (pam.odcinki ?? [])
                 .filter((o) => o.status !== 'zrealizowany')
@@ -275,8 +310,19 @@ export function zrealizujTablice(p) {
                     // 1. Kadry — jeśli odcinek nie ma jeszcze żadnych, Reżyser je pisze.
                     const kadry = (await cfg.produkcjaLista(cfg.katalogKatedry, serial)).filter((k) => k.sesjaRady === o.id && k.etap !== 'BIBLIA');
                     if (!kadry.length) {
-                        const r = await most(`/api/rezyser/pamiec/odcinek/${encodeURIComponent(o.id)}/realizuj`, { metoda: 'POST', body: { serial, model: p.model } });
+                        // 🎲 Model czasem oddaje tablicę, której nie da się sparsować. Zmierzone (2026-11-20):
+                        // trzy odcinki na dziewięć przepadły na „Tablica kadrów jest niepoprawnym JSON-em".
+                        // To loteria formatu, nie brak pomysłu — prosimy jeszcze raz, zanim odpuścimy odcinek.
+                        let r = null;
+                        for (let proba = 0; proba < 3; proba++) {
+                            r = await most(`/api/rezyser/pamiec/odcinek/${encodeURIComponent(o.id)}/realizuj`, { metoda: 'POST', body: { serial, model: p.model } });
+                            if (r.ok || !/JSON/i.test(String(r.d.message ?? ''))) break;
+                            wpis.uwaga = `Reżyser oddał zepsuty JSON — proszę jeszcze raz (${proba + 1}/3)`;
+                            await zapiszZwierciadlo();
+                            if (z.przerwane) break;
+                        }
                         if (!r.ok) throw new Error(`Reżyser nie napisał kadrów: ${r.d.message || r.status}`);
+                        wpis.uwaga = null;
                         wpis.napisanoKadrow = (r.d.kadry ?? []).length;
                         if (!wpis.napisanoKadrow) throw new Error('Reżyser nie oddał ani jednego kadru');
                     } else {
@@ -305,7 +351,12 @@ export function zrealizujTablice(p) {
             const zrob = z.odcinki.filter((o) => o.stan === 'zrealizowany').length;
             z.podsumowanie = `${zrob}/${doZrobienia.length} odcinków zrealizowanych` + (z.odcinki.some((o) => o.stan !== 'zrealizowany') ? ` · reszta: ${z.odcinki.filter((o) => o.stan !== 'zrealizowany').map((o) => `#${o.numer} ${o.stan}`).join(', ')}` : '');
             zdarzenie('Reżyser', 'praca', `Nocna Zmiana skończyła tablicę „${serial}": ${z.podsumowanie}`);
-            z.stan = z.przerwane ? 'przerwane' : 'gotowe';
+            // ⚠️ „GOTOWE" ZNACZY „ZROBIONE". Zmierzone (2026-11-20): tablica zameldowała `gotowe`, a w środku
+            // stało „0/9 odcinków zrealizowanych" — Nocna Zmiana zapisała noc jako udaną i nikt tego nie widział
+            // do rana. Zero filmów to błąd nocy, nawet gdy każdy krok z osobna grzecznie się skończył.
+            if (z.przerwane) z.stan = 'przerwane';
+            else if (zrob) z.stan = 'gotowe';
+            else { z.stan = 'blad'; z.blad = `Żaden odcinek nie powstał — ${z.podsumowanie}`; }
         } catch (e) {
             z.stan = 'blad'; z.blad = e.message;
         }
@@ -315,4 +366,4 @@ export function zrealizujTablice(p) {
     return z;
 }
 
-export default { skonfiguruj, zrealizujProdukcje, zrealizujTablice, stanZadania, listaZadan, przerwij };
+export default { skonfiguruj, zrealizujProdukcje, zrealizujTablice, stanZadania, listaZadan, przerwij, czegoNieZnamWSilniku };

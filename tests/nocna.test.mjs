@@ -6,6 +6,7 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import * as NocnaZmiana from '../services/NocnaZmiana.js';
+import * as RealizacjaNocna from '../services/RealizacjaNocna.js';
 
 /** Most na niby: /api/wiedza/buduj (albo błąd), runda projektu + sondaż „trwa" → „gotowe". */
 async function mostNaNiby() {
@@ -73,4 +74,38 @@ test('robota rund Projektu Stada: wymaga projektu, woła rundę i czeka na sonda
         assert.equal(wynik.wynik.podsumowanie, 'Forge: runda 3/3, zgodność 9/10');
         assert.equal(m.wolania.filter((w) => w.sciezka.endsWith('/sondaz')).length, 2);
     } finally { m.serwer.close(); }
+});
+
+// ── 🖼️ Silnik obrazu sprawdzony na wejściu ──
+// 2026-11-20: zlecenie z `silnikObrazu: "flux"` przeszło przez całą noc i dopiero kolejka mówiła,
+// że takiego silnika nie ma — pięć razy, po jednym na odcinek. Rano 0/9 i 25 minut karty w błoto.
+
+test('silnik obrazu: literówka pada od razu, nieznana lista nie blokuje nocy', async () => {
+    let pytano = 0, oddawaj = true;
+    const serwer = http.createServer((req, res) => {
+        pytano += 1;
+        res.setHeader('Content-Type', 'application/json');
+        if (!oddawaj) { res.statusCode = 500; return res.end(JSON.stringify({ success: false, message: 'most śpi' })); }
+        res.end(JSON.stringify({ success: true, silniki: [{ id: 'flux2-klein-4b', nazwa: 'FLUX.2 [klein] 4B' }, { id: 'wan22-klatka', nazwa: 'Wan 2.2' }] }));
+    });
+    await new Promise((r) => serwer.listen(0, r));
+    const mostBase = `http://127.0.0.1:${serwer.address().port}`;
+    try {
+        RealizacjaNocna.skonfiguruj({ mostBase, katalogKatedry: fs.mkdtempSync(path.join(os.tmpdir(), 'nz-')) });
+
+        const zly = await RealizacjaNocna.czegoNieZnamWSilniku('flux');
+        assert.match(zly ?? '', /flux/, 'powód nazywa silnik, którego nie ma');
+        assert.match(zly ?? '', /flux2-klein-4b/, 'i podaje, co Katedra naprawdę ma');
+
+        assert.equal(await RealizacjaNocna.czegoNieZnamWSilniku('flux2-klein-4b'), null, 'znany silnik przechodzi');
+        assert.equal(await RealizacjaNocna.czegoNieZnamWSilniku(''), null, 'bez wskazania most bierze swój domyślny');
+        assert.equal(await RealizacjaNocna.czegoNieZnamWSilniku(null), null);
+
+        const przed = pytano;
+        oddawaj = false;
+        assert.equal(await RealizacjaNocna.czegoNieZnamWSilniku('cokolwiek'), null, 'nie znam listy = nie blokuję nocy tym, czego nie wiem na pewno');
+        assert.ok(pytano > przed, 'ale pytać próbowałem');
+    } finally {
+        await new Promise((r) => serwer.close(r));
+    }
 });
