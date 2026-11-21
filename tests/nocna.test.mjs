@@ -6,6 +6,7 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import * as NocnaZmiana from '../services/NocnaZmiana.js';
+import { odciskPostepu } from '../services/NocnaZmiana.js';
 import * as RealizacjaNocna from '../services/RealizacjaNocna.js';
 
 /** Most na niby: /api/wiedza/buduj (albo błąd), runda projektu + sondaż „trwa" → „gotowe". */
@@ -106,6 +107,46 @@ test('silnik obrazu: literówka pada od razu, nieznana lista nie blokuje nocy', 
         assert.equal(await RealizacjaNocna.czegoNieZnamWSilniku('cokolwiek'), null, 'nie znam listy = nie blokuję nocy tym, czego nie wiem na pewno');
         assert.ok(pytano > przed, 'ale pytać próbowałem');
     } finally {
+        await new Promise((r) => serwer.close(r));
+    }
+});
+
+// ── ⏳ Czekanie na sondaż: liczy się RUCH, nie zegar ──
+// 2026-11-21: Tablica Reżysera rysowała 9 odcinków po 2,19 h. Zmiana poddała się po 12 h i wpisała BŁĄD,
+// a tablica kończyła wtedy piąty film. Panel pokazywał porażkę, na dysku leżało pięć filmów.
+
+test('odcisk postępu: widzi ruch tam, gdzie on naprawdę jest', () => {
+    const stoi = { stan: 'trwa', podsumowanie: null, biezacy: 'odc-1', etapy: [{ etap: 'KADR', stan: 'trwa', ujec: 7, bledow: 0 }] };
+    assert.equal(odciskPostepu(stoi), odciskPostepu({ ...stoi }), 'ten sam sondaż = brak ruchu');
+    assert.notEqual(odciskPostepu(stoi), odciskPostepu({ ...stoi, etapy: [{ etap: 'KADR', stan: 'trwa', ujec: 8, bledow: 0 }] }), 'jedno ujęcie więcej to już ruch');
+    assert.notEqual(odciskPostepu(stoi), odciskPostepu({ ...stoi, biezacy: 'odc-2' }), 'następny odcinek to ruch');
+    assert.notEqual(odciskPostepu(stoi), odciskPostepu({ ...stoi, odcinki: [{ numer: 1, stan: 'zrealizowany' }] }), 'odcinek zrealizowany to ruch');
+    assert.notEqual(odciskPostepu(stoi), odciskPostepu({ ...stoi, podsumowanie: 'kadry: gotowy' }), 'zmiana podsumowania to ruch');
+    assert.equal(odciskPostepu(null), '', 'brak odpowiedzi to nie jest postęp');
+});
+
+test('sondaż: robota, którą widać, czeka dłużej niż dawny sufit 12 h', async () => {
+    // Tablica melduje „trwa" przez 1500 sondaży (ponad 12 h), ale za każdym razem przybywa ujęć.
+    let ujec = 0;
+    const serwer = http.createServer((req, res) => {
+        res.setHeader('Content-Type', 'application/json');
+        if (req.url === '/api/rezyser/tablica/zrealizuj') return res.end(JSON.stringify({ success: true, sondaz: '/api/realizacja-nocna/t1' }));
+        ujec += 1;
+        if (ujec <= 1500) return res.end(JSON.stringify({ success: true, stan: 'trwa', etapy: [{ etap: 'KADR', stan: 'trwa', ujec, bledow: 0 }] }));
+        return res.end(JSON.stringify({ success: true, stan: 'gotowe', podsumowanie: '9/9 odcinków zrealizowanych' }));
+    });
+    await new Promise((r) => serwer.listen(0, r));
+    const katalog = fs.mkdtempSync(path.join(os.tmpdir(), 'nz-sufit-'));
+    const stary = globalThis.setTimeout;
+    globalThis.setTimeout = (fn, ms, ...a) => stary(fn, ms === 30_000 ? 0 : ms, ...a);
+    try {
+        NocnaZmiana.skonfiguruj({ katalogKatedry: katalog, portMostu: serwer.address().port, comfy: 'http://127.0.0.1:1' });
+        const z = await NocnaZmiana.dodaj({ rodzaj: 'tablica-rezysera', parametry: { serial: 'Proba' } });
+        const w = await NocnaZmiana.uruchomTeraz(z.id);
+        assert.equal(w.wynik?.stan ?? w.stan, 'gotowe', 'doczekaliśmy końca, choć minęło więcej niż 12 h sondaży');
+        assert.ok(ujec > 12 * 60 * 2, `sondaży było ${ujec} — więcej niż dawny sufit`);
+    } finally {
+        globalThis.setTimeout = stary;
         await new Promise((r) => serwer.close(r));
     }
 });

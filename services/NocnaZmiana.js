@@ -282,19 +282,47 @@ async function wykonaj(zadanie) {
         throw new Error('Skryba nie skończył w 30 minut');
     }
     if (d.nic) return d;
-    // Realizacja Nocna oddaje `sondaz` — czekamy, aż stan przestanie być „trwa" (to są godziny, sufit 12 h).
+    // Realizacja Nocna oddaje `sondaz` — czekamy, aż stan przestanie być „trwa" (to są godziny).
     if (robota.czekajNa === 'sondaz' && d.sondaz) {
-        for (let i = 0; i < 12 * 60 * 2; i++) {
+        let bezRuchu = 0, odcisk = '';
+        for (let i = 0; i < SONDAZE_SUFIT; i++) {
             await new Promise((res) => setTimeout(res, 30_000));
             const s = await fetch(`${mostBase}${d.sondaz}`).then((x) => x.json()).catch(() => null);
-            if (!s || s.stan === 'trwa') continue;
+            const teraz = odciskPostepu(s);
+            // Niepobrany sondaż to nie postęp — most mógł paść i wtedy właśnie mamy przestać czekać.
+            if (s && teraz !== odcisk) { odcisk = teraz; bezRuchu = 0; } else bezRuchu += 1;
+            if (!s || s.stan === 'trwa') {
+                if (bezRuchu > SONDAZE_BEZ_RUCHU) throw new Error(`Realizacja stoi w miejscu od ${Math.round(SONDAZE_BEZ_RUCHU / 120)} h — przestaję czekać.`);
+                continue;
+            }
             if (s.stan === 'blad' || s.stan === 'padla') throw new Error(s.blad || 'zadanie padło');
             return { ...d, stan: s.stan, podsumowanie: s.podsumowanie ?? null, film: s.film ?? null, odcinki: s.odcinki?.map((o) => `#${o.numer} ${o.stan}`) ?? undefined };
         }
-        throw new Error('Realizacja nie skończyła się w 12 godzin');
+        throw new Error(`Realizacja nie skończyła się w ${Math.round(SONDAZE_SUFIT / 120)} godzin`);
     }
     return d;
 }
+
+/**
+ * ⏳ Jak długo Zmiana czeka na robotę oddaną przez sondaż.
+ *
+ * Było: twarde 12 h i „Realizacja nie skończyła się w 12 godzin". Zmierzone (2026-11-21): Tablica Reżysera
+ * rysuje jeden odcinek 2,19 h, więc dziewięć to ~20 h. Zmiana wpisała do dziennika BŁĄD, podczas gdy tablica
+ * spokojnie kończyła piąty film i robiła szósty. Panel pokazywał porażkę, a na dysku leżało pięć filmów.
+ *
+ * Jest: liczy się RUCH, nie zegar. Dopóki sondaż się zmienia, czekamy (do 48 h). Gdy przez 12 h nie drgnie
+ * nic — ani stan, ani podsumowanie, ani liczba ujęć — to jest zawieszenie i wtedy przestajemy czekać.
+ * Robota milcząca z natury (trening, budowa) ma więc tyle samo czasu co dotąd, a robota, którą widać, ma tyle,
+ * ile jej trzeba. Liczymy w sondażach (co 30 s), nie w minutach zegara — tak samo mierzy to test.
+ */
+const SONDAZE_SUFIT = 48 * 60 * 2;
+const SONDAZE_BEZ_RUCHU = 12 * 60 * 2;
+/** Co w sondażu znaczy „coś się dzieje" — stan, podsumowanie, bieżący odcinek, ujęcia na etapach, gotowy film. */
+export const odciskPostepu = (s) => (!s ? '' : JSON.stringify([
+    s.stan ?? null, s.podsumowanie ?? null, s.biezacy ?? null, s.film ?? null, s.postep ?? null, s.krok ?? null,
+    (s.odcinki ?? []).map((o) => `${o?.numer}:${o?.stan}`),
+    (s.etapy ?? []).map((e) => `${e?.etap}:${e?.stan}:${e?.ujec ?? 0}:${e?.bledow ?? 0}`),
+]));
 
 /**
  * Koniec jednego przebiegu zadania. Z powtórzeniami (×N) udany przebieg wraca do kolejki jako „czeka"
