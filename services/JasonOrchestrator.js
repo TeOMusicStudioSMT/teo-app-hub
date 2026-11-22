@@ -1897,7 +1897,9 @@ export function utworzJasona(cfg) {
     async function opodyskMeta(k, sb) {
         const kat = sciezkaWydania(k), b = `/api/jason/kampanie/${k.id}`, okl = k.spotify.okladka ? `${b}/spotify/okladka` : null, akty = [];
         if (sb) for (const sc of sb.sceny) { const ma = await maKlatke(kat, sc); akty.push({ nr: sc.nr, nazwa: sc.sekcja, od: sc.od, do: sc.do, wersy: sc.wersy ?? [], obraz: ma ? `${b}/storyboard/kadr/${sc.kadry['16:9'].plik.split('/').pop()}` : okl }); }
-        return { album: k.album, tytul: k.stacja.tytul, artysci: k.artysci, bpm: k.stacja.bpm ?? sb?.bpm ?? null, sekundy: k.spotify.master?.sekundy ?? sb?.sekundy ?? null, okladka: okl, akty };
+        return { album: k.album, tytul: k.stacja.tytul, artysci: k.artysci, bpm: k.stacja.bpm ?? sb?.bpm ?? null, sekundy: k.spotify.master?.sekundy ?? sb?.sekundy ?? null, okladka: okl, akty,
+            // 🎬 film spektaklu: ile trwa i gdzie go obejrzeć lżej niż przez tunel domowy
+            ...(k.film?.plik ? { film: { sekundy: k.film.sekundy ?? null, youtube: k.film.youtube ?? null } } : {}) };
     }
     /** Pliki paczki stacji, które jadą do księgi (tylko istniejące): utwór, Canvas Fuzja, pergamin PDF, manuskrypt PDF, teledysk (z Tablicy albo Opodysk). */
     async function mediaOpodysku(k) {
@@ -1909,9 +1911,40 @@ export function utworzJasona(cfg) {
         await dodaj('pergamin.pdf', path.join(kat, PLIKI_PERGAMINU.pdf));
         await dodaj('manuskrypt.pdf', path.join(kat, PLIK_MANUSKRYPTU));
         await dodaj('teledysk.mp4', (k.teledysk?.plik ? path.join(kat, k.teledysk.plik) : null) ?? sciezkaOpodysku(k));
+        await dodaj('film.mp4', k.film?.plik ? path.join(kat, k.film.plik) : null);   // 🎬 pełnometrażowy spektakl, obok teledysku
         return m;
     }
     /** 🎬 Teledysk z Tablicy Produkcji (Reżyser) podpięty do Opodysku: plik z katalogu produkcji kopiowany do paczki stacji. */
+    /**
+     * 🎬 FILM SPEKTAKLU — pełnometrażowe dzieło z Tablicy Reżysera (wszystkie odcinki + muzyka Joanny),
+     * podpięte do stacji jako OSOBNY element kolekcji.
+     *
+     * ⚠️ NIE PODMIENIA TELEDYSKU. Teledysk jest do utworu (Opodysk, ~6 min obrazu pod piosenkę), film jest
+     * do opowieści (Teatr 2.5D, odcinki po kolei). Suweren 2026-11-22: „niech wejdzie jako NOWY element
+     * do kolekcji w Solar Puso". Podmiana skasowałaby jedno dzieło drugim.
+     *
+     * `youtube` jest opcjonalny i tylko informacyjny: plik z Katedry idzie przez tunel domowy, a film waży
+     * ponad 100 MB — portal może zaproponować lżejszą drogę, jeśli Suweren ma wersję na YouTube.
+     */
+    async function podepnijFilm(id, { plik, youtube = null } = {}) {
+        const k = await wczytaj(id), kat = k && sciezkaWydania(k);
+        if (!kat || !k.spotify) throw new Error('Film podpinam do paczki wydawniczej stacji.');
+        if (!cfg.katalogProdukcji) throw new Error('Most nie zna katalogu produkcji.');
+        const baza = path.resolve(cfg.katalogProdukcji), p = path.resolve(path.isAbsolute(plik ?? '') ? plik : path.join(baza, String(plik ?? '')));
+        if (p !== baza && !p.startsWith(baza + path.sep)) throw Object.assign(new Error('Film musi leżeć w katalogu produkcji Katedry.'), { status: 400 });
+        if (!/\.mp4$/i.test(p) || !(await jestPlik(p))) throw Object.assign(new Error('Nie ma takiego pliku mp4 w produkcji.'), { status: 404 });
+        const yt = youtube == null || youtube === '' ? null : String(youtube).trim();
+        if (yt && !/^https:\/\/(www\.)?(youtube\.com\/watch\?v=|youtu\.be\/)[A-Za-z0-9_-]{6,20}/.test(yt)) throw Object.assign(new Error('Adres YouTube wygląda inaczej, niż się spodziewam.'), { status: 400 });
+        const nazwa = 'film_spektaklu_16x9.mp4';
+        await fs.copyFile(p, path.join(kat, nazwa));
+        const sekundy = cfg.ffmpeg && cfg.uruchom ? await dlugoscPliku(cfg.ffmpeg, cfg.uruchom, path.join(kat, nazwa)).catch(() => null) : null;
+        const k2 = await wczytaj(id);
+        k2.film = { plik: nazwa, zrodlo: path.relative(baza, p).split(path.sep).join('/'), sekundy: Number.isFinite(sekundy) ? Math.round(sekundy) : null, youtube: yt, kiedy: new Date().toISOString() };
+        if (!k2.spotify.pliki.includes(nazwa)) k2.spotify.pliki.push(nazwa);
+        await zapisz(k2);
+        wiesc(`🎬 Jason: film spektaklu podpięty do „${k.stacja.tytul}” (${k2.film.zrodlo}${k2.film.sekundy ? `, ${Math.floor(k2.film.sekundy / 60)}:${String(k2.film.sekundy % 60).padStart(2, '0')}` : ''}).`);
+        return k2;
+    }
     async function podepnijTeledysk(id, zrodlo) {
         const k = await wczytaj(id), kat = k && sciezkaWydania(k);
         if (!kat || !k.spotify) throw new Error('Teledysk podpinam do paczki wydawniczej stacji.');
@@ -2409,7 +2442,7 @@ export function utworzJasona(cfg) {
         decyduj: (id, akcja, { powod } = {}) => (akcja === 'okladka' ? przerysujOkladke(id) : akcja === 'spotify' ? przygotujSpotify(id) : akcja === 'bez-spotify' ? pominSpotify(id) : rozstrzygnij(id, akcja, { powod })),
     };
 
-    return { wykonaj, ponow, rozstrzygnij, przerysujOkladke, importujBox, boxyDoImportu, tekstyZSuno, zdejmijTeksty, _czekajOkladki: (id) => rysowane.get(id) ?? Promise.resolve(), przygotujSpotify, pominSpotify, otworzFolder, teoStory, storyboard, kadrSceny, sciezkaKadru, opodysk, pokazOpodysk, sciezkaOpodysku, zapiszPartyture, sciezkaPartytury, dopiszDialogi, ustawWokal, ustawLektora, ustawGlosKwestii, ustawAtmosfere, glosyKampanii, zlozKsiege, zlozManuskrypt, zlozKsiegeIManuskrypt, zlozWszystkieKsiegi, wystawWszystkie, wzbogacNarracje, podepnijTeledysk, ustawGlosWersa, opisKarty, wycofajDubleStacji, zapiszCanvas, sciezkaCanvasu, synchronizujSpotify, spotifyLive, sciezkaManuskryptu, kodPergaminu, zapiszPergamin, sciezkaPergaminu, wydajDoWypozyczalni, wydajAlbum, plikZAdresu, sciezkaAudio, opodyski, ustaw, gablota, dodajDoGabloty, zmienWGablocie, usunZGabloty, _czekajKolejki: () => kolejka, stacje, dodajStacje, usunStacje, sciezkaWydania, ustawienia, ustawDystrybutora, lista, kampania: wczytaj, glosy: listaGlosow, sciezkaOkladki, zrodloIzby, _czekaj: (id) => wRobocie.get(id) ?? Promise.resolve() };
+    return { wykonaj, ponow, rozstrzygnij, przerysujOkladke, importujBox, boxyDoImportu, tekstyZSuno, zdejmijTeksty, _czekajOkladki: (id) => rysowane.get(id) ?? Promise.resolve(), przygotujSpotify, pominSpotify, otworzFolder, teoStory, storyboard, kadrSceny, sciezkaKadru, opodysk, pokazOpodysk, sciezkaOpodysku, zapiszPartyture, sciezkaPartytury, dopiszDialogi, ustawWokal, ustawLektora, ustawGlosKwestii, ustawAtmosfere, glosyKampanii, zlozKsiege, zlozManuskrypt, zlozKsiegeIManuskrypt, zlozWszystkieKsiegi, wystawWszystkie, wzbogacNarracje, podepnijTeledysk, podepnijFilm, ustawGlosWersa, opisKarty, wycofajDubleStacji, zapiszCanvas, sciezkaCanvasu, synchronizujSpotify, spotifyLive, sciezkaManuskryptu, kodPergaminu, zapiszPergamin, sciezkaPergaminu, wydajDoWypozyczalni, wydajAlbum, plikZAdresu, sciezkaAudio, opodyski, ustaw, gablota, dodajDoGabloty, zmienWGablocie, usunZGabloty, _czekajKolejki: () => kolejka, stacje, dodajStacje, usunStacje, sciezkaWydania, ustawienia, ustawDystrybutora, lista, kampania: wczytaj, glosy: listaGlosow, sciezkaOkladki, zrodloIzby, _czekaj: (id) => wRobocie.get(id) ?? Promise.resolve() };
 }
 
 /** Trasy. `dostep(req, res)` = maszyna albo sparowany telefon (Stół Narad w StoL); Straż wpuszcza z telefonu tylko start i odczyt. */
@@ -2516,6 +2549,7 @@ export function zamontujTrasyJasona(app, J, { dostep = async () => ({ urzadzenie
         try { const w = await J.dopiszDialogi(req.params.id, { odNowa: req.body?.odNowa === true, serial: req.body?.serial ?? null, kwestii: req.body?.kwestii }); res.json({ success: true, akty: w.akty, dopisane: w.dopisane, pominiete: w.pominiete, serial: w.serial, uwagi: w.uwagi, dialogi: w.kampania.dialogi ?? {} }); } catch (e) { blad(res, e); }
     });
     app.post('/api/jason/kampanie/:id/teledysk', async (req, res) => { try { const k = await J.podepnijTeledysk(req.params.id, req.body?.plik); res.json({ success: true, teledysk: k.teledysk }); } catch (e) { blad(res, e); } });
+    app.post('/api/jason/kampanie/:id/film', async (req, res) => { try { const k = await J.podepnijFilm(req.params.id, { plik: req.body?.plik, youtube: req.body?.youtube ?? null }); res.json({ success: true, film: k.film }); } catch (e) { blad(res, e); } });
     // 📝 własny opis karty każdej stacji (model Kronikarza) — `POST /api/jason/opodyski/opisy {odNowa?}`
     app.post('/api/jason/opodyski/opisy', async (req, res) => { try { const wyn = []; const widziane = new Set(); for (const k of await J.lista()) { if (k.stan !== 'przyjeta' || !k.spotify || widziane.has(k.stacja.nr)) continue; widziane.add(k.stacja.nr); wyn.push({ nr: k.stacja.nr, opis: await J.opisKarty(k.id, { odNowa: req.body?.odNowa === true }) }); } res.json({ success: true, opisy: wyn.sort((a, b) => a.nr - b.nr) }); } catch (e) { blad(res, e); } });
     app.post('/api/jason/opodyski/ksiegi', async (_req, res) => { try { res.json({ success: true, ...(await J.zlozWszystkieKsiegi()) }); } catch (e) { blad(res, e); } });

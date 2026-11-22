@@ -41,7 +41,9 @@ export function dozwolonyPowrot(u, originy = ORIGINY) {
 }
 
 /** 🎭 Pliki Opodysku dołączone do księgi (utwór, Canvas, pergamin, manuskrypt, teledysk) — te same nazwy co w trasie `/media/:plik`. */
-export const MEDIA_KSIEGI = ['piesn.mp3', 'tlo.mp3', 'canvas-fuzja.mp4', 'pergamin.pdf', 'manuskrypt.pdf', 'teledysk.mp4'];
+// `film.mp4` to PEŁNOMETRAŻOWY spektakl z Tablicy Reżysera (odcinki + muzyka), osobny od `teledysk.mp4`
+// — teledysk jest do utworu, film jest do opowieści. Jedno nie zastępuje drugiego.
+export const MEDIA_KSIEGI = ['piesn.mp3', 'tlo.mp3', 'canvas-fuzja.mp4', 'pergamin.pdf', 'manuskrypt.pdf', 'teledysk.mp4', 'film.mp4'];
 
 /** 🟢 Adres open.spotify.com (utwór, album, playlista) → {url, embed} do odznaki „LIVE ON SPOTIFY” i ramki odtwarzacza; inny adres = null. */
 export function spotifyZAdresu(adres) {

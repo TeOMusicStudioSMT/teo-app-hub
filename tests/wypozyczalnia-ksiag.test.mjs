@@ -242,3 +242,40 @@ test('👑 Klucz Suwerena: płatna księga i jej media otwierają się kluczem w
         assert.ok(SCIEZKA_TEOSTORY.test('/wizytowka/teostory/suweren'));
     } finally { srv.close(); await fs.rm(tmp, { recursive: true, force: true }); }
 });
+
+// ── 🎬 Film spektaklu obok teledysku ──
+// Suweren 2026-11-22: „niech wejdzie jako NOWY element do kolekcji w Solar Puso".
+// Teledysk jest do utworu, film do opowieści — jedno nie może skasować drugiego.
+
+test('🎬 film spektaklu i teledysk stoją obok siebie w jednej księdze', async () => {
+    const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'wyp-film-'));
+    const zrodlo = path.join(tmp, 'zrodlo'); await fs.mkdir(zrodlo, { recursive: true });
+    await fs.writeFile(path.join(zrodlo, 'teledysk.mp4'), 'TELEDYSK-do-utworu');
+    await fs.writeFile(path.join(zrodlo, 'film.mp4'), 'FILM-calego-spektaklu-dluzszy');
+    const W = utworzWypozyczalnie({ katalog: path.join(tmp, 'teostory') });
+    const app = express(); app.use(express.json()); zamontujTrasyWypozyczalni(app, W);
+    const srv = app.listen(0); const baza = `http://127.0.0.1:${srv.address().port}`;
+    try {
+        await W.publikuj({
+            book: { id: 'opo-film-1', title: 'Spektakl', author: 'A', sourceType: 'opodysk',
+                pages: [{ chapterTitle: 'I', narrativeText: 'Dłuższy tekst narracji strony, żeby przeszło.', dialogueLines: [] }],
+                opodysk: { bpm: 90, sekundy: 120, akty: [], film: { sekundy: 440, youtube: 'https://youtu.be/_K4HerwHiNg' } } },
+            rentalTier: 'demo', cenaEur: 0,
+            media: { 'teledysk.mp4': path.join(zrodlo, 'teledysk.mp4'), 'film.mp4': path.join(zrodlo, 'film.mp4') },
+        });
+        const kat = await (await fetch(`${baza}/wizytowka/teostory`)).json();
+        assert.deepEqual(kat.ksiegi.find((x) => x.id === 'opo-film-1').opodysk.media.sort(), ['film.mp4', 'teledysk.mp4'], 'oba pliki w katalogu — film nie podmienił teledysku');
+        const t = await fetch(`${baza}/wizytowka/teostory/opo-film-1/media/teledysk.mp4`);
+        const f = await fetch(`${baza}/wizytowka/teostory/opo-film-1/media/film.mp4`);
+        assert.equal(await t.text(), 'TELEDYSK-do-utworu');
+        assert.equal(await f.text(), 'FILM-calego-spektaklu-dluzszy', 'każdy wydaje SWOJĄ treść');
+        const czyt = await (await fetch(`${baza}/wizytowka/teostory/opo-film-1/czytaj`)).json();
+        assert.equal(czyt.ksiega.opodysk.media.length, 2);
+        assert.equal(czyt.ksiega.opodysk.film.youtube, 'https://youtu.be/_K4HerwHiNg', 'lżejsza droga do obejrzenia dojeżdża do portalu');
+        assert.equal(czyt.ksiega.opodysk.film.sekundy, 440);
+        assert.ok(SCIEZKA_TEOSTORY.test('/wizytowka/teostory/opo-film-1/media/film.mp4'), 'Straż zna tę ścieżkę');
+    } finally {
+        srv.close();
+        await fs.rm(tmp, { recursive: true, force: true });
+    }
+});
