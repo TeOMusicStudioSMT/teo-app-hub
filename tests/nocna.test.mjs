@@ -150,3 +150,47 @@ test('sondaż: robota, którą widać, czeka dłużej niż dawny sufit 12 h', as
         await new Promise((r) => serwer.close(r));
     }
 });
+
+// ── 🔌 Zerwane połączenie z mostem ──
+// 2026-11-23: w serialu „Fresh Tab" odcinki 1 i 2 przepadły na „fetch failed" w pierwszych minutach doby
+// liczenia. Most stał, nic nie padło — po prostu jedno wywołanie nie doszło, a kosztowało cały odcinek.
+
+test('most: urwane połączenie ponawiamy, a gdy nie wraca — oddajemy powód zamiast wyjątku', async () => {
+    let prob = 0;
+    const serwer = http.createServer((req, res) => {
+        prob += 1;
+        if (prob <= 2) { req.socket.destroy(); return; }   // dwa pierwsze wywołania urywają się jak u Suwerena
+        res.setHeader('Content-Type', 'application/json');
+        res.end(JSON.stringify({ success: true, stan: 'gotowe' }));
+    });
+    await new Promise((r) => serwer.listen(0, r));
+    const stary = globalThis.setTimeout;
+    globalThis.setTimeout = (fn, ms, ...a) => stary(fn, ms >= 5_000 ? 0 : ms, ...a);
+    try {
+        RealizacjaNocna.skonfiguruj({ mostBase: `http://127.0.0.1:${serwer.address().port}`, katalogKatedry: fs.mkdtempSync(path.join(os.tmpdir(), 'nz-most-')) });
+        const w = await RealizacjaNocna.most('/api/cokolwiek');
+        assert.equal(w.ok, true, 'trzecie podejście doszło — odcinek nie przepada przez jedno zerwane połączenie');
+        assert.equal(prob, 3);
+        assert.equal(w.d.stan, 'gotowe');
+    } finally {
+        globalThis.setTimeout = stary;
+        await new Promise((r) => serwer.close(r));
+    }
+});
+
+test('most: gdy nie wraca wcale — { ok: false, zerwane: true } z powodem, bez wyjątku', async () => {
+    const serwer = http.createServer((req) => req.socket.destroy());
+    await new Promise((r) => serwer.listen(0, r));
+    const stary = globalThis.setTimeout;
+    globalThis.setTimeout = (fn, ms, ...a) => stary(fn, ms >= 5_000 ? 0 : ms, ...a);
+    try {
+        RealizacjaNocna.skonfiguruj({ mostBase: `http://127.0.0.1:${serwer.address().port}`, katalogKatedry: fs.mkdtempSync(path.join(os.tmpdir(), 'nz-most2-')) });
+        const w = await RealizacjaNocna.most('/api/cokolwiek');
+        assert.equal(w.ok, false);
+        assert.equal(w.zerwane, true, 'miejsce wywołania ma czym odróżnić ciszę od odmowy');
+        assert.match(w.d.message, /Most nie odpowiedział/);
+    } finally {
+        globalThis.setTimeout = stary;
+        await new Promise((r) => serwer.close(r));
+    }
+});

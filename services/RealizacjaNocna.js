@@ -61,14 +61,40 @@ function sprzatnij() {
     while (zadania.size > MAX_ZADAN) zadania.delete(zadania.keys().next().value);
 }
 
-async function most(sciezka, { metoda = 'GET', body } = {}) {
-    const r = await fetch(`${cfg.mostBase}${sciezka}`, {
-        method: metoda, headers: { 'Content-Type': 'application/json' },
-        body: metoda === 'GET' ? undefined : JSON.stringify(body ?? {}),
-        signal: AbortSignal.timeout(10 * 60_000),
-    });
-    const d = await r.json().catch(() => ({}));
-    return { ok: r.ok && d.success !== false, status: r.status, d };
+/**
+ * Wywołanie mostu — z ponowieniem, gdy połączenie się URWIE.
+ *
+ * ⚠️ „fetch failed" TO NIE ODPOWIEDŹ MOSTU, tylko jej brak. Zmierzone (2026-11-23): w serialu „Fresh Tab"
+ * odcinki 1 i 2 przepadły na tym w pierwszych minutach doby liczenia — most stał, nic nie padło, po prostu
+ * jedno wywołanie nie doszło. Przy robocie na 30 godzin jedno zerwane połączenie kosztowało cały odcinek.
+ *
+ * Dlatego zerwane połączenie ponawiamy (5 s → 15 s → 30 s), tak samo jak wstające ComfyUI. PRZEKROCZONY CZAS
+ * to inna sprawa: tam most liczył i nie zdążył, więc dokładamy tylko jedno podejście — pięć razy po dziesięć
+ * minut czekania zjadłoby godzinę nocy.
+ *
+ * Po wyczerpaniu prób NIE rzucamy wyjątkiem, tylko oddajemy `{ ok: false, zerwane: true }` — każde miejsce
+ * wywołania już umie czytać `ok` i zapisać powód tam, gdzie rano widać liczby.
+ */
+export async function most(sciezka, { metoda = 'GET', body } = {}) {
+    const przerwy = [5_000, 15_000, 30_000];
+    let ostatni = 'brak połączenia';
+    for (let proba = 0; ; proba++) {
+        try {
+            const r = await fetch(`${cfg.mostBase}${sciezka}`, {
+                method: metoda, headers: { 'Content-Type': 'application/json' },
+                body: metoda === 'GET' ? undefined : JSON.stringify(body ?? {}),
+                signal: AbortSignal.timeout(10 * 60_000),
+            });
+            const d = await r.json().catch(() => ({}));
+            return { ok: r.ok && d.success !== false, status: r.status, d };
+        } catch (e) {
+            ostatni = e?.message || String(e);
+            const czas = /timeout|abort/i.test(`${e?.name} ${ostatni}`);
+            if (proba >= (czas ? 1 : przerwy.length)) break;
+            await spij(przerwy[Math.min(proba, przerwy.length - 1)]);
+        }
+    }
+    return { ok: false, status: 0, zerwane: true, d: { message: `Most nie odpowiedział (${ostatni})` } };
 }
 
 /**
@@ -366,4 +392,4 @@ export function zrealizujTablice(p) {
     return z;
 }
 
-export default { skonfiguruj, zrealizujProdukcje, zrealizujTablice, stanZadania, listaZadan, przerwij, czegoNieZnamWSilniku };
+export default { skonfiguruj, zrealizujProdukcje, zrealizujTablice, stanZadania, listaZadan, przerwij, czegoNieZnamWSilniku, most };
