@@ -88,6 +88,31 @@ Zasady, bez których to zepsuje grę:
 4. **Obraz nie jest obowiązkowy.** Karta bez ilustracji gra dalej z zastępczą ramką — nie czekamy
    z mechaniką na Paletę.
 
+## Co już stoi (2026-11-27, sprawdzone na ekranie)
+
+| krok | stan | gdzie |
+|---|---|---|
+| 1. Model kart i talia | ✅ gotowe | `src/karty/model.ts`, `talia.ts`, `pasekTalii.ts` |
+| 2. Mały statek i koje | ✅ gotowe | `src/statek/statek.ts` (kadłub z karty), pasek załogi = pokład |
+| 3. Stół karciany z botem | ✅ gotowe | `src/stol/` — te same zasady dla bota i człowieka |
+| 4. Plansza wyspy z kośćmi | ⚠ częściowo | pole „spotkanie" działa (`src/wyspa/spotkania.ts`); kości, port, targ i wrak — nie |
+| 5. Dzienny pakiet od stada | ❌ nie zrobione | widełki i walidacja pakietu są gotowe, generatora po stronie Katedry nie ma |
+| 6. Portrety załogi | ✅ Rada 7 | 8 obrazów FLUX `postac3d` w `public/karty/`, 0 kredytów; bryły i rig — nie |
+
+Zasady, które wyszły z robienia i obowiązują dalej:
+- **Statek nie ma własnych liczb poza bazowymi.** Prędkość = BAZA 4 + karty na pokładzie,
+  promień odkrycia = BAZA 1 + karty, zasięg Owocu = BAZA 14 + karty. Jedno miejsce na każdą liczbę.
+- **Jeden kadłub naraz.** Druga karta `statek` na pokładzie liczyła bonusy obu, a gra płynęła pierwszą
+  z brzegu. Nowy statek wchodzi, stary wraca do plecaka.
+- **Z jedną załogą gra się raz.** Bez tego stół jest automatem do monet.
+- **Ręka obcych jest deterministyczna** (ziarno = id załogi) — kto raz przegrał, wie, z czym wraca.
+- **Ścieżki z pakietu przechodzą przez widełki.** `obraz` i `bryla.plik` to pliki W GRZE, bez „..",
+  bez adresu sieciowego: pakiety pisze model językowy, a `../../.env` też jest napisem.
+
+Czego NIE ma i nie udajemy, że jest: kości i pól planszy wyspy, gracza-człowieka przy stole
+(zasady są wspólne, ale nie ma sieci), dziennego generatora pakietów, brył i rigów załogi,
+zapisu stanu gry między odświeżeniami.
+
 ## Kolejność robienia
 
 1. **Model kart i talia gracza** — siedem rodzajów, wczytywanie z plików, ręka i plecak. *Bez tego reszta nie ma czym grać.*
