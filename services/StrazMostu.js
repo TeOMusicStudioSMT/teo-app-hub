@@ -87,6 +87,7 @@ export const SCIEZKI_TYLKO_LOKALNE = [
     '/api/formaty', '/api/impresario/tiktok/', '/api/impresario/instagram/', '/api/impresario/spotify/',
     '/api/pliki/upusc',   // zapis upuszczonego pliku do katalogu projektu — tylko przy maszynie   // trening modeli trwa godziny na karcie graficznej i pisze po dysku — tylko przy maszynie
     '/api/zwiadowca/szukaj', '/api/zwiadowca/kandydat/', '/api/zwiadowca/link', '/api/zwiadowca/promocje', '/api/zwiadowca/dystrybucja',   // zwiad i pobieranie modeli (GB na dysk) — decyzja przy maszynie
+    '/api/jo-puso',   // 📦 brama paczek One Jo-Puso pisze plik w FOLDERZE GRY na dysku — tylko przy maszynie
     '/api/porzadki/usun',   // kasowanie plików i modeli — tylko przy maszynie
     '/api/glowny/',   // Główny (Claude Code) zmienia pliki Katedry — rozmowa i zgody tylko przy maszynie
     '/api/ted/',   // 💹 TeD (prywatny moduł): klucze portfela, zakłady, swapy, zlecenia giełdowe — prawdziwe pieniądze, tylko przy maszynie

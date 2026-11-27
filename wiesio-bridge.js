@@ -285,6 +285,7 @@ import { utworzZlotaRybke, zamontujTrasyRybki } from './services/ZlotaRybka.js';
 import { utworzIzbe, zamontujTrasyIzby } from './services/IzbaZgod.js';
 import { utworzWarsztat, zamontujTrasyWarsztatu } from './services/WarsztatStada.js';
 import { utworzZwiadowceDystrybucji, zamontujTrasyDystrybucji } from './services/ZwiadowcaDystrybucji.js';
+import { utworzPaczkeJoPuso, zamontujTrasyPaczki } from './services/PaczkaJoPuso.js';
 import { utworzJam, zamontujTrasyJamu } from './services/JamZJoanna.js';
 import { utworzPadyJamu, zamontujTrasyPadow } from './services/PadyJamu.js';
 import { utworzAranz, zamontujTrasyAranzu } from './services/AranzJoanny.js';
@@ -16264,6 +16265,12 @@ const ZwiadowcaDystrybucji = utworzZwiadowceDystrybucji({ katalog: path.join(ANT
     jajo: { decyzja: (o) => Jajo.decyzja(o) } });
 zamontujTrasyDystrybucji(app, ZwiadowcaDystrybucji);
 Izba.zarejestruj(ZwiadowcaDystrybucji.zrodloIzby);
+// 📦 Brama paczek dnia One Jo-Puso (services/PaczkaJoPuso.js): Katedra składa SZKIC i sprawdza paczkę
+// WIDEŁKAMI SAMEJ GRY (czyta `src/karty/*.ts` gry — nie ma tu kopii zasad), a do gry wpuszcza ją
+// dopiero ✓ Suwerena w Izbie zgód. Gry nie ma pod ręką? Brama odmawia, zamiast przepuszczać na oko.
+const PaczkaJoPuso = utworzPaczkeJoPuso({ plik: path.join(ANTIGRAVITY_DIR, 'jo-puso', 'wnioski.json') });
+zamontujTrasyPaczki(app, PaczkaJoPuso);
+Izba.zarejestruj(PaczkaJoPuso.zrodloIzby);
 // 📚🏛️ Zgłoszenia ksiąg innych Katedr do teostory.studio — ✓ = wpis w katalogu (bez kosztu, więc także z telefonu).
 Izba.zarejestruj({ id: 'teostory', emoji: '📚', nazwa: 'Wydawnictwo teostory.studio', czekajace: () => FederacjaKsiag.czekajace(),
     decyduj: (id, akcja, { powod } = {}) => { const i = id.indexOf('~'); return FederacjaKsiag.decyduj(`${id.slice(0, i)}/${id.slice(i + 1)}`, akcja, { powod }).then((d) => ({ stan: d.pozycja.stan })); } });
