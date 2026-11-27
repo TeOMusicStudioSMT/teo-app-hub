@@ -95,7 +95,7 @@ Zasady, bez których to zepsuje grę:
 | 1. Model kart i talia | ✅ gotowe | `src/karty/model.ts`, `talia.ts`, `pasekTalii.ts` |
 | 2. Mały statek i koje | ✅ gotowe | `src/statek/statek.ts` (kadłub z karty), pasek załogi = pokład |
 | 3. Stół karciany z botem | ✅ gotowe | `src/stol/` — te same zasady dla bota i człowieka |
-| 4. Plansza wyspy z kośćmi | ⚠ częściowo | pole „spotkanie" działa (`src/wyspa/spotkania.ts`); kości, port, targ i wrak — nie |
+| 4. Plansza wyspy z kośćmi | ✅ gotowe | `src/wyspa/plansza.ts` + `planszaUi.ts`: pierścień 16 pól z ziarna wyspy, 2k6, wizyta 3 rzuty, port/targ/wrak/spotkanie/cisza, budynki zostają |
 | 5. Dzienny pakiet od stada | ❌ nie zrobione | widełki i walidacja pakietu są gotowe, generatora po stronie Katedry nie ma |
 | 6. Portrety załogi | ✅ Rada 7 | 8 obrazów FLUX `postac3d` w `public/karty/`, 0 kredytów; bryły i rig — nie |
 
@@ -106,10 +106,15 @@ Zasady, które wyszły z robienia i obowiązują dalej:
   z brzegu. Nowy statek wchodzi, stary wraca do plecaka.
 - **Z jedną załogą gra się raz.** Bez tego stół jest automatem do monet.
 - **Ręka obcych jest deterministyczna** (ziarno = id załogi) — kto raz przegrał, wie, z czym wraca.
+- **Pole, które samo zabiera karty, nie jest polem, tylko podatkiem.** Wrak i spotkanie dzieją się same;
+  port i targ czekają na decyzję gracza.
+- **Oferta portu filtruje się przy rysowaniu**, nie przy rzucie — inaczej kupiony budynek zostaje na liście.
+- **Wizyta na wyspie kończy się po 3 rzutach**, a wyspa zwalnia się dopiero po odbiciu na morze
+  (> promień + 7). Kręcenie się przy brzegu nie da drugiej wizyty bez wypłynięcia.
 - **Ścieżki z pakietu przechodzą przez widełki.** `obraz` i `bryla.plik` to pliki W GRZE, bez „..",
   bez adresu sieciowego: pakiety pisze model językowy, a `../../.env` też jest napisem.
 
-Czego NIE ma i nie udajemy, że jest: kości i pól planszy wyspy, gracza-człowieka przy stole
+Czego NIE ma i nie udajemy, że jest: gracza-człowieka przy stole
 (zasady są wspólne, ale nie ma sieci), dziennego generatora pakietów, brył i rigów załogi,
 zapisu stanu gry między odświeżeniami.
 
