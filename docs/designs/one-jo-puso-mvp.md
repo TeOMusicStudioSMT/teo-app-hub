@@ -76,7 +76,7 @@ Gdy w Blenderze powstaną prawdziwe modele wysp, podmienia się punkt 1 — resz
 
 ## Panel załogi
 
-Pasek ośmiu kart pod ekranem: **Kapitan Arkadiusz + Rada 7** (Bella, Flash Bob, Mistrz Adamus, ISTed,
+Pasek ośmiu kart pod ekranem: **Kapitan Arkadiusz + Rada 7** (Bella, Flash Bob, Mistrz Pauzy, ISTed,
 Oddi, Wiesio, Jadziunia). Każda karta: portret, imię, rola, jedna zdolność, czas odnowienia.
 Dane w `src/dane/zaloga.json`, nie w kodzie — Suweren poprawia imiona i opisy bez dotykania logiki.
 
@@ -108,7 +108,7 @@ osiem kart i jeden owoc, który rozbraja. **Jeśli to nie jest przyjemne przez d
 
 Punkty 1–2 to zadanie dla Kodeksa od razu. 3–5 po obejrzeniu, jak pływa.
 
-## Druga załoga (Shaumbra)
+## Druga załoga (Załoga Przymierza)
 
 W MVP obecna jako **napotkana załoga**, na której działa owoc — nie jako grywalna. Grywalna wchodzi,
 gdy pierwsza będzie się dobrze prowadzić.
