@@ -95,8 +95,14 @@ Zasady, bez których to zepsuje grę:
 | 1. Model kart i talia | ✅ gotowe | `src/karty/model.ts`, `talia.ts`, `pasekTalii.ts` |
 | 2. Mały statek i koje | ✅ gotowe | `src/statek/statek.ts` (kadłub z karty), pasek załogi = pokład |
 | 3. Stół karciany z botem | ✅ gotowe | `src/stol/` — te same zasady dla bota i człowieka |
-| 4. Plansza wyspy z kośćmi | ✅ gotowe | `src/wyspa/plansza.ts` + `planszaUi.ts`: pierścień 16 pól z ziarna wyspy, 2k6, wizyta 3 rzuty, port/targ/wrak/spotkanie/cisza, budynki zostają |
-| 5. Dzienny pakiet od stada | ❌ nie zrobione | widełki i walidacja pakietu są gotowe, generatora po stronie Katedry nie ma |
+| 4. Plansza wyspy z kośćmi | ✅ gotowe | `src/wyspa/plansza.ts` + `planszaUi.ts`: pierścień 16 pól z ziarna wyspy, 2k6, wizyta 3 rzuty, port/targ/wrak/spotkanie/cisza/sztorm, budynki zostają |
+| 4b. Efekty kart, fale 1–4 | ✅ 32 z 32 | `pakiet.ts` (rejestr), `stol.ts` (premie), `plansza.ts` (sztorm). Rejestr wykonany w całości; mechanizm `dziala: false` zostaje dla następnych paczek |
+| 4c. Sztorm i Światło | ✅ gotowe | 2 pola sztormu na pierścień, łamanie kart na pokładzie, Światło z ciszy ucisza burzę |
+| 4d. Ręka, Składnica i dobieranie | ✅ gotowe | ręka 4 karty (pokład → plecak), stos ze Składnicą, wymiana, karta z puli za pokój |
+| 4e. Mapa, cumowanie, pierścień i tunel | ✅ gotowe | opłata za cumowanie 8–24 z ziarna, przeskok na Port, zawracanie pierścienia, mapa Jo-Puso 4 fragmenty, Kwantowy Tunel |
+| 4f. Zdjęty efekt i efekty obcych załóg | ✅ gotowe | `starcie()` oddaje kody PO zdjęciu; 4 z 10 kart obcych noszą efekt (tylko `obustronny`), bot sięga po nie z tego, co widział |
+| 4g. Zapis gry | ✅ gotowe | `src/zapis/` — localStorage, mgła jako bity, wchodzi cały albo wcale (inny świat / inna wersja / zepsuty = odmowa z powodem) |
+| 5. Dzienny pakiet od stada | ✅ gotowe | `TeO_Genesis/services/PaczkaJoPuso.js`: Katedra składa SZKIC, sprawdza widełkami SAMEJ GRY (czyta `src/karty/*.ts`) i prowadzi paczkę przez 📥 Izbę zgód; ✓ zapisuje plik w grze. UI w Hubie — nie ma |
 | 6. Portrety załogi | ✅ Rada 7 | 8 obrazów FLUX `postac3d` w `public/karty/`, 0 kredytów; bryły i rig — nie |
 
 Zasady, które wyszły z robienia i obowiązują dalej:
@@ -111,10 +117,51 @@ Zasady, które wyszły z robienia i obowiązują dalej:
 - **Oferta portu filtruje się przy rysowaniu**, nie przy rzucie — inaczej kupiony budynek zostaje na liście.
 - **Wizyta na wyspie kończy się po 3 rzutach**, a wyspa zwalnia się dopiero po odbiciu na morze
   (> promień + 7). Kręcenie się przy brzegu nie da drugiej wizyty bez wypłynięcia.
+- **Siła 0 to nie „nic".** Aksamitne Wspomnienie ma siłę 0 w każdym odbiciu, a stary warunek `sila > 0`
+  wyrzucał je z ręki — serce gry było nie do zagrania. Karta z zerem wchodzi, jeśli JEST ciszą albo nosi efekt.
+- **Sztorm nie wykonuje się sam.** Staje nad polem i czeka: przyjmij albo ucisz Światłem. Póki czeka,
+  nie ma rzutu ani końca wizyty — gra nie wypycha na morze człowieka, który stoi w burzy.
+- **Tarcza czeka na sztorm, nie na wizytę.** Premia do kości zużywa się na najbliższej wyspie, ale
+  tarcza na sztorm wraca ze spokojnej wyspy — inaczej Kotwica Obecności ginie, nie zrobiwszy nic.
+- **Światło rodzi się tylko z ciszy** (żywa cisza Owocu, `cancel_round_light_1`) i służy do jednego:
+  ucisza sztorm. To jedyna waluta, której nie zdobywa się wygrywaniem.
+- **Ręka ma rozmiar, a Składnica dno.** Gracz siada do stołu z czterema kartami (pokład, potem
+  plecak), reszta czeka na stosie i NIE dopełnia się sama. Inaczej „dobierasz 1 kartę” nie znaczy nic.
+- **Ręka obcej załogi ma własny rozmiar (3–5 z jej ziarna).** Przy równych rękach karta od
+  równoważenia zasobów byłaby martwa z definicji.
+- **Karta nie wskrzesza samej siebie.** Wracanie z odrzuconych bierze ostatnią INNĄ zagraną kartę —
+  inaczej jedna karta rozgrywałaby cały stół.
+- **Cumowanie kosztuje, ale nie zamyka wyspy.** 8–24 dublony z ziarna wyspy; pusta sakiewka =
+  cumowanie na dziko (oddajesz, co masz, i masz o jeden rzut mniej). Gra, która nie wpuszcza
+  spłukanego gracza na brzeg, zatrzymuje się na dobre.
+- **Rozbrojenie spotkania NIE JEST wygraną.** Aksamitne Wspomnienie · 0.00G kończy stół pokojem,
+  choćbyś prowadził — i dlatego stawki nie bierze nikt. To wyjście z walki, nie skrót do zwycięstwa.
+- **Mapa Jo-Puso ma cztery fragmenty, bo załóg jest sześć.** Siedem byłoby obietnicą bez pokrycia.
+- **Tunel nie odkrywa mgły po drodze.** Wychodzisz tam, nie płyniesz tam — to jest cena skrótu.
+- **Zdjęty efekt nie wynosi NIC poza stół.** `starcie()` oddaje kody PO zdjęciu, a stół
+  wykonuje tylko to, co się utrzymało. Wcześniej „zdejmuję efekt" było prawdą tylko w tej
+  połowie, którą gracz widzi.
+- **Obce załogi grają efektami — ale tylko `obustronny`.** Cztery z dziesięciu kart. Wolno im
+  dać wyłącznie to, co rozstrzyga się w samym starciu: premie wykonuje gra DLA GRACZA, więc
+  w ręce bota byłyby napisem na kartonie.
+- **Bot ocenia efekt z tego, co WIDZIAŁ.** Zdejmowanie efektu jest warte przewagę żywiołu, ale
+  dopiero gdy gracz pokazał, że gra efektami. Złota Pauza nie dostaje nic — opłaca się
+  przegrywającemu, a tego z zagranych kart nie widać.
+- **Zapis gry wchodzi CAŁY albo wcale.** Zapis z innego ziarna świata, z innej wersji
+  albo zepsuty — odmowa z powodem, nigdy pół stanu. Karty z zapisu przechodzą przez te
+  same widełki, co paczka dnia: magazyn przeglądarki to plik, który da się przepisać.
+- **Nie zapisujemy otwartych okien.** Z jedną załogą gra się raz i odświeżenie tego nie
+  cofa — inaczej byłby to sposób na powtarzanie rozdania do skutku.
+- **Katedra jest BRAMĄ paczek, nie poetą.** Składa szkic i sprawdza, ale zasady czyta WPROST z kodu
+  gry — kopia widełek po stronie Katedry rozjechałaby się z grą w tydzień. Gry nie ma pod ręką =
+  odmowa; brama, która przepuszcza, gdy nie ma czym sprawdzać, nie jest bramą.
+- **Szkic nie jest paczką.** Szkielet nosi znacznik `DO NAPISANIA` i Izba zgód go nie przyjmie —
+  inaczej poprawny i pusty szkielet wszedłby do gry jako karty.
 - **Ścieżki z pakietu przechodzą przez widełki.** `obraz` i `bryla.plik` to pliki W GRZE, bez „..",
   bez adresu sieciowego: pakiety pisze model językowy, a `../../.env` też jest napisem.
 
-Czego NIE ma i nie udajemy, że jest: gracza-człowieka przy stole
+Czego NIE ma i nie udajemy, że jest:
+gracza-człowieka przy stole
 (zasady są wspólne, ale nie ma sieci), dziennego generatora pakietów, brył i rigów załogi,
 zapisu stanu gry między odświeżeniami.
 
