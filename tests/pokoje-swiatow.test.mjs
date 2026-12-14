@@ -22,6 +22,10 @@ let tmp, gra, skladnica, muzyka, wiesci, P;
 const pokojPlik = () => path.join(gra, 'public', 'swiaty', 'one-jo-puso', 'pokoje', 'karczma.json');
 const czytaj = async (p) => JSON.parse(await fs.readFile(p, 'utf8'));
 
+/** Czy commit atrap jest w repo gry. Jest = pokój, którego w nim nie ma, nie wchodzi do atrap (nowy pokój ma swoje
+ *  drzwi w NOWSZYCH wersjach sąsiadów — sam, obok sąsiadów z commita, byłby „nie do przejścia”). Nie ma = żywe pliki. */
+const COMMIT_ATRAP_JEST = (() => { try { execFileSync('git', ['cat-file', '-e', `${POKOJE_Z_COMMITA}^{commit}`], { cwd: GRA_PRAWDZIWA, stdio: 'ignore' }); return true; } catch { return false; } })();
+
 /** Świeża kopia danych gry i atrapa Składnicy/muzyki (puste pliki w miejscach, na które wskazują pokoje). */
 async function przygotuj() {
     tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'pokoje-swiatow-'));
@@ -36,7 +40,10 @@ async function przygotuj() {
             const wzgl = `public/swiaty/${s}/pokoje/${f}`;
             let m;
             try { m = JSON.parse(execFileSync('git', ['show', `${POKOJE_Z_COMMITA}:${wzgl}`], { cwd: GRA_PRAWDZIWA, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })); }
-            catch { m = await czytaj(path.join(gra, 'public', 'swiaty', s, 'pokoje', f)); }
+            catch {
+                if (COMMIT_ATRAP_JEST) { await fs.rm(path.join(gra, 'public', 'swiaty', s, 'pokoje', f)); continue; }
+                m = await czytaj(path.join(gra, 'public', 'swiaty', s, 'pokoje', f));
+            }
             // kopia zaczyna od v1 — prawdziwa gra mogła już przejść zmiany (np. próba 5a na żywym moście)
             Object.assign(m, { wersja: 1, autor_zmiany: null });
             await fs.writeFile(path.join(gra, 'public', 'swiaty', s, 'pokoje', f), JSON.stringify(m, null, 2));

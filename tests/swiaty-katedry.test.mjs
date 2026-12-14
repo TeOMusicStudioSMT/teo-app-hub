@@ -90,6 +90,13 @@ const ZLE = {
     'pokrętło z jednym położeniem': [zmien((m) => { m.obiekty[0].akcja = { ...{ rodzaj: 'pokretlo', pozycje: ['północ', 'wschód', 'południe', 'zachód'], start: 0, dobra: 2, daje: 'ustawiony' }, pozycje: ['tylko'], dobra: 0, start: 0 }; }), 'obiekty[0].akcja.pozycje'],
     'pokrętło bez flagi': [zmien((m) => { const a = { ...{ rodzaj: 'pokretlo', pozycje: ['północ', 'wschód', 'południe', 'zachód'], start: 0, dobra: 2, daje: 'ustawiony' } }; delete a.daje; m.obiekty[0].akcja = a; }), 'obiekty[0].akcja.daje'],
     'pokrętło: dobre położenie poza listą': [zmien((m) => { m.obiekty[0].akcja = { ...{ rodzaj: 'pokretlo', pozycje: ['północ', 'wschód', 'południe', 'zachód'], start: 0, dobra: 2, daje: 'ustawiony' }, dobra: 4 }; }), 'obiekty[0].akcja.dobra'],
+    'kurs bez tarcz': [zmien((m) => { m.obiekty[0].akcja = { ...{ rodzaj: 'kurs', tarcze: [{ nazwa: 'Róża', pozycje: ['N', 'E', 'S', 'W'], dobra: 1 }, { nazwa: 'Gwiazda', pozycje: ['Polarna', 'Syriusz'], dobra: 0 }], daje: 'kurs' }, tarcze: [] }; }), 'obiekty[0].akcja.tarcze'],
+    'kurs ustawiony od startu': [zmien((m) => { m.obiekty[0].akcja = { ...{ rodzaj: 'kurs', tarcze: [{ nazwa: 'Róża', pozycje: ['N', 'E', 'S', 'W'], dobra: 1 }, { nazwa: 'Gwiazda', pozycje: ['Polarna', 'Syriusz'], dobra: 0 }], daje: 'kurs' }, tarcze: [{ nazwa: 'Róża', pozycje: ['N', 'E'], dobra: 0 }] }; }), 'obiekty[0].akcja.tarcze'],
+    'kurs: tarcza z nieznanym polem': [zmien((m) => { m.obiekty[0].akcja = { ...{ rodzaj: 'kurs', tarcze: [{ nazwa: 'Róża', pozycje: ['N', 'E', 'S', 'W'], dobra: 1 }, { nazwa: 'Gwiazda', pozycje: ['Polarna', 'Syriusz'], dobra: 0 }], daje: 'kurs' }, tarcze: [{ nazwa: 'Róża', pozycje: ['N', 'E'], dobra: 1, start: 0 }] }; }), 'obiekty[0].akcja.tarcze[0]: nieznane pole „start”'],
+    'kurs: dobre położenie poza tarczą': [zmien((m) => { m.obiekty[0].akcja = { ...{ rodzaj: 'kurs', tarcze: [{ nazwa: 'Róża', pozycje: ['N', 'E', 'S', 'W'], dobra: 1 }, { nazwa: 'Gwiazda', pozycje: ['Polarna', 'Syriusz'], dobra: 0 }], daje: 'kurs' }, tarcze: [{ nazwa: 'Róża', pozycje: ['N', 'E'], dobra: 2 }] }; }), 'obiekty[0].akcja.tarcze[0].dobra'],
+    'kurs: tarcza bez nazwy': [zmien((m) => { m.obiekty[0].akcja = { ...{ rodzaj: 'kurs', tarcze: [{ nazwa: 'Róża', pozycje: ['N', 'E', 'S', 'W'], dobra: 1 }, { nazwa: 'Gwiazda', pozycje: ['Polarna', 'Syriusz'], dobra: 0 }], daje: 'kurs' }, tarcze: [{ nazwa: '', pozycje: ['N', 'E'], dobra: 1 }] }; }), 'obiekty[0].akcja.tarcze[0].nazwa'],
+    'kurs bez flagi': [zmien((m) => { const a = { ...{ rodzaj: 'kurs', tarcze: [{ nazwa: 'Róża', pozycje: ['N', 'E', 'S', 'W'], dobra: 1 }, { nazwa: 'Gwiazda', pozycje: ['Polarna', 'Syriusz'], dobra: 0 }], daje: 'kurs' } }; delete a.daje; m.obiekty[0].akcja = a; }), 'obiekty[0].akcja.daje'],
+    'kurs: pięć tarcz': [zmien((m) => { const t = { nazwa: 'T', pozycje: ['a', 'b'], dobra: 1 }; m.obiekty[0].akcja = { ...{ rodzaj: 'kurs', tarcze: [{ nazwa: 'Róża', pozycje: ['N', 'E', 'S', 'W'], dobra: 1 }, { nazwa: 'Gwiazda', pozycje: ['Polarna', 'Syriusz'], dobra: 0 }], daje: 'kurs' }, tarcze: [t, t, t, t, t] }; }), 'obiekty[0].akcja.tarcze'],
     'pokrętło bez dobrego położenia': [zmien((m) => { const a = { ...{ rodzaj: 'pokretlo', pozycje: ['północ', 'wschód', 'południe', 'zachód'], start: 0, dobra: 2, daje: 'ustawiony' } }; delete a.dobra; m.obiekty[0].akcja = a; }), 'obiekty[0].akcja.dobra'],
 };
 
@@ -165,6 +172,28 @@ test('🔁 pokrętło: kanoniczne, łańcuch je liczy; flaga pokrętła dawana t
     const lz = sprawdzLancuch({ start: zle.id, pokoje: new Map([[zle.id, zle]]) });
     assert.ok(lz.problemy.some((p) => p.includes('p2: flagę „wspolna” daje już pokrętło')), lz.problemy.join('\n'));
     assert.ok(lz.problemy.some((p) => p.includes('kartka: daje „wspolna”, a tę flagę zabiera obrót pokrętła')), lz.problemy.join('\n'));
+});
+
+test('🧭 kurs: kanoniczny; drzwi za kursem otwarte; pokój za drzwiami z innego świata liczy się jak start', () => {
+    const w = oczyscManifest(zmien((m) => {
+        m.obiekty.push({ id: 'astro', ksztalt: 'kula', poz: [0, 0, 0], wysokosc: 0.5, akcja: { rodzaj: 'kurs', tarcze: [{ nazwa: 'Róża', pozycje: ['N', 'E', 'S', 'W'], dobra: 1 }, { nazwa: 'Gwiazda', pozycje: ['Polarna', 'Syriusz'], dobra: 0 }], daje: 'kurs' } });
+        m.obiekty.push({ id: 'grodz', ksztalt: 'plyta', poz: [0, 0, -3.9], wysokosc: 2, akcja: { rodzaj: 'opis', tekst: 'otwarte', wymaga: ['kurs'], zamkniete: 'zablokowane', daje: 'grodz' } });
+    }));
+    assert.equal(w.ok, true, w.bledy.join('\n'));
+    assert.deepEqual(w.manifest.obiekty.find((o) => o.id === 'astro').akcja, { rodzaj: 'kurs', tarcze: [{ nazwa: 'Róża', pozycje: ['N', 'E', 'S', 'W'], dobra: 1 }, { nazwa: 'Gwiazda', pozycje: ['Polarna', 'Syriusz'], dobra: 0 }], po: '', daje: 'kurs' });
+    assert.deepEqual(oczyscManifest(w.manifest).manifest, w.manifest, 'kanoniczny');
+    const l = sprawdzLancuch({ start: w.manifest.id, pokoje: new Map([[w.manifest.id, w.manifest]]) });
+    assert.deepEqual(l.problemy, []);
+    assert.ok(l.flagi.includes('grodz'));
+    // ten sam pokój jako drugi w świecie, bez drzwi ze startu: bez wejścia z innego świata zagadka „nie do przejścia”
+    const start = { ...oczyscManifest(maly()).manifest, id: 'start' };
+    const pokoje = new Map([['start', start], [w.manifest.id, w.manifest]]);
+    const bez = sprawdzLancuch({ start: 'start', pokoje });
+    assert.ok(bez.problemy.some((p) => p.includes('grodz: wymaga „kurs”')), bez.problemy.join('\n'));
+    assert.deepEqual(bez.nieosiagalne, [w.manifest.id]);
+    const z = sprawdzLancuch({ start: 'start', pokoje, wejscia: [w.manifest.id, 'nie-ma-takiego'] });
+    assert.deepEqual(z.problemy, []);
+    assert.deepEqual(z.nieosiagalne, []);
 });
 
 test('🗝️ odpowiedź: bez wielkich liter, polskich znaków i nadmiarowych spacji', () => {
