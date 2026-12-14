@@ -8,6 +8,9 @@ import os from 'node:os';
 import path from 'node:path';
 import express from 'express';
 import { execFileSync } from 'node:child_process';
+/** Pokoje do atrap z TEGO commita gry (Etap 1 na main): żywe pokoje zmienia Suweren i Stado, a kolejne wersje
+ * (zagadki, wygląd B) przestawiają latarnie i rzeczy — testy liczą na stałą treść. Brak commita = plik z dysku. */
+const POKOJE_Z_COMMITA = process.env.OTAKOS_POKOJE_COMMIT || 'd582399';
 import { utworzPokoje, zamontujTrasyPokojow, nazwaWersji } from '../services/PokojeSwiatow.js';
 import { strazMostu } from '../services/StrazMostu.js';
 
@@ -32,7 +35,7 @@ async function przygotuj() {
             // treść z COMMITA gry: żywy pokój zmienia Suweren (Izba, zagadki) — testy nie mogą od tego zależeć
             const wzgl = `public/swiaty/${s}/pokoje/${f}`;
             let m;
-            try { m = JSON.parse(execFileSync('git', ['show', `HEAD:${wzgl}`], { cwd: GRA_PRAWDZIWA, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })); }
+            try { m = JSON.parse(execFileSync('git', ['show', `${POKOJE_Z_COMMITA}:${wzgl}`], { cwd: GRA_PRAWDZIWA, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })); }
             catch { m = await czytaj(path.join(gra, 'public', 'swiaty', s, 'pokoje', f)); }
             // kopia zaczyna od v1 — prawdziwa gra mogła już przejść zmiany (np. próba 5a na żywym moście)
             Object.assign(m, { wersja: 1, autor_zmiany: null });

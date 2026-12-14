@@ -8,6 +8,9 @@ import os from 'node:os';
 import path from 'node:path';
 import express from 'express';
 import { execFileSync } from 'node:child_process';
+/** Pokoje do atrap z TEGO commita gry (Etap 1 na main): żywe pokoje zmienia Suweren i Stado, a kolejne wersje
+ * (zagadki, wygląd B) przestawiają latarnie i rzeczy — testy liczą na stałą treść. Brak commita = plik z dysku. */
+const POKOJE_Z_COMMITA = process.env.OTAKOS_POKOJE_COMMIT || 'd582399';
 import { utworzPokoje, zamontujTrasyPokojow } from '../services/PokojeSwiatow.js';
 import { utworzStadoSwiatow, zamontujTrasyStada, zastosujZmiane, sprawdzZmiane, LIMITY_ZMIANY, przyklad, idDoGry, kadrZmiany, warunekZrzutu, obrysNaPodlodze, promptPokoju } from '../services/StadoSwiatow.js';
 import { obrysGlb, zlozGlb } from '../services/GlbTekstury.js';
@@ -21,7 +24,7 @@ const CIEZKA = 'skladnica:bryly/ciezka/model.glb';
 /** Treść pokoju Z COMMITA gry (żywy pokój zmienia Suweren przez Izbę — testy nie mogą od tego zależeć). */
 function pokojZRepo(swiat, plik) {
     const wzgl = `public/swiaty/${swiat}/pokoje/${plik}`;
-    try { return JSON.parse(execFileSync('git', ['show', `HEAD:${wzgl}`], { cwd: GRA_PRAWDZIWA, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })); }
+    try { return JSON.parse(execFileSync('git', ['show', `${POKOJE_Z_COMMITA}:${wzgl}`], { cwd: GRA_PRAWDZIWA, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })); }
     catch { return JSON.parse(fsSync.readFileSync(path.join(GRA_PRAWDZIWA, wzgl), 'utf8')); }
 }
 /** Atrapa obrysu GLB {min, max}: statek 0,72 × 1 × 0,99 (jak prawdziwy), postacie i reszta ~0,9 × 1,75 × 0,45. */
