@@ -83,6 +83,9 @@ const ZLE = {
     'motyw: wysokość cokołu bez cokołu': [zmien((m) => { m.motyw = { cokolWys: 1 }; }), 'wysokość cokołu bez „cokol”'],
     'motyw: ekspozycja poza zakresem': [zmien((m) => { m.motyw = { ekspozycja: 9 }; }), 'motyw.ekspozycja: poza zakresem'],
     'latarnia, która nie jest punktem': [zmien((m) => { m.swiatla.push({ id: 'otocz', rodzaj: 'otoczenie', kolor: '#ffffff', moc: 0.3, latarnia: true }); }), 'latarnią może być tylko światło „punkt”'],
+    'śnieg poza zakresem': [zmien((m) => { m.motyw = { snieg: 1.5 }; }), 'motyw.snieg: poza zakresem 0…1'],
+    'nieznany kształt zimowy': [zmien((m) => { m.obiekty[0].ksztalt = 'sopel'; }), 'obiekty[0].ksztalt'],
+    'znikaPo z polską literą': [zmien((m) => { m.obiekty[0].znikaPo = 'lód'; }), 'obiekty[0].znikaPo'],
 };
 
 test('mały pokój przechodzi i dostaje wartości domyślne', () => {
@@ -118,6 +121,22 @@ test('🎨 motyw: domyślne pola uzupełnione, latarnia tylko gdy true, bez moty
     assert.ok(!('latarnia' in w.manifest.swiatla.find((s) => s.id === 'lampa-2')), 'latarnia: false znika');
     assert.deepEqual(oczyscManifest(w.manifest).manifest, w.manifest, 'kanoniczny');
     assert.ok(!('motyw' in oczyscManifest(maly()).manifest), 'pokój bez motywu nie dostaje pola');
+});
+
+test('❄️ Nawa: śnieg 0 znika, kształty zimowe, znikaPo tylko gdy podane; łańcuch zgłasza znikaPo bez flagi', () => {
+    const w = oczyscManifest(zmien((m) => {
+        m.motyw = { sciany: 'kamien', snieg: 0.6 };
+        m.obiekty.push({ id: 'okno', ksztalt: 'witraz', poz: [0, 1, -3.9], wysokosc: 2, kolizja: false });
+        m.obiekty.push({ id: 'lod', ksztalt: 'runy', poz: [0, 0, -3.9], wysokosc: 2, kolizja: false, znikaPo: 'runy-stopione' });
+    }));
+    assert.equal(w.ok, true, w.bledy.join('\n'));
+    assert.equal(w.manifest.motyw.snieg, 0.6);
+    assert.equal(w.manifest.obiekty.find((o) => o.id === 'lod').znikaPo, 'runy-stopione');
+    assert.ok(!('znikaPo' in w.manifest.obiekty.find((o) => o.id === 'okno')));
+    assert.deepEqual(oczyscManifest(w.manifest).manifest, w.manifest, 'kanoniczny');
+    assert.ok(!('snieg' in oczyscManifest(zmien((m) => { m.motyw = { snieg: 0 }; })).manifest.motyw), 'śnieg 0 znika — Karczma ma ten sam JSON');
+    const l = sprawdzLancuch({ start: w.manifest.id, pokoje: new Map([[w.manifest.id, w.manifest]]) });
+    assert.ok(l.problemy.some((p) => p.includes('lod: znika po „runy-stopione”')), l.problemy.join('\n'));
 });
 
 test('🗝️ odpowiedź: bez wielkich liter, polskich znaków i nadmiarowych spacji', () => {

@@ -18,7 +18,7 @@ export const LIMITY = Object.freeze({
     wymaga: 6, odpowiedzi: 5, odpowiedz: 60,
     ekspozycjaMin: 0.3, ekspozycjaMax: 3,
 });
-export const KSZTALTY = Object.freeze(['skrzynia', 'beczka', 'stol', 'lawa', 'lada', 'kolumna', 'kula', 'plyta', 'tablica']);
+export const KSZTALTY = Object.freeze(['skrzynia', 'beczka', 'stol', 'lawa', 'lada', 'kolumna', 'kula', 'plyta', 'tablica', 'witraz', 'runy', 'pulpit', 'swiecznik']);
 /** 🎨 Motyw (wygląd B): z czego jest skorupa pokoju — bliźniak MATERIALY w manifest.ts gry. */
 export const MATERIALY = Object.freeze(['gladka', 'deski', 'kamien', 'tynk']);
 export const RODZAJE_SWIATLA = Object.freeze(['otoczenie', 'polkula', 'punkt', 'kierunkowe']);
@@ -34,12 +34,12 @@ export const naOdpowiedz = (t) => t.normalize('NFD').replace(/[\u0300-\u036f]/g,
 
 export const POLA = {
     manifest: ['format', 'id', 'swiat', 'nazwa', 'wersja', 'wymiary', 'wyglad', 'start', 'swiatla', 'obiekty', 'skarby', 'muzyka', 'autor_zmiany', 'motyw'],
-    motyw: ['podloga', 'sciany', 'cokol', 'cokolWys', 'belki', 'cienie', 'ekspozycja'],
+    motyw: ['podloga', 'sciany', 'cokol', 'cokolWys', 'belki', 'cienie', 'ekspozycja', 'snieg'],
     wymiary: ['x', 'z', 'wys'],
     wyglad: ['podloga', 'sciany', 'sufit', 'tlo', 'mgla'],
     start: ['x', 'z', 'obrot'],
     swiatlo: ['id', 'rodzaj', 'kolor', 'moc', 'poz', 'zasieg', 'latarnia'],
-    obiekt: ['id', 'nazwa', 'bryla', 'ksztalt', 'kolor', 'poz', 'obrot', 'wysokosc', 'kolizja', 'akcja'],
+    obiekt: ['id', 'nazwa', 'bryla', 'ksztalt', 'kolor', 'poz', 'obrot', 'wysokosc', 'kolizja', 'akcja', 'znikaPo'],
     skarb: ['id', 'nazwa', 'bryla', 'ksztalt', 'kolor', 'poz', 'wysokosc', 'ukryty', 'podpowiedz', 'daje'],
     muzyka: ['plik', 'glosnosc'],
     akcja: {
@@ -232,6 +232,7 @@ export function oczyscManifest(surowy) {
             kolor: kolor(o.kolor, `${g}.kolor`, true), poz: pozycja(o.poz, `${g}.poz`),
             obrot: liczba(o.obrot, `${g}.obrot`, -360, 360, 0), wysokosc: liczba(o.wysokosc, `${g}.wysokosc`, 0.05, wymiary.wys),
             kolizja: logiczna(o.kolizja, `${g}.kolizja`, true), akcja: akcja(o.akcja, `${g}.akcja`),
+            ...(o.znikaPo === undefined || o.znikaPo === null ? {} : { znikaPo: id(o.znikaPo, `${g}.znikaPo`) }),
         };
     }).filter((o) => o !== null);
 
@@ -280,13 +281,15 @@ export function oczyscManifest(surowy) {
             const mo = m.motyw;
             pola(mo, POLA.motyw, 'motyw');
             const cokol = mo.cokol === undefined || mo.cokol === null ? null : material(mo.cokol, 'motyw.cokol', 'kamien');
-            if (cokol === null && mo.cokolWys !== undefined) blad('motyw.cokolWys', 'wysokość cokołu bez „cokol” nic nie zmienia');
+            if (cokol === null && mo.cokolWys !== undefined && mo.cokolWys !== 0) blad('motyw.cokolWys', 'wysokość cokołu bez „cokol” nic nie zmienia');
             motyw = {
                 podloga: material(mo.podloga, 'motyw.podloga', 'gladka'), sciany: material(mo.sciany, 'motyw.sciany', 'gladka'),
                 cokol, cokolWys: cokol === null ? 0 : liczba(mo.cokolWys, 'motyw.cokolWys', 0.2, wymiary.wys - 0.2, Math.min(1.2, wymiary.wys / 3)),
                 belki: logiczna(mo.belki, 'motyw.belki', false), cienie: logiczna(mo.cienie, 'motyw.cienie', false),
                 ekspozycja: liczba(mo.ekspozycja, 'motyw.ekspozycja', LIMITY.ekspozycjaMin, LIMITY.ekspozycjaMax, 1),
             };
+            const snieg = liczba(mo.snieg, 'motyw.snieg', 0, 1, 0);
+            if (snieg > 0) motyw.snieg = snieg;
         }
     }
 
@@ -331,6 +334,10 @@ export function sprawdzLancuch({ start, pokoje }) {
         if (!brak.length) continue;
         const nigdzie = brak.filter((f) => !dawane.has(f));
         problemy.push(`${id}/${o.id}: wymaga ${brak.map((f) => `„${f}”`).join(', ')}, a tego nie da się zdobyć${nigdzie.length ? ` (${nigdzie.map((f) => `„${f}”`).join(', ')} nic nie daje)` : ' (daje to coś, do czego gracz nie dojdzie)'}`);
+    }
+    // `znikaPo` flagą, której nic nie daje = rzecz nigdy nie zniknie (zwykle literówka w nazwie flagi)
+    for (const [id, m] of pokoje) for (const o of m.obiekty) {
+        if (o.znikaPo && !dawane.has(o.znikaPo)) problemy.push(`${id}/${o.id}: znika po „${o.znikaPo}”, a tej flagi nic w świecie nie daje`);
     }
     return { flagi: [...flagi].sort(), osiagalne: [...osiagalne].sort(), nieosiagalne: [...pokoje.keys()].filter((id) => !osiagalne.has(id)).sort(), problemy };
 }

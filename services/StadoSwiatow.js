@@ -48,6 +48,7 @@ const NADPISYWANE = { obiekt: ['kolizja'], swiatlo: ['rodzaj'] };
 /** Podstawa kształtu przy wysokości 1 [szerokość x, głębokość z] — BLIŹNIAK `src/silnik/ksztalty.ts` gry (skala = wysokosc). */
 export const OBRYS_KSZTALTOW = Object.freeze({
     skrzynia: [1.44, 1.04], beczka: [0.74, 0.74], stol: [2, 1], lawa: [2.4, 0.6], lada: [3.3, 0.8], kolumna: [0.12, 0.12], kula: [1, 1], plyta: [0.5, 0.12], tablica: [1.5, 0.08],
+    witraz: [0.6, 0.12], runy: [0.8, 0.02], pulpit: [0.62, 0.46], swiecznik: [0.42, 0.2],
 });
 
 /**
