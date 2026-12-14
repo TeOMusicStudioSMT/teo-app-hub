@@ -118,6 +118,7 @@ export const SCIEZKI_TYLKO_LOKALNE = [
     '/api/studio3d',   // 🧊 Studio 3D z kadru: zdjęcia z dysku, model głębi i Blender — tylko przy Katedrze
     '/api/usta',   // 👄 Usta aktorów: instalacja środowiska i wag — tylko przy Katedrze
     '/api/skladnica', // 📦 Składnica: wspólne assety (zapis, import z dysku, kosz) — tylko przy Katedrze
+    '/api/swiaty-katedry',   // 🌍 Pokoje Światów Katedry: zapis manifestów w folderze gry, historia, cofnięcie — tylko przy maszynie
     '/api/gielda-mocy',   // ⚡ Giełda mocy: oferta tej Katedry ustawia się tylko przy niej
     '/api/vault/status', '/api/vault/set', '/api/vault/sekret/', '/api/vault/resetuj',   // 🔐 Skarbiec 0.00G — tylko przy Katedrze
     '/api/stripe', '/api/sklep-mini', '/api/jukebox', '/api/books', '/api/elevenlabs', '/api/zywe-wpisy', '/api/galezie-ksiag', '/api/zywe-ksiegi', '/api/manuskrypt', '/api/stol-produktowy', '/api/sklep-linki', '/api/printful',   // 💳🐾 płatności Stripe i Sklep Mini (zgody na kredyty Meshy, wystawianie) — tylko przy Katedrze

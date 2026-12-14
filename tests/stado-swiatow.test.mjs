@@ -1,0 +1,255 @@
+// 🌍🐑 Stado Światów v0 (services/StadoSwiatow.js): limity zmiany, propozycja → Izba → ✓ przez PokojeSwiatow.zapisz.
+// Kopia danych gry w katalogu tymczasowym, atrapa Składnicy (puste pliki) i modelu, prawdziwy HTTP. Plików gry test nie dotyka.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import fsSync from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import express from 'express';
+import { utworzPokoje, zamontujTrasyPokojow } from '../services/PokojeSwiatow.js';
+import { utworzStadoSwiatow, zamontujTrasyStada, zastosujZmiane, sprawdzZmiane, LIMITY_ZMIANY, przyklad, idDoGry } from '../services/StadoSwiatow.js';
+import { oczyscManifest } from '../services/SwiatyKatedry.js';
+
+const GRA_PRAWDZIWA = path.resolve(process.cwd(), '..', '_OtakOs_Apki', 'swiaty-katedry');
+const opcje = { skip: !fsSync.existsSync(path.join(GRA_PRAWDZIWA, 'public', 'swiaty')) && 'brak gry swiaty-katedry obok Katedry' };
+const STATEK = 'skladnica:bryly/a-single-pirate-sailing-ship-with-a-tall/model.glb';
+const CIEZKA = 'skladnica:bryly/ciezka/model.glb';
+
+/** Dobra zmiana dla Karczmy: beczka w wolnym kącie, statek przy beczkach, ciepłe światło. */
+const dobra = () => ({
+    dodaj: {
+        obiekty: [
+            { id: 'beczka-stada', nazwa: 'Beczka rumu', ksztalt: 'beczka', kolor: '#6b4a2b', poz: [-5, 0, -1], wysokosc: 1 },
+            { id: 'statek-w-butelce', nazwa: 'Statek w butelce', bryla: STATEK, poz: [5, 0, 1], wysokosc: 0.5 },
+        ],
+        swiatla: [{ id: 'swieca-kata', kolor: '#ffcf8a', moc: 2, poz: [-5, 2.5, -1], zasieg: 6 }],
+    },
+    uzasadnienie: 'Pusty kąt przy ścianie prosił się o beczkę, a statek w butelce mówi, że to karczma żeglarzy.',
+});
+
+async function przygotuj(t, { odpowiedzi = [], wyklute = true, kartaZajeta = null, bezSkladnicy = false, teraz = () => Date.UTC(2026, 11, 14, 12) } = {}) {
+    const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'stado-swiatow-'));
+    t.after(() => fs.rm(tmp, { recursive: true, force: true }));
+    const gra = path.join(tmp, 'gra'), skladnica = path.join(tmp, 'skladnica');
+    await fs.cp(path.join(GRA_PRAWDZIWA, 'public', 'swiaty'), path.join(gra, 'public', 'swiaty'), { recursive: true });
+    const brylyPokojow = new Set([CIEZKA]);
+    for (const s of await fs.readdir(path.join(gra, 'public', 'swiaty'))) for (const f of await fs.readdir(path.join(gra, 'public', 'swiaty', s, 'pokoje'))) {
+        const m = JSON.parse(await fs.readFile(path.join(gra, 'public', 'swiaty', s, 'pokoje', f), 'utf8'));
+        for (const o of [...m.obiekty, ...m.skarby]) if (o.bryla) brylyPokojow.add(o.bryla);
+    }
+    for (const b of brylyPokojow) {
+        const [, id, plik] = b.match(/^skladnica:bryly\/([^/]+)\/(.+)$/);
+        await fs.mkdir(path.join(skladnica, 'bryly', id), { recursive: true });
+        await fs.writeFile(path.join(skladnica, 'bryly', id, plik), '');
+    }
+    const pokoje = utworzPokoje({ katalogGry: gra, skladnica });
+    const zapytania = [];
+    const kolejka = [...odpowiedzi];
+    const S = utworzStadoSwiatow({
+        katalog: path.join(tmp, 'wymiar', 'stado-swiatow'), pokoje, skladnica: bezSkladnicy ? path.join(tmp, 'nie-ma') : skladnica, teraz,
+        pisz: async (z) => { zapytania.push(z); const o = kolejka.shift(); return typeof o === 'string' ? o : JSON.stringify(o); },
+        model: () => 'atrapa:1', karta: async () => 'Jesteś Paleta.', czyWyklute: async () => wyklute,
+        kartaZajeta: async () => kartaZajeta,
+        liczTrojkaty: async (p) => (p.includes(`${path.sep}ciezka${path.sep}`) ? 400_000 : p.includes('scena-tanca') ? 528_000 : 7_000),
+    });
+    return { tmp, gra, pokoje, S, zapytania, plikPokoju: path.join(gra, 'public', 'swiaty', 'one-jo-puso', 'pokoje', 'karczma.json') };
+}
+
+/** Kanoniczny manifest Karczmy z kopii prawdziwej gry. */
+async function karczma() {
+    return oczyscManifest(JSON.parse(await fs.readFile(path.join(GRA_PRAWDZIWA, 'public', 'swiaty', 'one-jo-puso', 'pokoje', 'karczma.json'), 'utf8'))).manifest;
+}
+function sprawdz(zmiana, stary, { katalog = new Map([[STATEK, { nazwa: 'statek' }], [CIEZKA, { nazwa: 'ciężka' }]]), trojkaty } = {}) {
+    const w = oczyscManifest(zastosujZmiane(stary, zmiana));
+    const t = trojkaty ?? new Map([...(w.manifest?.obiekty ?? []), ...(w.manifest?.skarby ?? [])].filter((e) => e.bryla).map((e) => [e.bryla, e.bryla === CIEZKA ? 400_000 : 7_000]));
+    return [...sprawdzZmiane(zmiana, stary, w.ok ? w.manifest : null, { katalog, trojkaty: t }), ...(w.ok ? [] : w.bledy)];
+}
+
+test('sprawdzZmiane: dobra zmiana przechodzi, nowe obiekty zawsze bez kolizji', opcje, async () => {
+    const m = await karczma();
+    assert.deepEqual(sprawdz(dobra(), m), []);
+    const po = oczyscManifest(zastosujZmiane(m, { dodaj: { obiekty: [{ ...dobra().dodaj.obiekty[0], kolizja: true }] } })).manifest;
+    assert.equal(po.obiekty.at(-1).kolizja, false);
+    // model z rozpędu dopisuje `kolizja` / `rodzaj` (prawdziwa próba 2026-12-14) — przyjęte i nadpisane, nie odrzucone
+    const z = dobra(); z.dodaj.obiekty[0].kolizja = true; z.dodaj.swiatla[0].rodzaj = 'kierunkowe';
+    assert.deepEqual(sprawdz(z, m), []);
+    const po2 = oczyscManifest(zastosujZmiane(m, z)).manifest;
+    assert.equal(po2.obiekty.at(-2).kolizja, false);
+    assert.equal(po2.swiatla.at(-1).rodzaj, 'punkt');
+});
+
+test('wzór w prompcie sam przechodzi sprawdzenie w każdym prawdziwym pokoju (model, który go skopiuje, nie dostanie odmowy)', opcje, async () => {
+    const G = path.join(GRA_PRAWDZIWA, 'public', 'swiaty');
+    for (const s of await fs.readdir(G)) for (const f of await fs.readdir(path.join(G, s, 'pokoje'))) {
+        const m = oczyscManifest(JSON.parse(await fs.readFile(path.join(G, s, 'pokoje', f), 'utf8'))).manifest;
+        const wzor = przyklad(m, new Map([[STATEK, { nazwa: 'statek', wysokosc: 0.6 }]]));
+        assert.deepEqual(sprawdz(wzor, m), [], `${s}/${f}`);
+    }
+});
+
+test('id z polskimi literami i spacjami → zapis gry, nazwa nietknięta (prawdziwa próba 2026-12-14)', () => {
+    assert.equal(idDoGry('mapa-lądowa'), 'mapa-ladowa');
+    assert.equal(idDoGry('żupan-na-wieszaku'), 'zupan-na-wieszaku');
+    assert.equal(idDoGry('Drewniany Ławki!'), 'drewniany-lawki');
+    assert.equal(idDoGry('ąę'), 'ae');
+});
+
+test('sprawdzZmiane: każdy limit zmiany Stada odmawia z powodem', opcje, async () => {
+    const m = await karczma();
+    const zle = (zmien, oczekiwane) => {
+        const z = dobra(); zmien(z);
+        const b = sprawdz(z, m);
+        assert.ok(b.some((x) => x.includes(oczekiwane)), `brak „${oczekiwane}” w: ${b.join(' | ')}`);
+    };
+    zle((z) => { z.dodaj.obiekty.push(...[1, 2].map((i) => ({ id: `b-${i}`, ksztalt: 'beczka', poz: [-5, 0, i - 3], wysokosc: 1 }))); }, 'za dużo obiektów');
+    zle((z) => { z.dodaj.swiatla.push({ id: 's2', kolor: '#ffffff', moc: 1, poz: [0, 2, 0] }, { id: 's3', kolor: '#ffffff', moc: 1, poz: [1, 2, 0] }); }, 'za dużo świateł');
+    zle((z) => { z.dodaj.obiekty[1].bryla = 'skladnica:bryly/wiesio-lacznik-wersja-do-gry/wiesio-gra.glb'; }, 'nie ma w katalogu dozwolonych');
+    zle((z) => { z.dodaj.obiekty[0].poz = [0.3, 0, 3.2]; }, 'miejscu startu');
+    zle((z) => { z.dodaj.obiekty[0].poz = [-1.6, 0, -2]; }, 'zasłania „wiesio”');
+    zle((z) => { z.dodaj.obiekty[0].poz = [5.8, 0, 0]; }, 'za blisko ściany');
+    zle((z) => { z.dodaj.obiekty[1].bryla = CIEZKA; }, 'trójkątów (najwyżej 150000)');
+    zle((z) => { z.dodaj.obiekty[0].id = 'lada'; }, 'id „lada”');   // walidator łapie dubel pierwszy
+    zle((z) => { z.dodaj.obiekty[0].akcja = { rodzaj: 'opis', tekst: 'x' }; }, 'pole „akcja” niedozwolone');
+    zle((z) => { z.dodaj.swiatla[0].moc = 9; }, 'moc 9 > 3');
+    zle((z) => { z.dodaj.swiatla[0].zasieg = 40; }, 'zasięg 40 > 10');
+    zle((z) => { z.zmien = { swiatla: [] }; }, 'nieznane pole zmiany „zmien”');
+    zle((z) => { z.dodaj.skarby = []; }, 'Stado dodaje tylko obiekty i światła');
+    zle((z) => { z.dodaj = { obiekty: [], swiatla: [] }; }, 'niczego nie dodaje');
+    zle((z) => { z.dodaj.obiekty[0].poz = [99, 0, 0]; }, 'poza pokojem');   // walidator też pilnuje
+    // suma pokoju: przy budżecie bryły trójkąty pokoju liczone z każdej bryły
+    const b = sprawdz(dobra(), m, { trojkaty: new Map([[STATEK, LIMITY_ZMIANY.trojkatowPokoju]]) });
+    assert.ok(b.some((x) => x.includes('pokój po zmianie miałby')), b.join(' | '));
+});
+
+test('katalog świata: rekwizyty z pokojów, bez postaci, skarbów i zbyt ciężkich', opcje, async (t) => {
+    const { S } = await przygotuj(t);
+    assert.deepEqual([...(await S.katalogSwiata('one-jo-puso')).keys()], [STATEK]);
+    const teogochi = [...(await S.katalogSwiata('teogochi')).keys()].map((b) => b.split('/')[1]);
+    assert.ok(!teogochi.some((b) => b.startsWith('jadziunia')), 'postać z dialogiem');
+    assert.ok(!teogochi.some((b) => b.startsWith('scena-tanca')), '528 tys. trójkątów');
+    assert.ok(teogochi.some((b) => b.startsWith('mini-teogochi-eterek')));
+    await assert.rejects(S.katalogSwiata('nie-ma'), (e) => e.kod === 404);
+});
+
+test('propozycja: Paleta → do_zgody z opisem → Izba (✓/✕ zdalnie); druga naraz = 409', opcje, async (t) => {
+    const { S, zapytania, pokoje } = await przygotuj(t, { odpowiedzi: [`<think>hm</think> Proszę: ${JSON.stringify(dobra())}`] });
+    const p = await S.zaproponuj({ swiat: 'one-jo-puso', pokoj: 'karczma', czekaj: true });
+    assert.equal(p.stan, 'do_zgody', p.powod);
+    assert.equal(p.bazaWersji, (await pokoje.pokoj('one-jo-puso', 'karczma')).wersja);
+    assert.equal(p.manifestPo.obiekty.length, 15);
+    assert.match(p.opis, /Beczka rumu \(kształt beczka.*Statek w butelce \(bryła a-single-pirate.*światło #ffcf8a moc 2/);
+    assert.match(zapytania[0].prompt, /POSTAĆ, gracz z nią rozmawia/);
+    assert.match(zapytania[0].prompt, /a-single-pirate-sailing-ship/);
+    assert.doesNotMatch(zapytania[0].prompt, /"skladnica:bryly\/wiesio/);
+    const izba = await S.zrodloIzby.czekajace();
+    assert.equal(izba.length, 1);
+    assert.ok(izba[0].akcje.every((a) => a.zdalnie));
+    assert.match(izba[0].opis, /karczma żeglarzy/);
+    await assert.rejects(S.zaproponuj({ swiat: 'teogochi', pokoj: 'komnata-skladnicy' }), (e) => e.kod === 409 && /jedna naraz/.test(e.message));
+});
+
+test('zła odpowiedź → poprawka z listą błędów; dwie złe → blad, nic w Izbie', opcje, async (t) => {
+    const z = dobra(); z.dodaj.obiekty[0].poz = [0, 0, 3.4];
+    const { S, zapytania } = await przygotuj(t, { odpowiedzi: [z, dobra()] });
+    const p = await S.zaproponuj({ swiat: 'one-jo-puso', pokoj: 'karczma', czekaj: true });
+    assert.equal(p.stan, 'do_zgody');
+    assert.equal(p.proby, 2);
+    assert.match(zapytania[1].prompt, /POPRZEDNIA ODPOWIEDŹ BYŁA ZŁA:\n- beczka-stada: stoi na miejscu startu/);
+    const { S: S2 } = await przygotuj(t, { odpowiedzi: ['nie wiem', 'dalej nie wiem'] });
+    const p2 = await S2.zaproponuj({ swiat: 'one-jo-puso', pokoj: 'karczma', czekaj: true });
+    assert.equal(p2.stan, 'blad');
+    assert.match(p2.powod, /dwa razy.*to nie był JSON/);
+    assert.deepEqual(await S2.zrodloIzby.czekajace(), []);
+});
+
+test('✓ = PokojeSwiatow.zapisz: v2 na dysku, kopia v0001, dziennik z autorem Stada; drugie ✓ niczego nie robi', opcje, async (t) => {
+    const { S, pokoje, gra, plikPokoju } = await przygotuj(t, { odpowiedzi: [dobra()] });
+    const p = await S.zaproponuj({ swiat: 'one-jo-puso', pokoj: 'karczma', czekaj: true });
+    const v = p.bazaWersji;
+    const w = await S.decyduj(p.id, 'przyjmij');
+    assert.deepEqual(w, { stan: 'przyjeta', wersja: v + 1 });
+    const naDysku = JSON.parse(await fs.readFile(plikPokoju, 'utf8'));
+    assert.equal(naDysku.wersja, v + 1);
+    assert.equal(naDysku.autor_zmiany, 'stado:paleta');
+    assert.deepEqual({ ...naDysku, wersja: 0, autor_zmiany: null }, { ...p.manifestPo, wersja: 0, autor_zmiany: null }, 'zapisane dokładnie to, co na karcie');
+    assert.ok(fsSync.existsSync(path.join(gra, 'historia', 'one-jo-puso', 'karczma', `v${String(v).padStart(4, '0')}.json`)));
+    const wpis = (await pokoje.dziennik('one-jo-puso')).wpisy[0];
+    assert.equal(wpis.autor, 'stado:paleta');
+    assert.match(wpis.opis, /dodaje: Beczka rumu.*— Pusty kąt/);
+    assert.deepEqual(await S.decyduj(p.id, 'przyjmij'), { stan: 'przyjeta', juz: true });
+    assert.equal(JSON.parse(await fs.readFile(plikPokoju, 'utf8')).wersja, v + 1);
+    assert.deepEqual(await S.zrodloIzby.czekajace(), []);
+});
+
+test('✓ po ręcznej zmianie pokoju → wygasla, pokój nietknięty; ✕ → odrzucona z powodem', opcje, async (t) => {
+    const { S, pokoje, plikPokoju } = await przygotuj(t, { odpowiedzi: [dobra(), dobra()] });
+    const p = await S.zaproponuj({ swiat: 'one-jo-puso', pokoj: 'karczma', czekaj: true });
+    const { manifest } = await pokoje.pokoj('one-jo-puso', 'karczma');
+    await pokoje.zapisz('one-jo-puso', 'karczma', { ...manifest, nazwa: 'Karczma Suwerena' }, { wersjaBazowa: p.bazaWersji });
+    const przed = await fs.readFile(plikPokoju, 'utf8');
+    await assert.rejects(S.decyduj(p.id, 'przyjmij'), (e) => e.kod === 409 && /nieaktualna/.test(e.message));
+    assert.equal(await fs.readFile(plikPokoju, 'utf8'), przed);
+    assert.equal((await S.propozycje())[0].stan, 'wygasla');
+    const p2 = await S.zaproponuj({ swiat: 'one-jo-puso', pokoj: 'karczma', czekaj: true });
+    assert.deepEqual(await S.decyduj(p2.id, 'odrzuc', { powod: 'za dużo beczek' }), { stan: 'odrzucona' });
+    const zapis = (await S.propozycje()).find((x) => x.id === p2.id);
+    assert.equal(zapis.decyzja.powod, 'za dużo beczek');
+    await assert.rejects(S.decyduj('zle-id', 'przyjmij'), (e) => e.kod === 400);
+});
+
+test('7 dni bez decyzji → wygasla; duch po restarcie → blad (odczyt bez zapisu)', opcje, async (t) => {
+    let dzis = Date.UTC(2026, 11, 14, 12);
+    const { S, tmp } = await przygotuj(t, { odpowiedzi: [dobra()], teraz: () => dzis });
+    const p = await S.zaproponuj({ swiat: 'one-jo-puso', pokoj: 'karczma', czekaj: true });
+    dzis += 8 * 864e5;
+    assert.equal((await S.propozycje())[0].stan, 'wygasla');
+    assert.deepEqual(await S.zrodloIzby.czekajace(), []);
+    const plik = path.join(tmp, 'wymiar', 'stado-swiatow', 'propozycje', `${p.id}.json`);
+    await fs.writeFile(plik, JSON.stringify({ ...p, stan: 'robi' }));
+    const nowy = (await przygotuj(t)).S;   // inny katalog — sprawdzamy duch w TEJ instancji (nie pracuje nad tym id)
+    assert.ok(nowy);
+    assert.equal((await S.propozycje())[0].stan, 'blad');
+    assert.equal(JSON.parse(await fs.readFile(plik, 'utf8')).stan, 'robi', 'czekajace/propozycje tylko czytają');
+});
+
+test('bramka: niewykluta Paleta, zajęta karta, brak Składnicy, pokój z błędami → 409, nic nie powstaje', opcje, async (t) => {
+    for (const [o, oczek] of [[{ wyklute: false }, /nie jest jeszcze wykluty/], [{ kartaZajeta: 'ComfyUI liczy render' }, /karta zajęta: ComfyUI/], [{ bezSkladnicy: true }, /nie widzę Składnicy/]]) {
+        const { S } = await przygotuj(t, { odpowiedzi: [dobra()], ...o });
+        await assert.rejects(S.zaproponuj({ swiat: 'one-jo-puso', pokoj: 'karczma' }), (e) => e.kod === 409 && oczek.test(e.message));
+        assert.deepEqual(await S.propozycje(), []);
+    }
+    const { S, plikPokoju } = await przygotuj(t, { odpowiedzi: [dobra()] });
+    await assert.rejects(S.zaproponuj({ swiat: 'one-jo-puso', pokoj: 'poklad' }), (e) => e.kod === 404);
+    const m = JSON.parse(await fs.readFile(plikPokoju, 'utf8')); m.skrypt = 'x';
+    await fs.writeFile(plikPokoju, JSON.stringify(m));
+    await assert.rejects(S.zaproponuj({ swiat: 'one-jo-puso', pokoj: 'karczma' }), (e) => e.kod === 409 && /ma błędy na dysku/.test(e.message));
+});
+
+test('trasy HTTP: Stado przed pokojami, zaproponuj → propozycje → ✓', opcje, async (t) => {
+    const { S, pokoje } = await przygotuj(t, { odpowiedzi: [dobra()] });
+    const app = express();
+    app.use(express.json());
+    zamontujTrasyStada(app, S);
+    zamontujTrasyPokojow(app, pokoje);
+    const serwer = app.listen(0);
+    t.after(() => serwer.close());
+    const baza = `http://127.0.0.1:${serwer.address().port}/api/swiaty-katedry`;
+    const zadaj = async (m, s, b) => { const r = await fetch(`${baza}${s}`, { method: m, headers: { 'content-type': 'application/json' }, body: b && JSON.stringify(b) }); return [r.status, await r.json()]; };
+    let [st, o] = await zadaj('POST', '/stado/zaproponuj', { swiat: 'one-jo-puso', pokoj: 'karczma' });
+    assert.equal(st, 200, JSON.stringify(o));
+    assert.equal(o.propozycja.stan, 'robi');
+    let lista;
+    for (let i = 0; i < 50; i++) { [st, lista] = await zadaj('GET', '/stado/propozycje'); if (lista.propozycje[0]?.stan !== 'robi') break; await new Promise((r) => setTimeout(r, 20)); }
+    assert.equal(st, 200);
+    assert.equal(lista.propozycje[0].stan, 'do_zgody', 'GET /stado/propozycje nie wpadło w trasę pokoju');
+    [st, o] = await zadaj('GET', '/stado/katalog/one-jo-puso');
+    assert.deepEqual(o.katalog.map((k) => k.bryla), [STATEK]);
+    [st, o] = await zadaj('POST', `/stado/${lista.propozycje[0].id}/przyjmij`, {});
+    assert.equal(st, 200, JSON.stringify(o));
+    assert.equal(o.wersja, lista.propozycje[0].bazaWersji + 1);
+    [st, o] = await zadaj('POST', '/stado/zaproponuj', { swiat: 'one-jo-puso' });
+    assert.equal(st, 400);
+    [st, o] = await zadaj('GET', '/one-jo-puso/karczma');
+    assert.equal(o.wersja, lista.propozycje[0].bazaWersji + 1, 'trasa pokoju dalej działa');
+});
