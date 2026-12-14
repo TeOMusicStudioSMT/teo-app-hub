@@ -21,11 +21,15 @@ const opcje = { skip: !fsSync.existsSync(path.join(GRA_PRAWDZIWA, 'public', 'swi
 const STATEK = 'skladnica:bryly/a-single-pirate-sailing-ship-with-a-tall/model.glb';
 const CIEZKA = 'skladnica:bryly/ciezka/model.glb';
 
+/** Czy commit atrap jest w repo gry. Jest = pokój, którego w nim nie ma, nie wchodzi do atrap (nowy pokój ma swoje
+ *  drzwi w NOWSZYCH wersjach sąsiadów — sam, obok sąsiadów z commita, byłby „nie do przejścia”). Nie ma = żywe pliki. */
+const COMMIT_ATRAP_JEST = (() => { try { execFileSync('git', ['cat-file', '-e', `${POKOJE_Z_COMMITA}^{commit}`], { cwd: GRA_PRAWDZIWA, stdio: 'ignore' }); return true; } catch { return false; } })();
+
 /** Treść pokoju Z COMMITA gry (żywy pokój zmienia Suweren przez Izbę — testy nie mogą od tego zależeć). */
 function pokojZRepo(swiat, plik) {
     const wzgl = `public/swiaty/${swiat}/pokoje/${plik}`;
     try { return JSON.parse(execFileSync('git', ['show', `${POKOJE_Z_COMMITA}:${wzgl}`], { cwd: GRA_PRAWDZIWA, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })); }
-    catch { return JSON.parse(fsSync.readFileSync(path.join(GRA_PRAWDZIWA, wzgl), 'utf8')); }
+    catch { return COMMIT_ATRAP_JEST ? null : JSON.parse(fsSync.readFileSync(path.join(GRA_PRAWDZIWA, wzgl), 'utf8')); }
 }
 /** Atrapa obrysu GLB {min, max}: statek 0,72 × 1 × 0,99 (jak prawdziwy), postacie i reszta ~0,9 × 1,75 × 0,45. */
 const obrysAtrapa = (b) => (String(b).includes('a-single-pirate-sailing-ship') ? { min: [-0.36, 0, -0.5], max: [0.36, 1, 0.49] } : { min: [-0.45, 0, -0.22], max: [0.45, 1.75, 0.22] });
@@ -50,6 +54,7 @@ async function przygotuj(t, { odpowiedzi = [], wyklute = true, kartaZajeta = nul
     const brylyPokojow = new Set([CIEZKA]);
     for (const s of await fs.readdir(path.join(gra, 'public', 'swiaty'))) for (const f of await fs.readdir(path.join(gra, 'public', 'swiaty', s, 'pokoje'))) {
         const m = pokojZRepo(s, f);
+        if (!m) { await fs.rm(path.join(gra, 'public', 'swiaty', s, 'pokoje', f)); continue; }
         await fs.writeFile(path.join(gra, 'public', 'swiaty', s, 'pokoje', f), JSON.stringify(m, null, 2));
         for (const o of [...m.obiekty, ...m.skarby]) if (o.bryla) brylyPokojow.add(o.bryla);
     }

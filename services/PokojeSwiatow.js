@@ -144,7 +144,20 @@ export function utworzPokoje(cfg = {}) {
             if (w.ok && w.manifest.swiat === swiat) pokoje.set(w.manifest.id, w.manifest);
         }
         if (podmiana) pokoje.set(podmiana.id, podmiana);
-        return { swiat, start: info.start ?? null, ...sprawdzLancuch({ start: info.start, pokoje }) };
+        const wejscia = await wejsciaZInnychSwiatow(swiat);
+        return { swiat, start: info.start ?? null, wejscia, ...sprawdzLancuch({ start: info.start, pokoje, wejscia }) };
+    }
+    /** Pokoje świata, do których prowadzą drzwi z innych światów (drugi start łańcucha — patrz sprawdzLancuch). */
+    async function wejsciaZInnychSwiatow(swiat) {
+        const wynik = new Set();
+        const katalogi = await fs.readdir(path.join(gra, 'public', 'swiaty'), { withFileTypes: true }).catch(() => []);
+        for (const k of katalogi.filter((d) => d.isDirectory() && ID.test(d.name) && d.name !== swiat)) {
+            for (const f of (await fs.readdir(path.join(pSwiata(k.name), 'pokoje')).catch(() => [])).filter((f) => f.endsWith('.json'))) {
+                const w = oczyscManifest(await czytajJson(path.join(pSwiata(k.name), 'pokoje', f)).catch(() => null));
+                if (w.ok) for (const o of w.manifest.obiekty) if (o.akcja?.rodzaj === 'przejscie' && o.akcja.swiat === swiat) wynik.add(o.akcja.pokoj);
+            }
+        }
+        return [...wynik].sort();
     }
     /** Problemy łańcucha, których przed zmianą nie było (cudze, stare usterki nie blokują niezwiązanej zmiany). */
     async function nowePrzeszkody(m) {
