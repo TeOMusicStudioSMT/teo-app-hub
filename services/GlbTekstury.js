@@ -13,6 +13,61 @@ import path from 'path';
 import crypto from 'crypto';
 
 /** GLB → { json, bin } (tylko jeden bufor binarny). */
+/** Mnożenie macierzy 4×4 w układzie kolumnowym glTF: a·b. */
+function razy(a, b) {
+    const o = new Array(16).fill(0);
+    for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) for (let k = 0; k < 4; k++) o[c * 4 + r] += a[k * 4 + r] * b[c * 4 + k];
+    return o;
+}
+/** Macierz węzła: `matrix` albo T·R·S. */
+function macierzWezla(n) {
+    if (Array.isArray(n.matrix) && n.matrix.length === 16) return n.matrix.map(Number);
+    const [tx, ty, tz] = n.translation ?? [0, 0, 0], [x, y, z, w] = n.rotation ?? [0, 0, 0, 1], [sx, sy, sz] = n.scale ?? [1, 1, 1];
+    return [
+        (1 - 2 * (y * y + z * z)) * sx, (2 * (x * y + z * w)) * sx, (2 * (x * z - y * w)) * sx, 0,
+        (2 * (x * y - z * w)) * sy, (1 - 2 * (x * x + z * z)) * sy, (2 * (y * z + x * w)) * sy, 0,
+        (2 * (x * z + y * w)) * sz, (2 * (y * z - x * w)) * sz, (1 - 2 * (x * x + y * y)) * sz, 0,
+        tx, ty, tz, 1,
+    ];
+}
+const MAKS_NORMALIZOWANE = { 5120: 127, 5121: 255, 5122: 32767, 5123: 65535 };
+
+/**
+ * 📐 Obrys GLB {min, max} w metrach modelu — jak `Box3.setFromObject(gltf.scene)` w three.js: narożniki `min/max`
+ * akcesorów POSITION (glTF wymaga ich) przez macierze węzłów sceny. Bez dekodowania geometrii.
+ * Akcesor bez min/max = null (nie zgadujemy). Siatki ze skórą liczone w pozie spoczynkowej węzła.
+ */
+export function obrysGlb(glb) {
+    const { json } = rozbierzGlb(glb);
+    const wezly = json.nodes ?? [];
+    const scena = json.scenes?.[json.scene ?? 0];
+    const dzieci = new Set(wezly.flatMap((n) => n.children ?? []));
+    const korzenie = scena?.nodes ?? wezly.map((_, i) => i).filter((i) => !dzieci.has(i));
+    const min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity];
+    let brak = false;
+    const odwiedz = (i, rodzic, glebia) => {
+        const n = wezly[i];
+        if (!n || glebia > 64) return;
+        const m = razy(rodzic, macierzWezla(n));
+        for (const p of json.meshes?.[n.mesh]?.primitives ?? []) {
+            const acc = json.accessors?.[p.attributes?.POSITION];
+            if (!acc) continue;
+            if (!Array.isArray(acc.min) || !Array.isArray(acc.max)) { brak = true; continue; }
+            const dz = acc.normalized ? (MAKS_NORMALIZOWANE[acc.componentType] ?? 1) : 1;
+            const lo = acc.min.map((v) => v / dz), hi = acc.max.map((v) => v / dz);
+            for (const x of [lo[0], hi[0]]) for (const y of [lo[1], hi[1]]) for (const z of [lo[2], hi[2]]) {
+                const w = [m[0] * x + m[4] * y + m[8] * z + m[12], m[1] * x + m[5] * y + m[9] * z + m[13], m[2] * x + m[6] * y + m[10] * z + m[14]];
+                for (let k = 0; k < 3; k++) { min[k] = Math.min(min[k], w[k]); max[k] = Math.max(max[k], w[k]); }
+            }
+        }
+        for (const c of n.children ?? []) odwiedz(c, m, glebia + 1);
+    };
+    const jedn = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+    for (const i of korzenie) odwiedz(i, jedn, 0);
+    if (brak || !Number.isFinite(min[0])) return null;
+    return { min, max };
+}
+
 export function rozbierzGlb(glb) {
     if (!Buffer.isBuffer(glb) || glb.toString('ascii', 0, 4) !== 'glTF') throw new Error('To nie jest GLB.');
     const dlJson = glb.readUInt32LE(12);
@@ -160,4 +215,4 @@ export function scianyGlb(glb) {
     return n;
 }
 
-export default { zmniejszTekstury, scianyGlb, przekolorujTekstury, obrazyBarwy, rozbierzGlb, zlozGlb, wymiaryObrazu, podmienWidoki };
+export default { zmniejszTekstury, scianyGlb, obrysGlb, przekolorujTekstury, obrazyBarwy, rozbierzGlb, zlozGlb, wymiaryObrazu, podmienWidoki };

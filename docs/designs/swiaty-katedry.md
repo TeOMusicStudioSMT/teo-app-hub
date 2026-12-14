@@ -176,6 +176,20 @@ przyczyny nie znam. (2) Kadr „na zmianę” bywa całym pokojem: Paleta rozrzu
 i mała rzecz (mapy 0,1 m) to kreska — ale szafę 1,8 m wstawioną tuż przy postaci widać od razu, i o to chodziło.
 Czy wystarcza na telefonie — ocena Suwerena w StoL. NIE było: oglądu na telefonie.
 
+### 2b. Obrys brył z GLB ✅ (2026-12-14, wynik przeglądu §2a)
+
+Stado sprawdzało tylko ŚRODEK nowej rzeczy; szafa 1,8 m (2,6 × 1,9 m na podłodze) przeszła, choć weszła w stół kapitana
+i dotykała kapitana. Teraz `bledyMiejsca` (jedna funkcja dla `sprawdzZmiane` i wzoru w prompcie) liczy prostokąt na
+podłodze jak gra: bryła — `GlbTekstury.obrysGlb` (narożniki min/max akcesorów POSITION przez macierze węzłów sceny,
+z dekwantyzacją; bez min/max = null = odmowa „wybierz inną”), kształt — `OBRYS_KSZTALTOW` (bliźniak `ksztalty.ts`);
+skala równa do `wysokosc`, obrót w STOPNIACH. Reguły (`LIMITY_ZMIANY`): krawędź ≥ 0,05 m od ściany, ≥ 0,6 m od startu,
+≥ 0,3 m od postaci/drzwi/rzeczy do oglądania, nie wchodzi (> 5 cm) w istniejące ani w inne nowe rzeczy, nie sięga sufitu.
+Komunikat niesie rozmiar („ma 3,96 × 0,96 m na podłodze i wchodzi w ścianę o 0,53 m”), prompt — rozmiary kształtów i brył.
+**Sprawdzone:** obrys mostu vs `__gra.elementy` gry w trzech pokojach (49 elementów, obroty 25°/−30°/180°) — ≤ 3 cm,
+poza `plyta` (most o 9 cm grubszy, ostrożniej). Przyjęta szafa `s-e78a606a` — nowe reguły ją odrzucają. Na żywo:
+propozycja z tablicą 3,96 m odpadła z rozmiarem w powodzie, następna przeszła po poprawce.
+**Przy okazji:** prompt mówił „obrot w radianach”, a gra liczy STOPNIE (wzór dawał `1.57` = 1,57°) — poprawione.
+
 **Rodzaje zadań, wdrażane po kolei:**
 1. **upiększanie**: rekwizyty i światła z istniejących brył Składnicy, bez GPU (etap 1),
 2. **skarby i sekrety**: nowa bryła z Fabryki 3D do Składnicy, potem ukrycie w pokoju (etap 2, GPU, kolejka),
@@ -233,3 +247,4 @@ Czy wystarcza na telefonie — ocena Suwerena w StoL. NIE było: oglądu na tele
 - przebieg nocny,
 - wejście do Karczmy z mapy One Jo-Puso,
 - pamięć gustu z powodów ✕.
+

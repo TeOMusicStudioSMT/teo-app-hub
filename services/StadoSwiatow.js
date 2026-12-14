@@ -11,6 +11,8 @@
  *    Karczma 166 tys., Zimowa Nawa 1,26 mln, Komnata 1,18 mln — obie płynne).
  * ⚠️ ZAPISUJE SIĘ DOKŁADNIE TO, CO NA KARCIE: propozycja niesie gotowy manifest „po”; ✓ go nie liczy od nowa.
  *    Ktoś zmienił pokój w międzyczasie (409) = `wygasla`, nic nie wchodzi.
+ * 📐 OBRYS (2026-12-14): sprawdzane są krawędzie, nie tylko środek — bryła z GLB (`obrysGlb`), kształt z `OBRYS_KSZTALTOW`
+ *    (bliźniak `ksztalty.ts` gry), skala do `wysokosc`, obrót w STOPNIACH; zgodne z `__gra.elementy` gry co do 3 cm.
  * 📸 Zrzuty „teraz / po” (§2a): po przejściu wszystkich sprawdzeń, RAZ — gra dostaje manifest w adresie (`probaJson`),
  *    kamera z góry na samą zmianę (`kadr`, `kadrZmiany`), `znak` w warunku zrzutu. Zrzut to PODGLĄD, nie bramka:
  *    padł = karta bez obrazów, z powodem (`uwagaZrzutu`).
@@ -21,7 +23,7 @@ import path from 'path';
 import crypto from 'crypto';
 import { isDeepStrictEqual } from 'util';
 import { oczyscManifest, KSZTALTY } from './SwiatyKatedry.js';
-import { scianyGlb } from './GlbTekstury.js';
+import { scianyGlb, obrysGlb } from './GlbTekstury.js';
 import { podmien } from './PokojeSwiatow.js';
 
 export const AUTOR = 'paleta';
@@ -29,6 +31,8 @@ export const WAZNOSC_DNI = 7;
 export const LIMITY_ZMIANY = Object.freeze({
     obiektow: 3, swiatel: 2, mocSwiatla: 3, zasiegSwiatla: 10,
     odStartu: 1.2, odAkcji: 1.2, odSciany: 0.5,
+    // 📐 obrys (prawdziwy rozmiar na podłodze, z GLB albo kształtu): krawędź w ścianie, przy starcie, w postaci, pod sufitem
+    szczelinaSciany: 0.05, obrysOdStartu: 0.6, obrysOdAkcji: 0.3, nachodzenie: 0.05, podSufitem: 0.1,
     trojkatowBryly: 150_000, trojkatowPokoju: 1_500_000, uzasadnienie: 400,
 });
 /** Bryły, których Stado nie postawi nigdy (zepsute tekstury itp.). */
@@ -40,6 +44,71 @@ const POLA_NOWEGO_SWIATLA = ['id', 'kolor', 'moc', 'poz', 'zasieg'];
 // Pola, które model dopisuje z rozpędu, a `zastosujZmiane` i tak nadpisuje (kolizja → false, rodzaj → punkt) — nie odrzucamy za nie
 // (pierwsza prawdziwa próba 2026-12-14: gemma4 8B dwa razy dopisała `kolizja` i cała propozycja padła).
 const NADPISYWANE = { obiekt: ['kolizja'], swiatlo: ['rodzaj'] };
+
+/** Podstawa kształtu przy wysokości 1 [szerokość x, głębokość z] — BLIŹNIAK `src/silnik/ksztalty.ts` gry (skala = wysokosc). */
+export const OBRYS_KSZTALTOW = Object.freeze({
+    skrzynia: [1.44, 1.04], beczka: [0.74, 0.74], stol: [2, 1], lawa: [2.4, 0.6], lada: [3.3, 0.8], kolumna: [0.12, 0.12], kula: [1, 1], plyta: [0.5, 0.12],
+});
+
+/**
+ * 📐 Prostokąt obiektu na podłodze {x0, x1, z0, z1, szer, gleb} — tak jak gra: bryła skalowana równo do `wysokosc`
+ * (podstawa na podłodze, środek w `poz`), obrót `obrot` w STOPNIACH wokół pionu. `obrysy` — Map(bryla → {min, max}).
+ * Nieznany obrys bryły = null.
+ */
+export function obrysNaPodlodze(o, obrysy) {
+    const h = Number(o?.wysokosc) || 1;
+    let w, d;
+    if (o?.ksztalt) {
+        const k = OBRYS_KSZTALTOW[o.ksztalt];
+        if (!k) return null;
+        [w, d] = [k[0] * h, k[1] * h];
+    } else {
+        const b = obrysy?.get(o?.bryla);
+        if (!b) return null;
+        const sy = b.max[1] - b.min[1], s = sy > 1e-6 ? h / sy : 1;
+        [w, d] = [(b.max[0] - b.min[0]) * s, (b.max[2] - b.min[2]) * s];
+    }
+    const a = ((Number(o.obrot) || 0) * Math.PI) / 180, c = Math.abs(Math.cos(a)), sn = Math.abs(Math.sin(a));
+    const szer = c * w + sn * d, gleb = sn * w + c * d;
+    const [x, , z] = o.poz;
+    return { x0: x - szer / 2, x1: x + szer / 2, z0: z - gleb / 2, z1: z + gleb / 2, szer, gleb };
+}
+const odPunktu = (p, x, z) => Math.hypot(Math.max(p.x0 - x, 0, x - p.x1), Math.max(p.z0 - z, 0, z - p.z1));
+const odProstokata = (a, b) => Math.hypot(Math.max(a.x0 - b.x1, 0, b.x0 - a.x1), Math.max(a.z0 - b.z1, 0, b.z0 - a.z1));
+const zachodzi = (a, b) => Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0) > LIMITY_ZMIANY.nachodzenie && Math.min(a.z1, b.z1) - Math.max(a.z0, b.z0) > LIMITY_ZMIANY.nachodzenie;
+const m2 = (n) => String(Math.round(n * 100) / 100).replace('.', ',');
+
+/**
+ * Czysta: czy NOWY obiekt `o` może stać w pokoju `m` (kanonicznym) obok `inneNowe`. Środek: od ścian, startu, postaci;
+ * obrys: krawędź nie w ścianie, nie na starcie, nie w postaci/drzwiach, nie wchodzi w istniejące rzeczy, nie w sufit.
+ */
+export function bledyMiejsca(o, m, obrysy, inneNowe = []) {
+    const L = LIMITY_ZMIANY, bledy = [];
+    const [x, y, z] = o.poz;
+    const odl = (a, px, pz) => Math.hypot(a[0] - px, a[2] - pz);
+    const zAkcja = m.obiekty.filter((e) => e.akcja);
+    const pX = m.wymiary.x / 2, pZ = m.wymiary.z / 2;
+    if (Math.abs(x) > pX - L.odSciany || Math.abs(z) > pZ - L.odSciany) bledy.push(`${o.id}: za blisko ściany (≥ ${L.odSciany} od każdej)`);
+    if (odl(o.poz, m.start.x, m.start.z) < L.odStartu) bledy.push(`${o.id}: stoi na miejscu startu gracza (≥ ${L.odStartu} od x ${m.start.x}, z ${m.start.z})`);
+    for (const a of zAkcja) if (odl(o.poz, a.poz[0], a.poz[2]) < L.odAkcji) bledy.push(`${o.id}: zasłania „${a.id}” (≥ ${L.odAkcji} od obiektów, z którymi gracz rozmawia albo których używa)`);
+    if ((Number(y) || 0) + (Number(o.wysokosc) || 0) > m.wymiary.wys - L.podSufitem) bledy.push(`${o.id}: sięga sufitu (wysokość pokoju ${m.wymiary.wys} m) — zmniejsz "wysokosc"`);
+    const p = obrysNaPodlodze(o, obrysy);
+    if (!p) { if (o.bryla) bledy.push(`${o.id}: nie umiem policzyć rozmiaru bryły ${o.bryla} — wybierz inną`); return bledy; }
+    const rozmiar = `${m2(p.szer)} × ${m2(p.gleb)} m na podłodze`;
+    const wystaje = Math.max(p.x1 - pX, -pX - p.x0, p.z1 - pZ, -pZ - p.z0) + L.szczelinaSciany;
+    if (wystaje > 0) bledy.push(`${o.id}: ma ${rozmiar} i wchodzi w ścianę o ${m2(wystaje)} m — przesuń bliżej środka albo zmniejsz "wysokosc"`);
+    if (odPunktu(p, m.start.x, m.start.z) < L.obrysOdStartu) bledy.push(`${o.id}: ma ${rozmiar} i sięga miejsca startu gracza — odsuń go`);
+    for (const a of zAkcja) {
+        const pa = obrysNaPodlodze(a, obrysy);
+        const blisko = pa ? odProstokata(p, pa) < L.obrysOdAkcji : odPunktu(p, a.poz[0], a.poz[2]) < L.obrysOdAkcji;
+        if (blisko) bledy.push(`${o.id}: ma ${rozmiar} i dotyka „${a.id}” (≥ ${m2(L.obrysOdAkcji)} m wolnego miejsca obok postaci, drzwi i rzeczy do oglądania)`);
+    }
+    for (const e of [...m.obiekty.filter((e) => !e.akcja), ...m.skarby, ...inneNowe]) {
+        const pe = obrysNaPodlodze(e, obrysy);
+        if (pe && zachodzi(p, pe)) bledy.push(`${o.id}: ma ${rozmiar} i wchodzi w „${e.id}” — postaw go obok, nie w środku`);
+    }
+    return bledy;
+}
 
 const blad = (kod, message, dodatki = {}) => Object.assign(new Error(message), { kod, ...dodatki });
 const idBryly = (b) => String(b ?? '').match(/^skladnica:bryly\/([^/]+)\/(.+)$/);
@@ -71,7 +140,7 @@ export function zastosujZmiane(m, zmiana) {
  * Czysta: limity zmiany Stada. `stary` i `nowy` — kanoniczne (po `oczyscManifest`), `katalog` — Map(bryla → {trojkaty}),
  * `trojkaty` — Map(bryla → liczba) dla każdej bryły pokoju „po”. Zwraca listę błędów (pusta = przechodzi).
  */
-export function sprawdzZmiane(zmiana, stary, nowy, { katalog, trojkaty }) {
+export function sprawdzZmiane(zmiana, stary, nowy, { katalog, trojkaty, obrysy = new Map() }) {
     const L = LIMITY_ZMIANY, bledy = [];
     const d = zmiana?.dodaj;
     if (!d || typeof d !== 'object' || Array.isArray(d)) return ['brak pola „dodaj” (format: {"dodaj": {"obiekty": [...], "swiatla": [...]}, "uzasadnienie": "..."})'];
@@ -105,15 +174,8 @@ export function sprawdzZmiane(zmiana, stary, nowy, { katalog, trojkaty }) {
         if (sw.moc > L.mocSwiatla) bledy.push(`${sw.id}: moc ${sw.moc} > ${L.mocSwiatla}`);
         if ((sw.zasieg ?? 0) > L.zasiegSwiatla) bledy.push(`${sw.id}: zasięg ${sw.zasieg} > ${L.zasiegSwiatla}`);
     }
-    // miejsce
-    const odl = (a, x, z) => Math.hypot(a[0] - x, a[2] - z);
-    const zAkcja = stary.obiekty.filter((o) => o.akcja);
-    for (const o of nowe) {
-        const [x, , z] = o.poz;
-        if (Math.abs(x) > nowy.wymiary.x / 2 - L.odSciany || Math.abs(z) > nowy.wymiary.z / 2 - L.odSciany) bledy.push(`${o.id}: za blisko ściany (≥ ${L.odSciany} od każdej)`);
-        if (odl(o.poz, nowy.start.x, nowy.start.z) < L.odStartu) bledy.push(`${o.id}: stoi na miejscu startu gracza (≥ ${L.odStartu} od x ${nowy.start.x}, z ${nowy.start.z})`);
-        for (const a of zAkcja) if (odl(o.poz, a.poz[0], a.poz[2]) < L.odAkcji) bledy.push(`${o.id}: zasłania „${a.id}” (≥ ${L.odAkcji} od obiektów, z którymi gracz rozmawia albo których używa)`);
-    }
+    // miejsce: środek i prawdziwy obrys (bliźniak tego, co gra policzy po wczytaniu)
+    nowe.forEach((o, i) => bledy.push(...bledyMiejsca(o, stary, obrysy, nowe.slice(0, i))));
     // trójkąty
     for (const o of nowe.filter((x) => x.bryla)) {
         const n = trojkaty.get(o.bryla);
@@ -153,32 +215,32 @@ export function opisZmiany(stary, nowy) {
 }
 
 /** Wzór odpowiedzi z prawdziwego katalogu świata (małe modele potrzebują przykładu, nie opisu — próba 2026-12-14). */
-function przyklad(m, katalog) {
-    // miejsca wzoru spełniają te same reguły co sprawdzZmiane — model, który skopiuje wzór, nie dostanie odmowy
-    const L = LIMITY_ZMIANY, zAkcja = m.obiekty.filter((o) => o.akcja), r1 = (n) => Math.round(n * 10) / 10;
-    const wolne = [];
-    for (const fx of [-0.4, 0.4, -0.25, 0.25, 0]) for (const fz of [-0.3, 0.3, 0, -0.15, 0.15]) {
-        const x = r1(fx * m.wymiary.x), z = r1(fz * m.wymiary.z);
-        if (Math.hypot(x - m.start.x, z - m.start.z) < L.odStartu + 0.3) continue;
-        if (zAkcja.some((a) => Math.hypot(x - a.poz[0], z - a.poz[2]) < L.odAkcji + 0.3)) continue;
-        if (wolne.some(([a, b]) => Math.hypot(x - a, z - b) < 2)) continue;
-        wolne.push([x, z]);
+function przyklad(m, katalog, obrysy = new Map()) {
+    // miejsca wzoru przechodzą TĘ SAMĄ funkcję co sprawdzZmiane (`bledyMiejsca`) — model, który skopiuje wzór, nie dostanie odmowy
+    const r1 = (n) => Math.round(n * 10) / 10;
+    const miejsca = [];
+    for (const fx of [-0.4, 0.4, -0.25, 0.25, 0, -0.1, 0.1]) for (const fz of [-0.3, 0.3, 0, -0.15, 0.15]) miejsca.push([r1(fx * m.wymiary.x), r1(fz * m.wymiary.z)]);
+    const [bryla, k] = [...katalog].find(([b]) => obrysy.has(b)) ?? [];
+    const proby = [
+        { id: 'skrzynka-na-liny', nazwa: 'Skrzynka na liny', ksztalt: 'skrzynia', kolor: '#7a5230', wysokosc: 0.6 },
+        ...(bryla ? [{ id: 'drugi-rekwizyt', nazwa: k.nazwa, bryla, obrot: 90, wysokosc: Math.min(k.wysokosc ?? 1, 1.2) }] : []),
+    ];
+    const obiekty = [];
+    for (const wzor of proby) {
+        const miejsce = miejsca.find(([x, z]) => !bledyMiejsca({ ...wzor, poz: [x, 0, z] }, m, obrysy, obiekty).length);
+        if (miejsce) obiekty.push({ ...wzor, poz: [miejsce[0], 0, miejsce[1]] });
     }
-    const [[x1, z1] = [0, 0], [x2, z2] = [x1, z1]] = wolne;
-    const [bryla, k] = [...katalog][0] ?? [];
+    const [x1, , z1] = obiekty[0]?.poz ?? [0, 0, 0];
     return {
         dodaj: {
-            obiekty: [
-                { id: 'skrzynka-na-liny', nazwa: 'Skrzynka na liny', ksztalt: 'skrzynia', kolor: '#7a5230', poz: [x1, 0, z1], wysokosc: 0.6 },
-                ...(bryla ? [{ id: 'drugi-rekwizyt', nazwa: k.nazwa, bryla, poz: [x2, 0, z2], obrot: 1.57, wysokosc: k.wysokosc ?? 1 }] : []),
-            ],
+            obiekty,
             swiatla: [{ id: 'swieca-w-kacie', kolor: '#ffcf8a', moc: 2, poz: [x1, 2, z1], zasieg: 6 }],
         },
         uzasadnienie: 'Krótko: co dokładam i dlaczego pasuje do tego pokoju.',
     };
 }
 
-export function promptPokoju({ m, katalog }) {
+export function promptPokoju({ m, katalog, obrysy = new Map() }) {
     const r = (n) => Math.round(n * 100) / 100;
     const L = LIMITY_ZMIANY;
     return [
@@ -189,13 +251,17 @@ export function promptPokoju({ m, katalog }) {
         ...m.swiatla.map((s) => `- światło ${s.id}: ${s.rodzaj}, ${s.kolor}, moc ${s.moc}${s.poz ? ` przy x ${s.poz[0]}, y ${s.poz[1]}, z ${s.poz[2]}` : ''}`),
         '',
         'CO MOŻESZ DOŁOŻYĆ:',
-        `- kształty proste (pole "ksztalt"): ${KSZTALTY.join(', ')} — z polem "kolor" #rrggbb`,
-        ...[...katalog].map(([b, k]) => `- bryła "${b}" — ${k.nazwa}${k.wysokosc ? `, zwykle wys. ${k.wysokosc}` : ''}`),
+        `- kształty proste (pole "ksztalt") — z polem "kolor" #rrggbb; podstawa przy "wysokosc" 1 (rośnie razem z wysokością): ${KSZTALTY.map((x) => `${x} ${m2(OBRYS_KSZTALTOW[x][0])} × ${m2(OBRYS_KSZTALTOW[x][1])} m`).join(', ')}`,
+        ...[...katalog].map(([b, k]) => {
+            const p = obrysNaPodlodze({ bryla: b, poz: [0, 0, 0], wysokosc: k.wysokosc ?? 1 }, obrysy);
+            return `- bryła "${b}" — ${k.nazwa}${k.wysokosc ? `, zwykle wys. ${k.wysokosc}` : ''}${p ? ` (podstawa ${m2(p.szer)} × ${m2(p.gleb)} m)` : ''}`;
+        }),
         '',
         'ZASADY:',
         `- najwyżej ${L.obiektow} obiekty i ${L.swiatel} światła; niczego istniejącego nie zmieniasz ani nie usuwasz;`,
-        `- obiekt: pola ${POLA_NOWEGO_OBIEKTU.join(', ')}; "poz" [x, 0, z] (y = 0 to podłoga; wyżej tylko gdy stoi na czymś); "obrot" w radianach; "wysokosc" w metrach;`,
-        `- ≥ ${L.odSciany} m od ścian, ≥ ${L.odStartu} m od startu gracza, ≥ ${L.odAkcji} m od postaci, drzwi i rzeczy do oglądania;`,
+        `- obiekt: pola ${POLA_NOWEGO_OBIEKTU.join(', ')}; "poz" [x, 0, z] (y = 0 to podłoga; wyżej tylko gdy stoi na czymś); "obrot" w STOPNIACH (90 = ćwierć obrotu); "wysokosc" w metrach;`,
+        `- środek ≥ ${L.odSciany} m od ścian, ≥ ${L.odStartu} m od startu gracza, ≥ ${L.odAkcji} m od postaci, drzwi i rzeczy do oglądania;`,
+        '- liczy się też ROZMIAR: cała podstawa w pokoju, nie wchodzi w ścianę, w inne rzeczy ani w postacie; duże rzeczy stawiaj bliżej środka albo zmniejsz "wysokosc";',
         `- światło: pola ${POLA_NOWEGO_SWIATLA.join(', ')}; punktowe, "poz" [x, y, z], moc ≤ ${L.mocSwiatla}, zasięg ≤ ${L.zasiegSwiatla};`,
         '- nowe id: małe litery, cyfry i myślniki, inne niż istniejące; "nazwa" po polsku;',
         '- dokładaj to, co pasuje do klimatu pokoju i świata — mniej, a celnie.',
@@ -203,7 +269,7 @@ export function promptPokoju({ m, katalog }) {
         `ODDAJ SAM JSON: {"dodaj": {"obiekty": [...], "swiatla": [...]}, "uzasadnienie": "po polsku, ≤ ${L.uzasadnienie} znaków: co dokładasz i po co"}`,
         'Każdy obiekt ma ALBO "ksztalt" (słowo z listy kształtów), ALBO "bryla" (pełny odnośnik "skladnica:bryly/…" z listy) — nigdy oba.',
         'PRZYKŁAD SAMEGO FORMATU (rzeczy i miejsca wymyśl sam, pasujące do TEGO pokoju):',
-        JSON.stringify(przyklad(m, katalog)),
+        JSON.stringify(przyklad(m, katalog, obrysy)),
         '(tylko pola wymienione wyżej; nowe obiekty zawsze są bez kolizji, nowe światła zawsze punktowe)',
     ].join('\n');
 }
@@ -258,6 +324,25 @@ export function utworzStadoSwiatow(cfg) {
     }
 
     /** Katalog dozwolonych brył świata: rekwizyty stojące w jego pokojach (bez postaci, skarbów, zepsutych) + DODATKOWE. */
+    const pamiecObrysow = new Map();
+    /** Obrys bryły z GLB (`obrysGlb`), z pamięcią po czasie pliku; brak pliku = undefined, GLB bez min/max = null. */
+    async function obrysBryly(bryla) {
+        const r = idBryly(bryla);
+        if (!r || !cfg.skladnica) return undefined;
+        const plik = path.join(cfg.skladnica, 'bryly', r[1], r[2]);
+        const st = await fs.stat(plik).catch(() => null);
+        if (!st) return undefined;
+        const klucz = `${plik}|${st.mtimeMs}`;
+        if (!pamiecObrysow.has(klucz)) pamiecObrysow.set(klucz, await (cfg.liczObrys ?? (async (p) => obrysGlb(await fs.readFile(p))))(plik).catch(() => null));
+        return pamiecObrysow.get(klucz);
+    }
+    /** Map(bryla → obrys) dla wszystkich brył manifestów (bez nieznanych). */
+    async function obrysyDla(...manifesty) {
+        const bryly = new Set(manifesty.flatMap((mm) => [...(mm?.obiekty ?? []), ...(mm?.skarby ?? [])]).filter((e) => e.bryla).map((e) => e.bryla));
+        const pary = await Promise.all([...bryly].map(async (b) => [b, await obrysBryly(b)]));
+        return new Map(pary.filter(([, o]) => o));
+    }
+
     async function katalogSwiata(swiat) {
         const swiaty = await Pokoje.swiaty();
         const s = swiaty.find((x) => x.id === swiat);
@@ -294,7 +379,8 @@ export function utworzStadoSwiatow(cfg) {
 
     async function praca(prop, m, katalog) {
         const system = `${(await cfg.karta?.(AUTOR)) ?? `Jesteś ${AUTOR} — TeOgochi Katedry OtakOS.`}\n\nTERAZ UPIĘKSZASZ POKÓJ GRY „Światy Katedry”: dokładasz rekwizyty i światła danymi pokoju (JSON), nie kodem.`;
-        const bazowy = promptPokoju({ m, katalog });
+        const obrysyPokoju = await obrysyDla(m, { obiekty: [...katalog.keys()].map((bryla) => ({ bryla })) });
+        const bazowy = promptPokoju({ m, katalog, obrysy: obrysyPokoju });
         let prompt = bazowy, ostatnie = [];
         for (let proba = 0; proba < 2; proba++) {
             const tekst = await cfg.pisz({ system, prompt, model: prop.model });
@@ -304,7 +390,7 @@ export function utworzStadoSwiatow(cfg) {
             else {
                 const surowy = zastosujZmiane(m, j);
                 const w = oczyscManifest(surowy);
-                ostatnie = sprawdzZmiane(j, m, w.ok ? w.manifest : null, { katalog, trojkaty: new Map(await Promise.all([...new Set([...(w.manifest?.obiekty ?? []), ...(w.manifest?.skarby ?? [])].filter((e) => e.bryla).map((e) => e.bryla))].map(async (b) => [b, await trojkatyBryly(b)]))) });
+                ostatnie = sprawdzZmiane(j, m, w.ok ? w.manifest : null, { katalog, obrysy: await obrysyDla(m, w.manifest), trojkaty: new Map(await Promise.all([...new Set([...(w.manifest?.obiekty ?? []), ...(w.manifest?.skarby ?? [])].filter((e) => e.bryla).map((e) => e.bryla))].map(async (b) => [b, await trojkatyBryly(b)]))) });
                 if (!w.ok) ostatnie = [...ostatnie, ...w.bledy];
                 if (!ostatnie.length) {
                     const spojne = await Pokoje.spojnosc(w.manifest);
@@ -404,4 +490,4 @@ export function zamontujTrasyStada(app, S) {
 }
 
 export { przyklad };
-export default { utworzStadoSwiatow, zamontujTrasyStada, zastosujZmiane, sprawdzZmiane, opisZmiany, promptPokoju, LIMITY_ZMIANY, ZEPSUTE, AUTOR };
+export default { utworzStadoSwiatow, zamontujTrasyStada, zastosujZmiane, sprawdzZmiane, bledyMiejsca, obrysNaPodlodze, opisZmiany, promptPokoju, LIMITY_ZMIANY, ZEPSUTE, AUTOR };
