@@ -77,6 +77,12 @@ const ZLE = {
     'zamknięte bez wymaga': [(() => { const m = zagadkowy(); delete m.obiekty[2].akcja.wymaga; return m; })(), 'nigdy się nie pokaże'],
     'przejście nic nie daje': [(() => { const m = zagadkowy(); m.obiekty[2].akcja.daje = 'x'; return m; })(), 'nieznane pole „daje”'],
     'za dużo odpowiedzi': [(() => { const m = zagadkowy(); m.obiekty[1].akcja.odpowiedzi = ['a', 'b', 'c', 'd', 'e', 'f']; return m; })(), `najwyżej ${LIMITY.odpowiedzi}`],
+    'motyw: nieznany materiał': [zmien((m) => { m.motyw = { podloga: 'marmur' }; }), 'jeden z: gladka, deski, kamien, tynk'],
+    'motyw: nieznane pole': [zmien((m) => { m.motyw = { tekstura: 'x' }; }), 'nieznane pole „tekstura”'],
+    'motyw: cokół wyższy niż ściana': [zmien((m) => { m.motyw = { cokol: 'kamien', cokolWys: 99 }; }), 'motyw.cokolWys: poza zakresem'],
+    'motyw: wysokość cokołu bez cokołu': [zmien((m) => { m.motyw = { cokolWys: 1 }; }), 'wysokość cokołu bez „cokol”'],
+    'motyw: ekspozycja poza zakresem': [zmien((m) => { m.motyw = { ekspozycja: 9 }; }), 'motyw.ekspozycja: poza zakresem'],
+    'latarnia, która nie jest punktem': [zmien((m) => { m.swiatla.push({ id: 'otocz', rodzaj: 'otoczenie', kolor: '#ffffff', moc: 0.3, latarnia: true }); }), 'latarnią może być tylko światło „punkt”'],
 };
 
 test('mały pokój przechodzi i dostaje wartości domyślne', () => {
@@ -98,6 +104,20 @@ test('🗝️ zagadki: dobry łańcuch przechodzi, puste pola znikają, stare ak
     assert.deepEqual(opis, { rodzaj: 'opis', tekst: 'a' }, 'pusta lista wymaga znika — stare pokoje mają ten sam JSON');
     assert.equal('daje' in oczyscManifest(maly()).manifest.skarby[0], false);
     assert.deepEqual(oczyscManifest(w.manifest).manifest, w.manifest, 'kanoniczny');
+});
+
+test('🎨 motyw: domyślne pola uzupełnione, latarnia tylko gdy true, bez motywu = stary JSON', () => {
+    const w = oczyscManifest(zmien((m) => {
+        m.motyw = { podloga: 'deski', cokol: 'kamien' };
+        m.swiatla.push({ id: 'lampa', rodzaj: 'punkt', kolor: '#ffaa55', moc: 3, poz: [0, 2, 0], zasieg: 6, latarnia: true });
+        m.swiatla.push({ id: 'lampa-2', rodzaj: 'punkt', kolor: '#ffaa55', moc: 3, poz: [0, 2, 0], zasieg: 6, latarnia: false });
+    }));
+    assert.equal(w.ok, true, w.bledy.join('\n'));
+    assert.deepEqual(w.manifest.motyw, { podloga: 'deski', sciany: 'gladka', cokol: 'kamien', cokolWys: Math.min(1.2, w.manifest.wymiary.wys / 3), belki: false, cienie: false, ekspozycja: 1 });
+    assert.equal(w.manifest.swiatla.find((s) => s.id === 'lampa').latarnia, true);
+    assert.ok(!('latarnia' in w.manifest.swiatla.find((s) => s.id === 'lampa-2')), 'latarnia: false znika');
+    assert.deepEqual(oczyscManifest(w.manifest).manifest, w.manifest, 'kanoniczny');
+    assert.ok(!('motyw' in oczyscManifest(maly()).manifest), 'pokój bez motywu nie dostaje pola');
 });
 
 test('🗝️ odpowiedź: bez wielkich liter, polskich znaków i nadmiarowych spacji', () => {
@@ -144,7 +164,7 @@ test('bliźniak: oczyscManifest mostu = oczyscManifest gry (wynik i komunikaty)'
     for (const s of fsSync.readdirSync(path.join(GRA, 'public', 'swiaty'))) for (const f of fsSync.readdirSync(path.join(GRA, 'public', 'swiaty', s, 'pokoje'))) inne.push(JSON.parse(fsSync.readFileSync(path.join(GRA, 'public', 'swiaty', s, 'pokoje', f), 'utf8')));
     const wejscia = [maly(), zagadkowy(), karczma, ...inne, ...Object.values(ZLE).map(([w]) => w), undefined, 42, { format: 'pokoj-1' }];
     for (const w of wejscia) assert.deepEqual(oczyscManifest(w), gra.oczyscManifest(w), JSON.stringify(w)?.slice(0, 200));
-    for (const k of ['FORMAT', 'LIMITY', 'KSZTALTY', 'RODZAJE_SWIATLA', 'RODZAJE_AKCJI']) {
+    for (const k of ['FORMAT', 'LIMITY', 'KSZTALTY', 'MATERIALY', 'RODZAJE_SWIATLA', 'RODZAJE_AKCJI']) {
         assert.equal(gra.naOdpowiedz('  Łódź ŻÓŁW '), naOdpowiedz('  Łódź ŻÓŁW '), 'odpowiedź liczona tak samo');
         assert.deepEqual(gra[k], (await import('../services/SwiatyKatedry.js'))[k], `stała ${k}`);
     }

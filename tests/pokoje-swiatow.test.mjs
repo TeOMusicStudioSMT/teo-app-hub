@@ -262,6 +262,12 @@ test('🗝️ zagadki: zapis zamykający łańcuch na zawsze = 400 z powodem; do
     await przygotuj(); t.after(sprzataj);
     const { manifest } = await P.pokoj('one-jo-puso', 'karczma');
     const m = structuredClone(manifest);
+    // Karczma z commita gry może już mieć łańcuch zagadek — test zaczyna od pokoju bez nich
+    for (const o of m.obiekty) {
+        if (!o.akcja) continue;
+        delete o.akcja.wymaga; delete o.akcja.zamkniete; delete o.akcja.daje;
+        if (o.akcja.rodzaj === 'zagadka' || o.akcja.rodzaj === 'wskazowka') o.akcja = { rodzaj: 'opis', tekst: 'Nic tu nie ma.' };
+    }
     const drzwi = m.obiekty.find((o) => o.akcja?.rodzaj === 'opis' && o.id.startsWith('drzwi'));
     drzwi.akcja = { ...drzwi.akcja, wymaga: ['klucz-pokladu'], zamkniete: 'Zamknięte na kłódkę.' };
     await assert.rejects(P.zapisz('one-jo-puso', 'karczma', m, { wersjaBazowa: 1 }), (e) => e.kod === 400 && /nie da się przejść/.test(e.message) && e.bledy.some((b) => b.includes('karczma/drzwi-poklad: wymaga „klucz-pokladu”')));

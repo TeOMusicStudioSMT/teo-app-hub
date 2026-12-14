@@ -16,8 +16,11 @@ export const LIMITY = Object.freeze({
     swiatel: 12, obiektow: 60, skarbow: 20, mocMax: 20, zasiegMax: 100,
     nazwa: 60, tekst: 400, bledow: 20, wersjaMax: 1_000_000,
     wymaga: 6, odpowiedzi: 5, odpowiedz: 60,
+    ekspozycjaMin: 0.3, ekspozycjaMax: 3,
 });
-export const KSZTALTY = Object.freeze(['skrzynia', 'beczka', 'stol', 'lawa', 'lada', 'kolumna', 'kula', 'plyta']);
+export const KSZTALTY = Object.freeze(['skrzynia', 'beczka', 'stol', 'lawa', 'lada', 'kolumna', 'kula', 'plyta', 'tablica']);
+/** 🎨 Motyw (wygląd B): z czego jest skorupa pokoju — bliźniak MATERIALY w manifest.ts gry. */
+export const MATERIALY = Object.freeze(['gladka', 'deski', 'kamien', 'tynk']);
 export const RODZAJE_SWIATLA = Object.freeze(['otoczenie', 'polkula', 'punkt', 'kierunkowe']);
 export const RODZAJE_AKCJI = Object.freeze(['dialog', 'opis', 'przejscie', 'wskazowka', 'zagadka']);
 
@@ -30,11 +33,12 @@ export const OBRAZ = /^obrazy\/[a-z0-9][a-z0-9-]{0,47}\.(png|jpg|jpeg|webp)$/;
 export const naOdpowiedz = (t) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/ł/g, 'l').replace(/Ł/g, 'l').toLowerCase().replace(/\s+/g, ' ').trim();
 
 export const POLA = {
-    manifest: ['format', 'id', 'swiat', 'nazwa', 'wersja', 'wymiary', 'wyglad', 'start', 'swiatla', 'obiekty', 'skarby', 'muzyka', 'autor_zmiany'],
+    manifest: ['format', 'id', 'swiat', 'nazwa', 'wersja', 'wymiary', 'wyglad', 'start', 'swiatla', 'obiekty', 'skarby', 'muzyka', 'autor_zmiany', 'motyw'],
+    motyw: ['podloga', 'sciany', 'cokol', 'cokolWys', 'belki', 'cienie', 'ekspozycja'],
     wymiary: ['x', 'z', 'wys'],
     wyglad: ['podloga', 'sciany', 'sufit', 'tlo', 'mgla'],
     start: ['x', 'z', 'obrot'],
-    swiatlo: ['id', 'rodzaj', 'kolor', 'moc', 'poz', 'zasieg'],
+    swiatlo: ['id', 'rodzaj', 'kolor', 'moc', 'poz', 'zasieg', 'latarnia'],
     obiekt: ['id', 'nazwa', 'bryla', 'ksztalt', 'kolor', 'poz', 'obrot', 'wysokosc', 'kolizja', 'akcja'],
     skarb: ['id', 'nazwa', 'bryla', 'ksztalt', 'kolor', 'poz', 'wysokosc', 'ukryty', 'podpowiedz', 'daje'],
     muzyka: ['plik', 'glosnosc'],
@@ -145,6 +149,11 @@ export function oczyscManifest(surowy) {
     const start = { x: liczba(st.x, 'start.x', -LIMITY.bokMax, LIMITY.bokMax), z: liczba(st.z, 'start.z', -LIMITY.bokMax, LIMITY.bokMax), obrot: liczba(st.obrot, 'start.obrot', -360, 360, 0) };
     wPokoju(start.x, start.z, 'start');
 
+    const latarnia = (s, g, rodzaj) => {
+        if (!logiczna(s.latarnia, `${g}.latarnia`, false)) return {};
+        if (rodzaj !== 'punkt') { blad(`${g}.latarnia`, 'latarnią może być tylko światło „punkt”'); return {}; }
+        return { latarnia: true };
+    };
     const swiatla = lista(m.swiatla, 'swiatla', LIMITY.swiatel).map((s, i) => {
         const g = `swiatla[${i}]`;
         if (!jestObiektem(s)) { blad(g, 'ma być obiektem'); return null; }
@@ -158,6 +167,7 @@ export function oczyscManifest(surowy) {
             moc: liczba(s.moc, `${g}.moc`, 0, LIMITY.mocMax),
             poz: potrzebujePoz ? pozycja(s.poz, `${g}.poz`) : null,
             zasieg: rodzaj === 'punkt' ? liczba(s.zasieg, `${g}.zasieg`, 0, LIMITY.zasiegMax, 0) : null,
+            ...latarnia(s, g, rodzaj),
         };
     }).filter((s) => s !== null);
 
@@ -258,11 +268,34 @@ export function oczyscManifest(surowy) {
         }
     }
 
+    const material = (v, gdzie, domyslny) => {
+        if (v === undefined) return domyslny;
+        if (!MATERIALY.includes(v)) { blad(gdzie, `jeden z: ${MATERIALY.join(', ')}`); return domyslny; }
+        return v;
+    };
+    let motyw;
+    if (m.motyw !== undefined && m.motyw !== null) {
+        if (!jestObiektem(m.motyw)) blad('motyw', 'ma być obiektem albo null');
+        else {
+            const mo = m.motyw;
+            pola(mo, POLA.motyw, 'motyw');
+            const cokol = mo.cokol === undefined || mo.cokol === null ? null : material(mo.cokol, 'motyw.cokol', 'kamien');
+            if (cokol === null && mo.cokolWys !== undefined) blad('motyw.cokolWys', 'wysokość cokołu bez „cokol” nic nie zmienia');
+            motyw = {
+                podloga: material(mo.podloga, 'motyw.podloga', 'gladka'), sciany: material(mo.sciany, 'motyw.sciany', 'gladka'),
+                cokol, cokolWys: cokol === null ? 0 : liczba(mo.cokolWys, 'motyw.cokolWys', 0.2, wymiary.wys - 0.2, Math.min(1.2, wymiary.wys / 3)),
+                belki: logiczna(mo.belki, 'motyw.belki', false), cienie: logiczna(mo.cienie, 'motyw.cienie', false),
+                ekspozycja: liczba(mo.ekspozycja, 'motyw.ekspozycja', LIMITY.ekspozycjaMin, LIMITY.ekspozycjaMax, 1),
+            };
+        }
+    }
+
     const manifest = {
         format: FORMAT, id: id(m.id, 'id'), swiat: id(m.swiat, 'swiat'), nazwa: tekst(m.nazwa, 'nazwa', LIMITY.nazwa),
         wersja: Number.isInteger(m.wersja) ? liczba(m.wersja, 'wersja', 1, LIMITY.wersjaMax) : (blad('wersja', 'liczba całkowita od 1'), 1),
         wymiary, wyglad, start, swiatla, obiekty, skarby, muzyka,
         autor_zmiany: m.autor_zmiany === undefined || m.autor_zmiany === null ? null : tekst(m.autor_zmiany, 'autor_zmiany', LIMITY.nazwa),
+        ...(motyw ? { motyw } : {}),
     };
     if (!manifest.nazwa && !bledy.some((b) => b.startsWith('nazwa'))) blad('nazwa', 'pokój musi mieć nazwę');
     return bledy.length ? { ok: false, manifest: null, bledy } : { ok: true, manifest, bledy: [] };
@@ -302,4 +335,4 @@ export function sprawdzLancuch({ start, pokoje }) {
     return { flagi: [...flagi].sort(), osiagalne: [...osiagalne].sort(), nieosiagalne: [...pokoje.keys()].filter((id) => !osiagalne.has(id)).sort(), problemy };
 }
 
-export default { FORMAT, LIMITY, KSZTALTY, RODZAJE_SWIATLA, RODZAJE_AKCJI, BRYLA, MUZYKA, OBRAZ, POLA, naOdpowiedz, oczyscManifest, sprawdzLancuch };
+export default { FORMAT, LIMITY, KSZTALTY, MATERIALY, RODZAJE_SWIATLA, RODZAJE_AKCJI, BRYLA, MUZYKA, OBRAZ, POLA, naOdpowiedz, oczyscManifest, sprawdzLancuch };

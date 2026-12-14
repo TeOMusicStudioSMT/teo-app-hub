@@ -367,6 +367,8 @@ test('obrys na podłodze: kształt rośnie z wysokością, bryła skalowana do w
 
 test('reguły obrysu: szafa wchodząca w ścianę, w stół i w postać odpada z rozmiarem; sufit; bryła bez obrysu', opcje, async () => {
     const m = await karczma();
+    // rzeczy z akcją (zagadki, wskazówki, drzwi) mają własny odstęp — tu sprawdzamy obrys, więc zostają tylko postacie
+    for (const o of m.obiekty) if (o.akcja && o.akcja.rodzaj !== 'dialog') o.akcja = null;
     const zm = (o) => ({ dodaj: { obiekty: [o], swiatla: [] }, uzasadnienie: 'próba' });
     // środek 0,5 m od ściany jest OK, ale lada 3,3 m szerokości wystaje za ścianę
     const lada = sprawdz(zm({ id: 'dluga-lada', nazwa: 'Lada', ksztalt: 'lada', poz: [m.wymiary.x / 2 - 0.6, 0, 0], wysokosc: 1 }), m);

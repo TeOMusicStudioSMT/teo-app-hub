@@ -272,3 +272,26 @@ drzwi, flagi po przeładowaniu, „Od nowa”. **Uwaga:** klik-ruch idzie prosto
 Wiesio, przy stole kapitana ława; gracz obchodzi WASD. Testowe `?test`: `__gra.podejdz|idzNa|odpowiedz|zamknijKarte`.
 **Dalej:** treść 7 pokoi (Suweren), wygląd B, ewentualnie szukanie drogi przy kliku.
 
+## 4. Wygląd B — Karczma jako wzorzec ✅ (2026-12-14, Suweren: „Wygląd B (Hybryda PBR)… wzorcem pod pozostałe 6 pokoi”)
+
+Render Nano Banana (`_OtakOs_Assety/budowle/karczma wnetrze.jpeg`) = wzór klimatu; nic z niego nie jest rzutowane.
+**Manifest `motyw`** (bliźniak gra/most, opcjonalny — brak = stary gładki wygląd, stare pokoje bez zmian w JSON):
+`{podloga, sciany: gladka|deski|kamien|tynk, cokol: materiał|null, cokolWys, belki, cienie, ekspozycja 0,3–3}`.
+Kolory zostają w `wyglad` — motyw mówi, Z CZEGO jest pokój. Światło `punkt` może mieć `latarnia: true` (oprawa
+z płomieniem, ramię do ściany albo łańcuch do sufitu, migotanie, cień przy `cienie`). Kształt `tablica` (1,5 × 1
+× wysokość) = plansza na ścianie: tytuł wskazówki (albo nazwa) + jej tekst na pergaminie (`plansza.ts`) — ten sam
+obraz na ścianie i w karcie „Przeczytaj” (szersza karta, bez powtórzonego tekstu; `alt` niesie całą treść).
+**Gra:** `tekstury.ts` — tekstury PBR liczone na płótnie z ziarna (barwa sRGB, szorstkość, bump; 2 × 2 m na płytkę,
+UV w metrach): deski (styki, słoje, sęki, plamy), kamień (bloki, zaprawa, mech), tynk. Proste kształty z drewna
+dostają fakturę desek. Ściana = grupa (płaszczyzny + belki z grubością) chowana, gdy kamera widzi ją od zewnątrz
+(`pokoj.aktualizuj`), bo belki bliskiej ściany zasłaniałyby pokój. Cienie: PCF soft, 512 px na latarnię.
+**Karczma v10:** deski + kamienny cokół 1 m + belki, 5 latarni (cienie), 3 tablice: Mapa Wyspy Piratów,
+Znaki i Klucze, List gończy (treść = szkic Klaudiusza, flag nie dają; łańcuch v8 nietknięty, `problemy: []`).
+List gończy przesunięty w v10 — ukryta Nuta Sosu stała bliżej i zabierała mu [E].
+**Zrzuty przed / po:** `docs/designs/swiaty-katedry-zrzuty/karczma-przed-po-{gora,gracz}.png` (puppeteer, 1280×800).
+**Dla pokoi 2–7:** skopiuj blok `motyw` i latarnie, zmień materiały i kolory `wyglad` (Zimowa Nawa: kamień +
+tynk, chłodne latarnie, mgła; Ładownia: deski bez cokołu; itd.). Uwaga: `room6.jpeg` i `room7.jpeg` w `budowle/`
+to TEN SAM plik (bajt w bajt) — jednego obrazu brakuje.
+**Uczciwie:** tekstury są proceduralne (nie skany); wydajność na słabym telefonie niesprawdzona (5 cieni punktowych
+= 30 przebiegów cienia na klatkę — przy problemach `cienie: false`).
+
