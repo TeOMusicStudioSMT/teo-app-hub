@@ -248,3 +248,27 @@ propozycja z tablicą 3,96 m odpadła z rozmiarem w powodzie, następna przeszł
 - wejście do Karczmy z mapy One Jo-Puso,
 - pamięć gustu z powodów ✕.
 
+## 3. Escape Room — mechanika ✅ (2026-12-14, Suweren: „7-pokojowy Escape Room”, „Najpierw mechanika”)
+
+Wygląd z obrazu Nano Banana = wzór klimatu, NIE tekstura (rzut z kamery psuje się przy ruchomej kamerze, wpala
+postacie i światło, a napisy AI są zmyślone) → plan B (PBR + latarnie + plansze z napisem z manifestu) — osobny krok.
+
+**Dane (bliźniak walidatora gra/most):** akcje `wskazowka {tytul, tekst, obraz: obrazy/<plik>}` i
+`zagadka {pytanie, odpowiedzi ≤ 5, podpowiedz, po, daje (obowiązkowe)}`; każda akcja może mieć `wymaga` (≤ 6 flag)
+i `zamkniete` (tekst przy zamkniętym, tylko z `wymaga`), `daje` mają dialog/opis/wskazówka/zagadka i skarb
+(przejście nie). Puste pola znikają — stare pokoje mają ten sam kanoniczny JSON. Odpowiedź: `naOdpowiedz`
+(bez wielkich liter, polskich znaków, nadmiarowych spacji) — jawnie w JSON-ie, to gra lokalna.
+**Gra:** flagi świata w przeglądarce (`swiaty-katedry:flagi:<świat>`, `flagi.ts`), karta 2D (`karta.ts`: obraz,
+tekst, pole odpowiedzi, 💡, Esc/Enter), 🔒 na podpowiedzi i komunikat `zamkniete`, HUD „🗝️ Odkrycia”, „↺ Od nowa”
+(flagi + skarby świata). Próba Stada (zrzuty) zaczyna bez flag i nic nie zapisuje.
+**Most:** `sprawdzLancuch` (czysta: od pokoju startowego zbiera flagi do skutku) → `PokojeSwiatow.zapisz` odmawia
+400, gdy zmiana dokłada zagadkę bez wyjścia (stare usterki nie blokują niezwiązanych zmian), cofnięcie mówi to w
+`uwagi`; spójność sprawdza obraz wskazówki; `GET /api/swiaty-katedry/lancuch/:swiat`. Stado nie dodaje akcji,
+a rzeczy z akcją (też zagadki) omija z odstępem.
+**Karczma v8 (SZKIC treści Klaudiusza, do oceny Suwerena):** mapa na stole kapitana (3 latarnie) + burta modelu
+statku (4 nacięcia) → szuflada pod ladą, szyfr 34 → klucz z kotwicą → Drzwi na Pokład (opis: Pokład czeka jako
+następny pokój). Przejście z ręki w przeglądarce: zamknięte → wskazówki → zła/dobra odpowiedź z klawiatury →
+drzwi, flagi po przeładowaniu, „Od nowa”. **Uwaga:** klik-ruch idzie prosto (bez omijania) — przy ladzie stoi
+Wiesio, przy stole kapitana ława; gracz obchodzi WASD. Testowe `?test`: `__gra.podejdz|idzNa|odpowiedz|zamknijKarte`.
+**Dalej:** treść 7 pokoi (Suweren), wygląd B, ewentualnie szukanie drogi przy kliku.
+

@@ -5,7 +5,7 @@ import fs from 'node:fs/promises';
 import fsSync from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { oczyscManifest, LIMITY } from '../services/SwiatyKatedry.js';
+import { oczyscManifest, LIMITY, sprawdzLancuch, naOdpowiedz } from '../services/SwiatyKatedry.js';
 
 const GRA = path.resolve(process.cwd(), '..', '_OtakOs_Apki', 'swiaty-katedry');
 const PLIK_GRY = path.join(GRA, 'src', 'silnik', 'manifest.ts');
@@ -24,6 +24,16 @@ const maly = () => ({
     skarby: [{ id: 'nuta', nazwa: 'Nuta', ksztalt: 'kula', poz: [-2, 0.5, -2], wysokosc: 0.3, ukryty: true }],
 });
 const zmien = (f) => { const m = maly(); f(m); return m; };
+
+/** 🗝️ Pokój z łańcuchem: wskazówka → zagadka → zamknięte drzwi; klucz-skarb. */
+const zagadkowy = () => zmien((m) => {
+    m.obiekty = [
+        { id: 'mapa', ksztalt: 'plyta', poz: [-3, 0, -3.5], wysokosc: 1, akcja: { rodzaj: 'wskazowka', tytul: 'Mapa', tekst: 'Trzy latarnie.', obraz: 'obrazy/mapa.png', daje: 'slad-mapy' } },
+        { id: 'kufer', ksztalt: 'skrzynia', poz: [3, 0, -3], wysokosc: 0.6, akcja: { rodzaj: 'zagadka', pytanie: 'Ile latarni?', odpowiedzi: ['Trzy', '3'], podpowiedz: 'Mapa.', po: 'Klik.', wymaga: ['slad-mapy'], zamkniete: 'Najpierw mapa.', daje: 'klucz' } },
+        { id: 'drzwi', ksztalt: 'plyta', poz: [0, 0, -3.9], wysokosc: 2, akcja: { rodzaj: 'przejscie', pokoj: 'proba', wymaga: ['klucz', 'moneta'], zamkniete: 'Zamknięte.' } },
+    ];
+    m.skarby[0].daje = 'moneta';
+});
 
 const ZLE = {
     'nie obiekt': [null, 'manifest'],
@@ -55,6 +65,18 @@ const ZLE = {
     'muzyka nie dźwiękiem': [zmien((m) => { m.muzyka = { plik: 'muzyka:a.exe' }; }), 'muzyka.plik'],
     'za dużo obiektów': [zmien((m) => { m.obiekty = Array.from({ length: LIMITY.obiektow + 1 }, (_, i) => ({ id: `o${i}`, ksztalt: 'kula', poz: [0, 0, 0], wysokosc: 0.2 })); }), `najwyżej ${LIMITY.obiektow}`],
     'bez nazwy': [zmien((m) => { m.nazwa = ''; }), 'pokój musi mieć nazwę'],
+    'zagadka bez odpowiedzi': [(() => { const m = zagadkowy(); m.obiekty[1].akcja.odpowiedzi = []; return m; })(), 'co najmniej jedną odpowiedzią'],
+    'zagadka z pustą odpowiedzią': [(() => { const m = zagadkowy(); m.obiekty[1].akcja.odpowiedzi = ['  ']; return m; })(), 'pusta odpowiedź'],
+    'zagadka nic nie daje': [(() => { const m = zagadkowy(); delete m.obiekty[1].akcja.daje; return m; })(), 'zagadka musi coś dawać'],
+    'zagadka bez pytania': [(() => { const m = zagadkowy(); m.obiekty[1].akcja.pytanie = ''; return m; })(), 'zagadka musi mieć pytanie'],
+    'wskazówka bez tekstu': [(() => { const m = zagadkowy(); m.obiekty[0].akcja.tekst = ''; return m; })(), 'wskazówka musi mieć tekst'],
+    'obraz spoza katalogu świata': [(() => { const m = zagadkowy(); m.obiekty[0].akcja.obraz = '../../sekret.png'; return m; })(), 'akcja.obraz'],
+    'obraz z adresu': [(() => { const m = zagadkowy(); m.obiekty[0].akcja.obraz = 'https://zly.pl/a.png'; return m; })(), 'akcja.obraz'],
+    'flaga ze złym id': [(() => { const m = zagadkowy(); m.obiekty[2].akcja.wymaga = ['Klucz Złoty']; return m; })(), 'wymaga[0]'],
+    'flaga powtórzona': [(() => { const m = zagadkowy(); m.obiekty[2].akcja.wymaga = ['klucz', 'klucz']; return m; })(), 'flaga powtórzona'],
+    'zamknięte bez wymaga': [(() => { const m = zagadkowy(); delete m.obiekty[2].akcja.wymaga; return m; })(), 'nigdy się nie pokaże'],
+    'przejście nic nie daje': [(() => { const m = zagadkowy(); m.obiekty[2].akcja.daje = 'x'; return m; })(), 'nieznane pole „daje”'],
+    'za dużo odpowiedzi': [(() => { const m = zagadkowy(); m.obiekty[1].akcja.odpowiedzi = ['a', 'b', 'c', 'd', 'e', 'f']; return m; })(), `najwyżej ${LIMITY.odpowiedzi}`],
 };
 
 test('mały pokój przechodzi i dostaje wartości domyślne', () => {
@@ -65,6 +87,44 @@ test('mały pokój przechodzi i dostaje wartości domyślne', () => {
     assert.equal(w.manifest.wyglad.sufit, null);
     assert.equal(w.manifest.muzyka, null);
     assert.deepEqual(oczyscManifest(w.manifest).manifest, w.manifest, 'kanoniczny: drugie czyszczenie nic nie zmienia');
+});
+
+test('🗝️ zagadki: dobry łańcuch przechodzi, puste pola znikają, stare akcje bez zmian', () => {
+    const w = oczyscManifest(zagadkowy());
+    assert.equal(w.ok, true, w.bledy.join('\n'));
+    assert.deepEqual(w.manifest.obiekty[1].akcja, { rodzaj: 'zagadka', pytanie: 'Ile latarni?', odpowiedzi: ['Trzy', '3'], podpowiedz: 'Mapa.', po: 'Klik.', wymaga: ['slad-mapy'], zamkniete: 'Najpierw mapa.', daje: 'klucz' });
+    assert.equal(w.manifest.skarby[0].daje, 'moneta');
+    const opis = oczyscManifest(zmien((m) => { m.obiekty[0].akcja = { rodzaj: 'opis', tekst: 'a', wymaga: [] }; })).manifest.obiekty[0].akcja;
+    assert.deepEqual(opis, { rodzaj: 'opis', tekst: 'a' }, 'pusta lista wymaga znika — stare pokoje mają ten sam JSON');
+    assert.equal('daje' in oczyscManifest(maly()).manifest.skarby[0], false);
+    assert.deepEqual(oczyscManifest(w.manifest).manifest, w.manifest, 'kanoniczny');
+});
+
+test('🗝️ odpowiedź: bez wielkich liter, polskich znaków i nadmiarowych spacji', () => {
+    assert.equal(naOdpowiedz('  Łódź   ŻÓŁW '), 'lodz zolw');
+    assert.equal(naOdpowiedz('Trzy'), naOdpowiedz('trzy'));
+});
+
+test('🗝️ łańcuch: da się przejść; brakująca flaga i flaga za zamkniętymi drzwiami to problemy', () => {
+    const m = oczyscManifest(zagadkowy()).manifest;
+    const drugi = { ...oczyscManifest(zmien((x) => { x.id = 'drugi'; x.obiekty = [{ id: 'skrzynka', ksztalt: 'skrzynia', poz: [0, 0, 0], wysokosc: 0.5, akcja: { rodzaj: 'opis', tekst: 'Pusto.', daje: 'mapa-drugiego' } }]; x.skarby = []; })).manifest };
+    m.obiekty.push({ ...m.obiekty[2], id: 'drzwi-dalej', akcja: { rodzaj: 'przejscie', pokoj: 'drugi', swiat: null, wymaga: ['klucz'] } });
+    let w = sprawdzLancuch({ start: 'proba', pokoje: new Map([['proba', m], ['drugi', drugi]]) });
+    assert.deepEqual(w.problemy, []);
+    assert.deepEqual(w.flagi, ['klucz', 'mapa-drugiego', 'moneta', 'slad-mapy']);
+    assert.deepEqual(w.osiagalne, ['drugi', 'proba']);
+    // flaga, której nic nie daje
+    const zly = structuredClone(m);
+    zly.obiekty[1].akcja.wymaga = ['zloty-klucz'];
+    w = sprawdzLancuch({ start: 'proba', pokoje: new Map([['proba', zly], ['drugi', drugi]]) });
+    assert.ok(w.problemy.some((p) => p.startsWith('proba/kufer: wymaga „zloty-klucz”') && p.includes('nic nie daje')), w.problemy.join('\n'));
+    assert.ok(w.problemy.some((p) => p.startsWith('proba/drzwi:')), 'za kuferem: drzwi też zamknięte na zawsze');
+    assert.deepEqual(w.nieosiagalne, ['drugi']);
+    // flaga jest, ale za drzwiami, które ona sama otwiera (koło)
+    const kolo = structuredClone(m);
+    kolo.obiekty.find((o) => o.id === 'drzwi-dalej').akcja.wymaga = ['mapa-drugiego'];
+    w = sprawdzLancuch({ start: 'proba', pokoje: new Map([['proba', kolo], ['drugi', drugi]]) });
+    assert.ok(w.problemy.some((p) => p.startsWith('proba/drzwi-dalej') && p.includes('do czego gracz nie dojdzie')), w.problemy.join('\n'));
 });
 
 for (const [nazwa, [wejscie, oczekiwane]] of Object.entries(ZLE)) {
@@ -82,9 +142,10 @@ test('bliźniak: oczyscManifest mostu = oczyscManifest gry (wynik i komunikaty)'
     const karczma = JSON.parse(await fs.readFile(KARCZMA, 'utf8'));
     const inne = [];
     for (const s of fsSync.readdirSync(path.join(GRA, 'public', 'swiaty'))) for (const f of fsSync.readdirSync(path.join(GRA, 'public', 'swiaty', s, 'pokoje'))) inne.push(JSON.parse(fsSync.readFileSync(path.join(GRA, 'public', 'swiaty', s, 'pokoje', f), 'utf8')));
-    const wejscia = [maly(), karczma, ...inne, ...Object.values(ZLE).map(([w]) => w), undefined, 42, { format: 'pokoj-1' }];
+    const wejscia = [maly(), zagadkowy(), karczma, ...inne, ...Object.values(ZLE).map(([w]) => w), undefined, 42, { format: 'pokoj-1' }];
     for (const w of wejscia) assert.deepEqual(oczyscManifest(w), gra.oczyscManifest(w), JSON.stringify(w)?.slice(0, 200));
     for (const k of ['FORMAT', 'LIMITY', 'KSZTALTY', 'RODZAJE_SWIATLA', 'RODZAJE_AKCJI']) {
+        assert.equal(gra.naOdpowiedz('  Łódź ŻÓŁW '), naOdpowiedz('  Łódź ŻÓŁW '), 'odpowiedź liczona tak samo');
         assert.deepEqual(gra[k], (await import('../services/SwiatyKatedry.js'))[k], `stała ${k}`);
     }
 });

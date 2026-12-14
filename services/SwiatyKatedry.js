@@ -15,15 +15,19 @@ export const LIMITY = Object.freeze({
     bokMin: 2, bokMax: 60, wysMin: 2, wysMax: 30,
     swiatel: 12, obiektow: 60, skarbow: 20, mocMax: 20, zasiegMax: 100,
     nazwa: 60, tekst: 400, bledow: 20, wersjaMax: 1_000_000,
+    wymaga: 6, odpowiedzi: 5, odpowiedz: 60,
 });
 export const KSZTALTY = Object.freeze(['skrzynia', 'beczka', 'stol', 'lawa', 'lada', 'kolumna', 'kula', 'plyta']);
 export const RODZAJE_SWIATLA = Object.freeze(['otoczenie', 'polkula', 'punkt', 'kierunkowe']);
-export const RODZAJE_AKCJI = Object.freeze(['dialog', 'opis', 'przejscie']);
+export const RODZAJE_AKCJI = Object.freeze(['dialog', 'opis', 'przejscie', 'wskazowka', 'zagadka']);
 
 const ID = /^[a-z0-9][a-z0-9-]{0,47}$/;
 const KOLOR = /^#[0-9a-fA-F]{6}$/;
 export const BRYLA = /^skladnica:bryly\/[a-z0-9][a-z0-9-]{0,47}\/[A-Za-z0-9 _.()-]{1,100}\.glb$/;
 export const MUZYKA = /^muzyka:[^\\:*?"<>|]{1,300}\.(mp3|ogg|wav|m4a)$/i;
+export const OBRAZ = /^obrazy\/[a-z0-9][a-z0-9-]{0,47}\.(png|jpg|jpeg|webp)$/;
+/** Odpowiedź porównywana bez wielkich liter, polskich znaków i odstępów na brzegach (gra i most liczą tak samo). */
+export const naOdpowiedz = (t) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/ł/g, 'l').replace(/Ł/g, 'l').toLowerCase().replace(/\s+/g, ' ').trim();
 
 export const POLA = {
     manifest: ['format', 'id', 'swiat', 'nazwa', 'wersja', 'wymiary', 'wyglad', 'start', 'swiatla', 'obiekty', 'skarby', 'muzyka', 'autor_zmiany'],
@@ -32,9 +36,14 @@ export const POLA = {
     start: ['x', 'z', 'obrot'],
     swiatlo: ['id', 'rodzaj', 'kolor', 'moc', 'poz', 'zasieg'],
     obiekt: ['id', 'nazwa', 'bryla', 'ksztalt', 'kolor', 'poz', 'obrot', 'wysokosc', 'kolizja', 'akcja'],
-    skarb: ['id', 'nazwa', 'bryla', 'ksztalt', 'kolor', 'poz', 'wysokosc', 'ukryty', 'podpowiedz'],
+    skarb: ['id', 'nazwa', 'bryla', 'ksztalt', 'kolor', 'poz', 'wysokosc', 'ukryty', 'podpowiedz', 'daje'],
     muzyka: ['plik', 'glosnosc'],
-    akcja: { dialog: ['rodzaj', 'dialog'], opis: ['rodzaj', 'tekst'], przejscie: ['rodzaj', 'pokoj', 'swiat'] },
+    akcja: {
+        dialog: ['rodzaj', 'dialog', 'wymaga', 'zamkniete', 'daje'], opis: ['rodzaj', 'tekst', 'wymaga', 'zamkniete', 'daje'],
+        przejscie: ['rodzaj', 'pokoj', 'swiat', 'wymaga', 'zamkniete'],
+        wskazowka: ['rodzaj', 'tytul', 'tekst', 'obraz', 'wymaga', 'zamkniete', 'daje'],
+        zagadka: ['rodzaj', 'pytanie', 'odpowiedzi', 'podpowiedz', 'po', 'wymaga', 'zamkniete', 'daje'],
+    },
 };
 
 const r3 = (n) => Math.round(n * 1000) / 1000;
@@ -152,15 +161,52 @@ export function oczyscManifest(surowy) {
         };
     }).filter((s) => s !== null);
 
+    /** `daje` (jedna flaga) — puste znika. */
+    const daje = (v, g) => (v === undefined || v === null ? {} : { daje: id(v, g) });
+    /** `wymaga` (flagi, bez powtórzeń) i `zamkniete` (co gracz usłyszy przy zamkniętym) — puste znikają. */
+    const warunki = (v, g) => {
+        const w = {};
+        if (v.wymaga !== undefined && v.wymaga !== null) {
+            const l = lista(v.wymaga, `${g}.wymaga`, LIMITY.wymaga).map((f, i) => id(f, `${g}.wymaga[${i}]`));
+            if (new Set(l).size !== l.length) blad(`${g}.wymaga`, 'flaga powtórzona');
+            if (l.length) w.wymaga = l;
+        }
+        if (v.zamkniete !== undefined && v.zamkniete !== null) {
+            const t = tekst(v.zamkniete, `${g}.zamkniete`, LIMITY.tekst);
+            if (t) w.zamkniete = t;
+            if (!w.wymaga) blad(`${g}.zamkniete`, 'tekst zamknięcia bez „wymaga” nigdy się nie pokaże');
+        }
+        return w;
+    };
     const akcja = (v, g) => {
         if (v === undefined || v === null) return null;
         if (!jestObiektem(v)) { blad(g, 'ma być obiektem'); return null; }
         const rodzaj = v.rodzaj;
-        if (rodzaj === 'dialog') { pola(v, POLA.akcja.dialog, g); return { rodzaj, dialog: id(v.dialog, `${g}.dialog`) }; }
-        if (rodzaj === 'opis') { pola(v, POLA.akcja.opis, g); return { rodzaj, tekst: tekst(v.tekst, `${g}.tekst`, LIMITY.tekst) }; }
+        const wspolne = () => ({ ...warunki(v, g), ...daje(v.daje, `${g}.daje`) });
+        if (rodzaj === 'dialog') { pola(v, POLA.akcja.dialog, g); return { rodzaj, dialog: id(v.dialog, `${g}.dialog`), ...wspolne() }; }
+        if (rodzaj === 'opis') { pola(v, POLA.akcja.opis, g); return { rodzaj, tekst: tekst(v.tekst, `${g}.tekst`, LIMITY.tekst), ...wspolne() }; }
         if (rodzaj === 'przejscie') {
             pola(v, POLA.akcja.przejscie, g);
-            return { rodzaj, pokoj: id(v.pokoj, `${g}.pokoj`), swiat: v.swiat === undefined || v.swiat === null ? null : id(v.swiat, `${g}.swiat`) };
+            return { rodzaj, pokoj: id(v.pokoj, `${g}.pokoj`), swiat: v.swiat === undefined || v.swiat === null ? null : id(v.swiat, `${g}.swiat`), ...warunki(v, g) };
+        }
+        if (rodzaj === 'wskazowka') {
+            pola(v, POLA.akcja.wskazowka, g);
+            const obraz = v.obraz === undefined || v.obraz === null ? null : v.obraz;
+            if (obraz !== null && (typeof obraz !== 'string' || !OBRAZ.test(obraz))) blad(`${g}.obraz`, 'ma być obrazy/<nazwa>.png|jpg|webp (katalog świata)');
+            const t = tekst(v.tekst, `${g}.tekst`, LIMITY.tekst);
+            if (!t) blad(`${g}.tekst`, 'wskazówka musi mieć tekst');
+            return { rodzaj, tytul: tekst(v.tytul, `${g}.tytul`, LIMITY.nazwa, ''), tekst: t, obraz: typeof obraz === 'string' ? obraz : null, ...wspolne() };
+        }
+        if (rodzaj === 'zagadka') {
+            pola(v, POLA.akcja.zagadka, g);
+            const pytanie = tekst(v.pytanie, `${g}.pytanie`, LIMITY.tekst);
+            if (!pytanie) blad(`${g}.pytanie`, 'zagadka musi mieć pytanie');
+            if (!Array.isArray(v.odpowiedzi) || !v.odpowiedzi.length) blad(`${g}.odpowiedzi`, 'lista z co najmniej jedną odpowiedzią');
+            const odp = Array.isArray(v.odpowiedzi) ? lista(v.odpowiedzi, `${g}.odpowiedzi`, LIMITY.odpowiedzi).map((o, i) => tekst(o, `${g}.odpowiedzi[${i}]`, LIMITY.odpowiedz)) : [];
+            if (odp.some((o) => !naOdpowiedz(o))) blad(`${g}.odpowiedzi`, 'pusta odpowiedź');
+            const w = wspolne();
+            if (!w.daje) blad(`${g}.daje`, 'zagadka musi coś dawać (flagę), inaczej nic nie otwiera');
+            return { rodzaj, pytanie, odpowiedzi: odp, podpowiedz: tekst(v.podpowiedz, `${g}.podpowiedz`, LIMITY.tekst, ''), po: tekst(v.po, `${g}.po`, LIMITY.tekst, ''), ...w };
         }
         blad(`${g}.rodzaj`, `jeden z: ${RODZAJE_AKCJI.join(', ')}`);
         return null;
@@ -190,6 +236,7 @@ export function oczyscManifest(surowy) {
             id: id(s.id, `${g}.id`), nazwa, ...kb, kolor: kolor(s.kolor, `${g}.kolor`, true),
             poz: pozycja(s.poz, `${g}.poz`), wysokosc: liczba(s.wysokosc, `${g}.wysokosc`, 0.05, wymiary.wys),
             ukryty: logiczna(s.ukryty, `${g}.ukryty`, false), podpowiedz: tekst(s.podpowiedz, `${g}.podpowiedz`, LIMITY.tekst, ''),
+            ...daje(s.daje, `${g}.daje`),
         };
     }).filter((s) => s !== null);
 
@@ -221,4 +268,38 @@ export function oczyscManifest(surowy) {
     return bledy.length ? { ok: false, manifest: null, bledy } : { ok: true, manifest, bledy: [] };
 }
 
-export default { FORMAT, LIMITY, KSZTALTY, RODZAJE_SWIATLA, RODZAJE_AKCJI, BRYLA, MUZYKA, POLA, oczyscManifest };
+/**
+ * 🗝️ Czy łańcuch zagadek świata da się przejść (§3). Czysta: `pokoje` = Map(id → kanoniczny manifest) jednego świata,
+ * `start` = pokój startowy. Gracz zaczyna bez flag; zdobywa je z akcji, których `wymaga` już ma (`daje`), i ze skarbów
+ * w pokojach, do których doszedł (skarb ukryty też się odsłania). Przejścia do innych światów nie liczą się tutaj.
+ * Wynik: `problemy` = akcje, których warunków NIE DA się spełnić (zagadka bez wyjścia), `nieosiagalne` = pokoje,
+ * do których się nie dojdzie (uwaga, nie błąd — pokój może czekać na swoje drzwi).
+ */
+export function sprawdzLancuch({ start, pokoje }) {
+    const flagi = new Set(), osiagalne = new Set(pokoje.has(start) ? [start] : []);
+    for (let zmiana = true; zmiana;) {
+        zmiana = false;
+        const dodaj = (zbior, x) => { if (x && !zbior.has(x)) { zbior.add(x); zmiana = true; } };
+        for (const id of [...osiagalne]) {
+            const m = pokoje.get(id);
+            for (const s of m.skarby) dodaj(flagi, s.daje);
+            for (const o of m.obiekty) {
+                const a = o.akcja;
+                if (!a || !(a.wymaga ?? []).every((f) => flagi.has(f))) continue;
+                dodaj(flagi, a.daje);
+                if (a.rodzaj === 'przejscie' && (a.swiat ?? m.swiat) === m.swiat && pokoje.has(a.pokoj)) dodaj(osiagalne, a.pokoj);
+            }
+        }
+    }
+    const dawane = new Set([...pokoje.values()].flatMap((m) => [...m.skarby.map((s) => s.daje), ...m.obiekty.map((o) => o.akcja?.daje)]).filter(Boolean));
+    const problemy = [];
+    for (const [id, m] of pokoje) for (const o of m.obiekty) {
+        const brak = (o.akcja?.wymaga ?? []).filter((f) => !flagi.has(f));
+        if (!brak.length) continue;
+        const nigdzie = brak.filter((f) => !dawane.has(f));
+        problemy.push(`${id}/${o.id}: wymaga ${brak.map((f) => `„${f}”`).join(', ')}, a tego nie da się zdobyć${nigdzie.length ? ` (${nigdzie.map((f) => `„${f}”`).join(', ')} nic nie daje)` : ' (daje to coś, do czego gracz nie dojdzie)'}`);
+    }
+    return { flagi: [...flagi].sort(), osiagalne: [...osiagalne].sort(), nieosiagalne: [...pokoje.keys()].filter((id) => !osiagalne.has(id)).sort(), problemy };
+}
+
+export default { FORMAT, LIMITY, KSZTALTY, RODZAJE_SWIATLA, RODZAJE_AKCJI, BRYLA, MUZYKA, OBRAZ, POLA, naOdpowiedz, oczyscManifest, sprawdzLancuch };
