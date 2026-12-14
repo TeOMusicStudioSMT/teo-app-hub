@@ -286,6 +286,8 @@ import { utworzIzbe, zamontujTrasyIzby } from './services/IzbaZgod.js';
 import { utworzWarsztat, zamontujTrasyWarsztatu } from './services/WarsztatStada.js';
 import { utworzZwiadowceDystrybucji, zamontujTrasyDystrybucji } from './services/ZwiadowcaDystrybucji.js';
 import { utworzPaczkeJoPuso, zamontujTrasyPaczki } from './services/PaczkaJoPuso.js';
+import { utworzPokoje, zamontujTrasyPokojow } from './services/PokojeSwiatow.js';
+import { utworzStadoSwiatow, zamontujTrasyStada } from './services/StadoSwiatow.js';
 import { utworzJam, zamontujTrasyJamu } from './services/JamZJoanna.js';
 import { utworzPadyJamu, zamontujTrasyPadow } from './services/PadyJamu.js';
 import { utworzAranz, zamontujTrasyAranzu } from './services/AranzJoanny.js';
@@ -17069,6 +17071,27 @@ app.post('/api/dyrygent/cel', (req, res) => ytOdp(res, (async () => {
 // ręcznie przez Eksplorator też się liczy. Usunięte idzie do `_OtakOs_Assety/_kosz`, nigdy w nicość.
 const SKLADNICA_DIR = process.env.OTAKOS_SKLADNICA || path.join(process.cwd(), '_OtakOs_Assety');
 const Skladnica = utworzSkladnice({ katalog: SKLADNICA_DIR });
+// 🌍🗄️ Pokoje Światów Katedry (services/PokojeSwiatow.js, docs/designs/swiaty-katedry.md krok 4): odczyt i zapis
+// manifestów pokojów gry _OtakOs_Apki/swiaty-katedry z wersją bazową (409 przy wyścigu), kopią do historia/ PRZED
+// każdą zmianą, cofnięciem (stara treść jako NOWA wersja) i dziennikiem. Bryły sprawdzane w Składnicy, muzyka w bibliotece.
+const PokojeSwiatow = utworzPokoje({ katalogGry: path.join(APKI_DIR, 'swiaty-katedry'), skladnica: SKLADNICA_DIR, muzyka: MUSIC_DIR, szyna: Szyna });
+// 🌍🐑 Stado Światów v0 (services/StadoSwiatow.js, projekt §2): Paleta DODAJE rekwizyty i światła (≤ 3 + ≤ 2) z katalogu brył
+// świata → 📥 Izba zgód (źródło `swiaty`, ✓/✕ także z telefonu) → ✓ = PokojeSwiatow.zapisz z bazaWersji (jedyna droga zapisu).
+// ⚠️ Trasy Stada PRZED trasami pokojów — inaczej GET /api/swiaty-katedry/:swiat/:pokoj przesłoni /stado/propozycje.
+const StadoSwiatow = utworzStadoSwiatow({ katalog: path.join(ANTIGRAVITY_DIR, 'stado-swiatow'), pokoje: PokojeSwiatow, skladnica: SKLADNICA_DIR,
+    pisz: async ({ system, prompt, model }) => (await piszModelem(model, system, prompt, { json: true })).tekst,
+    model: (agent) => TrybKatedry.modelDla(ModeleAgentow.modelZPamieci(agent) || modelMechanika()),
+    karta: async (agent) => (await Persony.karta(agent))?.tresc ?? null,
+    czyWyklute: async (agent) => ((await stanDlaTelefonu()).gatunki ?? []).some((g) => g.id === agent && g.wyklute),
+    kartaZajeta: async () => {
+        const r = await fetch(`${COMFY_BASE}/queue`, { signal: AbortSignal.timeout(3000) }).catch(() => null);
+        if (!r?.ok) return null;
+        const q = await r.json().catch(() => ({}));
+        return (q.queue_running?.length ?? 0) > 0 ? 'ComfyUI liczy render' : null;
+    } });
+zamontujTrasyStada(app, StadoSwiatow);
+zamontujTrasyPokojow(app, PokojeSwiatow);
+Izba.zarejestruj(StadoSwiatow.zrodloIzby);
 const zAssetem = (a) => ({ ...a, pliki: a.pliki.map((p) => ({ ...p, url: `/api/skladnica/plik/${a.rodzaj}/${encodeURIComponent(a.id)}/${encodeURIComponent(p.nazwa)}` })) });
 app.get('/api/skladnica', (req, res) => ytOdp(res, Skladnica.lista({ rodzaj: String(req.query.rodzaj ?? ''), szukaj: String(req.query.szukaj ?? '') })
     .then((assety) => ({ assety: assety.map(zAssetem), rodzaje: RODZAJE_SKLADNICY, katalog: SKLADNICA_DIR }))));

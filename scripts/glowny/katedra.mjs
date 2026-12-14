@@ -52,6 +52,8 @@ const MOCE = `MOCE KATEDRY (most :3001) — przez ten skrypt, bez pytania:
   nocna <robota> [JSON]                Nocna Zmiana (długie roboty w nocy)
   stan / stol / pamiec                 fakty o projektach, Stole, RAM
   brief                                ☀️ Poranny brief Katedry (dzisiejszy albo ostatni): ✓ czeka, 24 h, do sprawdzenia
+  swiaty pokoje | propozycje           🌍 Światy Katedry: pokoje z wersjami, propozycje Stada Światów
+  swiaty upiekszaj <swiat> <pokoj>     🐑 Paleta dokłada ≤ 3 rekwizyty i ≤ 2 światła → Izba zgód (do gry dopiero po ✓ Suwerena)
   biblioteka <pytanie>                 📚 Biblioteka Shoudów (prywatna, © Crimson Circle): odpowiedź tylko z fragmentów, z przypisami
 <plik> = ścieżka względna w _OtakOs_Klocki, „move:<plik>" albo pełna ścieżka wewnątrz tych katalogów.
 Inne moduły (ComfyUI, Assety3D, Marketplace, muzyka) — przez TeOgochi (zapytaj) albo trasy z CLAUDE.md (curl = prośba do Suwerena).`;
@@ -116,6 +118,22 @@ export const POLECENIA = {
         const b = d.brief;
         if (!b) return `Dziś jeszcze nie było briefu (przyjdzie o ${d.ustawienia?.godzina ?? 7}:00) — Suweren złoży go w Hubie: ••• → Rdzeń → ☀️ Poranny brief.`;
         return [`${b.zapowiedz.replace(/ Pełny brief:.*$/, '')} (${b.dzien})`, ...b.sekcje.flatMap((s) => ['', s.tytul, ...s.linie.map((l) => `- ${l.tekst}`)])].join('\n');
+    },
+    async swiaty([co, swiat, pokoj]) {
+        if (co === 'pokoje' || !co) {
+            const d = await most('/api/swiaty-katedry');
+            return d.swiaty.map((s) => `${s.id} — ${s.nazwa}: ${s.pokoje.map((p) => `${p.id} v${p.wersja}`).join(', ')}`).join('\n');
+        }
+        if (co === 'upiekszaj') {
+            if (!swiat || !pokoj) throw new Error('Użycie: swiaty upiekszaj <swiat> <pokoj>');
+            const d = await most('/api/swiaty-katedry/stado/zaproponuj', { swiat, pokoj });
+            return `🐑 Paleta upiększa ${swiat}/${pokoj} (propozycja ${d.propozycja.id}). Gotowa trafi do Izby zgód — wchodzi do gry dopiero po ✓ Suwerena. Stan: swiaty propozycje.`;
+        }
+        if (co === 'propozycje') {
+            const d = await most('/api/swiaty-katedry/stado/propozycje');
+            return d.propozycje.slice(0, 10).map((p) => `${p.id} ${p.swiat}/${p.pokoj} [${p.stan}]${p.opis ? ` ${p.opis}` : ''}${p.powod ? ` — ${p.powod}` : ''}`).join('\n') || 'Brak propozycji.';
+        }
+        throw new Error('Użycie: swiaty pokoje | upiekszaj <swiat> <pokoj> | propozycje');
     },
     async pamiec() {
         const d = await most('/api/system/memory');
