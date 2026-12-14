@@ -11,7 +11,9 @@
  *    Karczma 166 tys., Zimowa Nawa 1,26 mln, Komnata 1,18 mln — obie płynne).
  * ⚠️ ZAPISUJE SIĘ DOKŁADNIE TO, CO NA KARCIE: propozycja niesie gotowy manifest „po”; ✓ go nie liczy od nowa.
  *    Ktoś zmienił pokój w międzyczasie (409) = `wygasla`, nic nie wchodzi.
- * v0 bez zrzutów (gra nie ma trybu próbnego pokoju) — karta w Izbie jest tekstowa, złą zmianę zdejmuje „cofnij” pokoju.
+ * 📸 Zrzuty „teraz / po” (§2a): po przejściu wszystkich sprawdzeń, RAZ — gra dostaje manifest w adresie (`probaJson`),
+ *    kamera z góry na samą zmianę (`kadr`, `kadrZmiany`), `znak` w warunku zrzutu. Zrzut to PODGLĄD, nie bramka:
+ *    padł = karta bez obrazów, z powodem (`uwagaZrzutu`).
  */
 import fs from 'fs/promises';
 import fsSync from 'fs';
@@ -124,6 +126,25 @@ export function sprawdzZmiane(zmiana, stary, nowy, { katalog, trojkaty }) {
 }
 
 /** Krótki opis zmiany po polsku — karta w Izbie i wpis w dzienniku. */
+/** Kadr zrzutu: środek i promień z pozycji nowych obiektów i świateł + 1,5 m marginesu, r ≥ 2,5 m (§2a). */
+export function kadrZmiany(zmiana) {
+    const punkty = [...(zmiana?.dodaj?.obiekty ?? []), ...(zmiana?.dodaj?.swiatla ?? [])]
+        .map((e) => e?.poz).filter((p) => Array.isArray(p) && Number.isFinite(p[0]) && Number.isFinite(p[2]));
+    if (!punkty.length) return null;
+    const xs = punkty.map((p) => p[0]), zs = punkty.map((p) => p[2]);
+    const x = (Math.min(...xs) + Math.max(...xs)) / 2, z = (Math.min(...zs) + Math.max(...zs)) / 2;
+    const r = Math.max(2.5, Math.max(...punkty.map((p) => Math.hypot(p[0] - x, p[2] - z))) + 1.5);
+    const z2 = (n) => Math.round(n * 100) / 100;
+    return { x: z2(x), z: z2(z), r: z2(r) };
+}
+
+/** Warunek dla `zrzutGry`: zdjęcie robi TA gra (znak) z kompletem brył i obrysów — albo ekran błędu (zrzutGry rzuca). */
+export function warunekZrzutu(znak) {
+    const z = JSON.stringify(String(znak));
+    return `(() => { const g = window.__gra; if (!g || g.znak !== ${z}) return false; if (g.stan === 'blad') return true;`
+        + ` return g.stan === 'gra' && Array.isArray(g.elementy) && !!g.bryly && g.bryly.gotowe + g.bryly.bledy.length === g.bryly.wszystkie; })()`;
+}
+
 export function opisZmiany(stary, nowy) {
     const r = (n) => Math.round(n * 10) / 10;
     const ob = nowy.obiekty.slice(stary.obiekty.length).map((o) => `${o.nazwa ?? o.id} (${o.bryla ? `bryła ${idBryly(o.bryla)?.[1]}` : `kształt ${o.ksztalt}`}, wys. ${o.wysokosc}) przy x ${r(o.poz[0])}, z ${r(o.poz[2])}`);
@@ -189,7 +210,30 @@ export function promptPokoju({ m, katalog }) {
 
 export function utworzStadoSwiatow(cfg) {
     const teraz = cfg.teraz ?? Date.now;
-    const KAT = cfg.katalog, PROP = path.join(KAT, 'propozycje');
+    const KAT = cfg.katalog, PROP = path.join(KAT, 'propozycje'), ZRZUTY = path.join(KAT, 'zrzuty');
+
+    /** Para zrzutów „teraz / po” — po walidacji, poza pętlą poprawek. Błąd = karta bez obrazów, z powodem. */
+    async function zrzuty(prop, m) {
+        if (!cfg.zrzut) return;
+        const kadr = kadrZmiany(prop.zmiana);
+        if (!kadr) return;
+        try {
+            const zrob = async (jak, manifest) => {
+                const znak = `${prop.id}-${jak}`;
+                const zapytanie = `probaJson=${encodeURIComponent(JSON.stringify(manifest))}&kadr=${kadr.x},${kadr.z},${kadr.r}&znak=${znak}`;
+                const raz = () => cfg.zrzut({ zapytanie, plik: path.join(ZRZUTY, `${znak}.png`), warunek: warunekZrzutu(znak) });
+                // 2026-12-14 na żywym moście Chrome raz zamknął kartę przy zdjęciu („Target closed”), kolejne 3 przeszły — jedno ponowienie
+                return raz().catch((e) => (/Target closed|Session closed|Protocol error/i.test(e.message) ? raz() : Promise.reject(e)));
+            };
+            const teraz_ = await zrob('teraz', m);
+            const po_ = await zrob('po', prop.manifestPo);
+            prop.zrzuty = [teraz_.plik, po_.plik];
+            prop.kadr = kadr;
+            const nowe = new Set((prop.zmiana?.dodaj?.obiekty ?? []).map((o) => o.id));
+            const padly = (po_.gra?.bryly?.bledy ?? []).map((b) => String(b).split(':')[0]).filter((id) => nowe.has(id));
+            if (padly.length) prop.uwagaZrzutu = `⚠ bryła ${padly.join(', ')} nie wczytała się — w grze będzie ramka`;
+        } catch (e) { prop.uwagaZrzutu = `bez podglądu: ${String(e.message).slice(0, 300)}`; }
+    }
     const Pokoje = cfg.pokoje;
     const pracuje = new Map();   // id → obietnica pracy
     let kolejka = Promise.resolve();
@@ -267,10 +311,12 @@ export function utworzStadoSwiatow(cfg) {
                     if (spojne.length) ostatnie = spojne;
                 }
                 if (!ostatnie.length) {
-                    return Object.assign(prop, {
-                        stan: 'do_zgody', zmiana: { dodaj: j.dodaj }, manifestPo: w.manifest,
+                    Object.assign(prop, {
+                        zmiana: { dodaj: j.dodaj }, manifestPo: w.manifest,
                         uzasadnienie: String(j.uzasadnienie ?? '').trim().slice(0, LIMITY_ZMIANY.uzasadnienie), opis: opisZmiany(m, w.manifest), proby: proba + 1,
                     });
+                    await zrzuty(prop, m);   // propozycja dalej w „robi” — bramka „jedna naraz” trzyma także na czas zdjęć
+                    return Object.assign(prop, { stan: 'do_zgody' });
                 }
             }
             prompt = `${bazowy}\n\nPOPRZEDNIA ODPOWIEDŹ BYŁA ZŁA:\n${ostatnie.slice(0, 12).map((b) => `- ${b}`).join('\n')}\nPopraw i oddaj sam JSON.`;
@@ -338,7 +384,8 @@ export function utworzStadoSwiatow(cfg) {
         id: 'swiaty', emoji: '🌍', nazwa: 'Stado Światów',
         czekajace: async () => (await propozycje()).filter((p) => p.stan === 'do_zgody').map((p) => ({
             id: p.id, kiedy: p.utworzono, tytul: `${p.nazwa ?? p.pokoj} (${p.swiat}) — upiększenie od ${p.autor}`,
-            opis: [p.uzasadnienie, p.opis].filter(Boolean).join(' · ').slice(0, 600),
+            opis: [p.uzasadnienie, p.opis, p.zrzuty?.length ? 'podgląd: teraz → po (zbliżenie na zmianę)' : null, p.uwagaZrzutu].filter(Boolean).join(' · ').slice(0, 700),
+            obrazy: (p.zrzuty ?? []).filter((z) => fsSync.existsSync(z)),
             akcje: [{ id: 'przyjmij', etykieta: '✓ do gry', zdalnie: true }, { id: 'odrzuc', etykieta: '✕ odrzuć', zdalnie: true }],
         })),
         decyduj: (id, akcja, o) => decyduj(id, akcja, o),

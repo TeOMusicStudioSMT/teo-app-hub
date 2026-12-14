@@ -111,6 +111,71 @@ POST /api/swiaty-katedry/stado/zaproponuj {swiat, pokoj}     (Straż: maszyna; w
 
 **Po v0, każde z osobnym przeglądem:** zrzuty „teraz / po” (tryb `?proba=<id>` w grze z manifestem z trasy mostu, czekanie na `stan === 'gra'` i komplet brył, kadr z góry; sprawdzenie AABB z `window.__gra.elementy`), panel Światów w Hubie, zmiana i usuwanie obiektów.
 
+### 2a. Zrzuty „teraz / po” (pierwszy krok po v0; v2 po przeglądzie złotych rybek 2026-12-14)
+
+**Po co:** 2026-12-14 Suweren dał ✓ z telefonu tylko po to, żeby ZOBACZYĆ efekt — karta w Izbie była samym tekstem,
+a cofnięcie przyszło dopiero po obejrzeniu. Zrzut ma pokazać zmianę PRZED decyzją, na telefonie.
+
+**Co zmienił przegląd (v1 → v2), sprawdzone w kodzie:**
+- **Kadr na zmianę, nie na pokój.** StoL kładzie obrazy obok siebie (`StolEkrany.kt` `weight(1f)`) — każdy ma pół karty.
+  Karczma ma 12 m: rekwizyt 0,6 m na kadrze całego pokoju to kilka punktów. Pierścienie wypadają — zbliżenie mówi więcej.
+- **Manifest w adresie, bez nowej trasy** (jak `przepisJson` Warsztatu): manifest pokoju to ~6 KB po zakodowaniu.
+  v1 miała trasę `…/stado/<id>/manifest`, która w trakcie poprawki nie miałaby skąd wziąć kandydata (`manifestPo`
+  jest w propozycji dopiero przy `do_zgody`). Bez trasy znika też `manifestPrzed` w propozycji: „teraz” = `m` z `praca`.
+- **Sprawdzanie AABB z przeglądarki wypada** (osobny krok: rozmiar bryły liczony z GLB w moście, w `sprawdzZmiane`).
+  Wiązało bezpieczeństwo zmiany z tym, czy Chrome wstał. Zostaje tylko UWAGA na karcie, gdy nowa bryła się nie wczytała.
+- **Mgła wyłączona w kadrze** — Zimowa Nawa ma `mgla 0.25` (`FogExp2`), z kamery nad pokojem zostałaby szara plama.
+- **Tożsamość zrzutu**: stary `dist` zignorowałby nowe parametry i spokojnie dojechał do `stan: 'gra'` z Karczmą
+  z pliku. Gra odsyła `znak` z adresu do `__gra.znak`, warunek go żąda — stara gra = timeout z powodem, nie złe zdjęcie.
+- **Wyścig**: `stan: 'gra'` i licznik brył są ustawiane w każdej klatce, `__gra.elementy` dopiero po `pokoj.gotowe`.
+  Warunek czeka na `elementy`.
+- Lokalna strona gry DOSTAJE bryły ze Składnicy (sprawdzone: `GET /api/skladnica/plik/…` z Referer `/apki/…` = 200).
+  Komentarz w `WarsztatStada.js` („gra pod puppeteerem nie dostaje /api”) dotyczy Teterhii, nie tej gry.
+
+**Gra (`_OtakOs_Apki/swiaty-katedry`; `npm run build` robi ten krok — most serwuje `dist` pod `/apki/swiaty-katedry/`):**
+- `?probaJson=<manifest>&znak=<tekst ≤ 40>` — manifest z adresu zamiast z pliku; ten sam `oczyscManifest`, zły = ekran
+  błędu (`stan: 'blad'`). Świat i pokój brane z manifestu (`swiat.json` i `dialogi.json` dalej z plików świata).
+  `__gra.znak = znak`. Bez `probaJson` gra działa jak dziś.
+- `?kadr=<x>,<z>,<r>` — stała kamera: cel (x, 1, z), `yaw` 0, `pitch` 55°, odległość tak, by koło o promieniu `r`
+  mieściło się w pionie kadru przy FOV 55° (`d = r / sin(27,5°)`, min. 3 m); bez podążania za graczem, bez mgły, HUD,
+  podpowiedzi i komunikaty ukryte; gracz zostaje (skala). Sterowanie wyłączone.
+- Koniec ładowania: `__gra.stan === 'blad'` albo (`stan === 'gra'` i `Array.isArray(__gra.elementy)` i
+  `bryly.gotowe + bryly.bledy.length === bryly.wszystkie`).
+
+**Most:**
+- `AppStudio.zrzutGry(id, { zapytanie, plik, warunek?, czekajMax? = 30 000, zwrocStan? })` — `warunek` = wyrażenie
+  dla `waitForFunction` (domyślnie `!!window.__gra`, Warsztat bez zmian); `zwrocStan: true` → `{ plik, gra }`
+  (domyślnie dalej sama ścieżka); `__gra.stan === 'blad'` → wyjątek z `__gra.bledy`, bez zdjęcia ekranu błędu.
+- `StadoSwiatow` (cfg `zrzut`, w moście `AppStudio.zrzutGry('swiaty-katedry', …)`, `czekajMax` 120 000):
+  RAZ, po przejściu walidacji i spójności (po pętli poprawek, przed `do_zgody`) — dwa zrzuty, „teraz” (`m`) i „po”
+  (`manifestPo`), z tym samym `kadr`: środek i promień z pozycji nowych obiektów i świateł + 1,5 m marginesu,
+  `r` ≥ 2,5 m. Znak = `<id>-teraz` / `<id>-po`.
+- Karta Izby: `obrazy: [teraz, po]` (filtr `existsSync`, jak Warsztat), w opisie „podgląd: teraz → po (zbliżenie na
+  zmianę)”; nowa bryła w `bryly.bledy` zrzutu „po” → dopisek „⚠ bryła X nie wczytała się — w grze będzie ramka”.
+- Zrzut padł (brak puppeteera, brak `dist`, timeout, `stan: 'blad'`) = karta BEZ obrazów, z powodem (`uwagaZrzutu`);
+  propozycja i tak idzie do Izby (zrzut to podgląd, nie bramka).
+- Pliki `_OtakOs_Wymiar/stado-swiatow/zrzuty/<id>-teraz.png` i `<id>-po.png` (960×640) zostają z propozycją
+  (jak w Warsztacie; ~100 KB, bez sprzątania w v0).
+- Czas: propozycja jest w `robi` także na czas zrzutów (bramka „jedna naraz” trzyma). Chrome nie jest szeregowany
+  z innymi użytkownikami puppeteera (Warsztat, PDF-y Jasona) — rzadkie, przyjęte. Mierzymy na Karczmie i Zimowej Nawie.
+
+**Testy:** most — atrapa `zrzut`: dwa wywołania z tym samym `kadr`, znak w warunku, `probaJson` niesie manifest
+„teraz”/„po”, karta ma 2 obrazy; zrzut rzuca → karta bez obrazów z powodem; bryła w `bledy` → dopisek; pętla poprawek
+nie woła zrzutu; `zrzutGry` dalej oddaje ścieżkę bez `zwrocStan` (Warsztat). Funkcja kadru (`kadrZmiany`) czysta,
+testowana wprost. Gra nie ma uprzęży testów — tryb próby sprawdzany prawdziwym zrzutem z mostu.
+Na żywo (miara celu): propozycja na Karczmie z prawdziwymi zrzutami → czy rekwizyt widać na telefonie bez powiększania.
+
+**Poza zakresem:** AABB/rozmiar bryły z GLB (osobny krok), pierścienie, zrzuty w Hubie (panel Światów), porównanie pikseli.
+
+**✅ Zbudowane 2026-12-14.** Gra: `probaJson`/`kadr`/`znak` w `src/main.ts`; most: `zrzutGry {warunek, czekajMax, zwrocStan}`,
+`StadoSwiatow` (`kadrZmiany`, `warunekZrzutu`, para zrzutów po walidacji, jedno ponowienie przy zerwanym Chrome).
+Zmierzone (samo zdjęcie, SwiftShader 960×640): Karczma 5,7–6,0 s, Zimowa Nawa 7,4 s, Komnata 10,8 s — komplet brył
+w każdym. Na żywym moście: propozycja z modelem i dwoma zrzutami 29 s, karta Izby `obrazy: 2`, trasa obrazu 200.
+**Lekcje:** (1) pierwszy zrzut w moście padł raz „Target closed” przy zdjęciu, następne 3 przeszły — stąd ponowienie;
+przyczyny nie znam. (2) Kadr „na zmianę” bywa całym pokojem: Paleta rozrzuca rzeczy po kątach (−5…3,5 m), więc r ≈ 6 m
+i mała rzecz (mapy 0,1 m) to kreska — ale szafę 1,8 m wstawioną tuż przy postaci widać od razu, i o to chodziło.
+Czy wystarcza na telefonie — ocena Suwerena w StoL. NIE było: oglądu na telefonie.
+
 **Rodzaje zadań, wdrażane po kolei:**
 1. **upiększanie**: rekwizyty i światła z istniejących brył Składnicy, bez GPU (etap 1),
 2. **skarby i sekrety**: nowa bryła z Fabryki 3D do Składnicy, potem ukrycie w pokoju (etap 2, GPU, kolejka),

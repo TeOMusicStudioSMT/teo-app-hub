@@ -17079,6 +17079,8 @@ const PokojeSwiatow = utworzPokoje({ katalogGry: path.join(APKI_DIR, 'swiaty-kat
 // świata → 📥 Izba zgód (źródło `swiaty`, ✓/✕ także z telefonu) → ✓ = PokojeSwiatow.zapisz z bazaWersji (jedyna droga zapisu).
 // ⚠️ Trasy Stada PRZED trasami pokojów — inaczej GET /api/swiaty-katedry/:swiat/:pokoj przesłoni /stado/propozycje.
 const StadoSwiatow = utworzStadoSwiatow({ katalog: path.join(ANTIGRAVITY_DIR, 'stado-swiatow'), pokoje: PokojeSwiatow, skladnica: SKLADNICA_DIR,
+    // 📸 zrzuty „teraz / po” (§2a): gra pod SwiftShaderem, Zimowa Nawa ma 1,26 mln trójkątów — stąd 120 s
+    zrzut: ({ zapytanie, plik, warunek }) => AppStudio.zrzutGry('swiaty-katedry', { zapytanie, plik, warunek, czekajMax: 120_000, zwrocStan: true }),
     pisz: async ({ system, prompt, model }) => (await piszModelem(model, system, prompt, { json: true })).tekst,
     model: (agent) => TrybKatedry.modelDla(ModeleAgentow.modelZPamieci(agent) || modelMechanika()),
     karta: async (agent) => (await Persony.karta(agent))?.tresc ?? null,

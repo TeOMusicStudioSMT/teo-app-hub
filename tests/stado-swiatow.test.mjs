@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import express from 'express';
 import { utworzPokoje, zamontujTrasyPokojow } from '../services/PokojeSwiatow.js';
-import { utworzStadoSwiatow, zamontujTrasyStada, zastosujZmiane, sprawdzZmiane, LIMITY_ZMIANY, przyklad, idDoGry } from '../services/StadoSwiatow.js';
+import { utworzStadoSwiatow, zamontujTrasyStada, zastosujZmiane, sprawdzZmiane, LIMITY_ZMIANY, przyklad, idDoGry, kadrZmiany, warunekZrzutu } from '../services/StadoSwiatow.js';
 import { oczyscManifest } from '../services/SwiatyKatedry.js';
 
 const GRA_PRAWDZIWA = path.resolve(process.cwd(), '..', '_OtakOs_Apki', 'swiaty-katedry');
@@ -28,7 +28,7 @@ const dobra = () => ({
     uzasadnienie: 'Pusty kąt przy ścianie prosił się o beczkę, a statek w butelce mówi, że to karczma żeglarzy.',
 });
 
-async function przygotuj(t, { odpowiedzi = [], wyklute = true, kartaZajeta = null, bezSkladnicy = false, teraz = () => Date.UTC(2026, 11, 14, 12) } = {}) {
+async function przygotuj(t, { odpowiedzi = [], wyklute = true, kartaZajeta = null, bezSkladnicy = false, zrzut = undefined, teraz = () => Date.UTC(2026, 11, 14, 12) } = {}) {
     const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'stado-swiatow-'));
     t.after(() => fs.rm(tmp, { recursive: true, force: true }));
     const gra = path.join(tmp, 'gra'), skladnica = path.join(tmp, 'skladnica');
@@ -51,6 +51,7 @@ async function przygotuj(t, { odpowiedzi = [], wyklute = true, kartaZajeta = nul
         pisz: async (z) => { zapytania.push(z); const o = kolejka.shift(); return typeof o === 'string' ? o : JSON.stringify(o); },
         model: () => 'atrapa:1', karta: async () => 'Jesteś Paleta.', czyWyklute: async () => wyklute,
         kartaZajeta: async () => kartaZajeta,
+        zrzut,
         liczTrojkaty: async (p) => (p.includes(`${path.sep}ciezka${path.sep}`) ? 400_000 : p.includes('scena-tanca') ? 528_000 : 7_000),
     });
     return { tmp, gra, pokoje, S, zapytania, plikPokoju: path.join(gra, 'public', 'swiaty', 'one-jo-puso', 'pokoje', 'karczma.json') };
@@ -253,3 +254,66 @@ test('trasy HTTP: Stado przed pokojami, zaproponuj → propozycje → ✓', opcj
     [st, o] = await zadaj('GET', '/one-jo-puso/karczma');
     assert.equal(o.wersja, lista.propozycje[0].bazaWersji + 1, 'trasa pokoju dalej działa');
 });
+
+test('kadr zrzutu: środek i promień z nowych rzeczy + margines, r ≥ 2,5; bez pozycji = brak kadru', () => {
+    assert.deepEqual(kadrZmiany(dobra()), { x: 0, z: 0, r: 6.6 });   // -5..5 i -1..1 → środek 0,0; najdalej √26 ≈ 5,1 + 1,5
+    assert.deepEqual(kadrZmiany({ dodaj: { obiekty: [{ poz: [2, 0, -3] }] } }), { x: 2, z: -3, r: 2.5 });
+    assert.equal(kadrZmiany({ dodaj: {} }), null);
+    const w = warunekZrzutu('s-0000abcd-po');
+    const ocen = (gra) => { globalThis.window = { __gra: gra }; try { return eval(w); } finally { delete globalThis.window; } };
+    const gotowa = { znak: 's-0000abcd-po', stan: 'gra', elementy: [], bryly: { gotowe: 1, wszystkie: 2, bledy: ['x: 404'] } };
+    assert.equal(ocen(gotowa), true);
+    assert.equal(ocen({ ...gotowa, znak: null }), false, 'stara gra bez znaku = czekamy do limitu, nie zdjęcie Karczmy z pliku');
+    assert.equal(ocen({ ...gotowa, elementy: undefined }), false, 'obrysy jeszcze nie gotowe');
+    assert.equal(ocen({ ...gotowa, bryly: { gotowe: 0, wszystkie: 2, bledy: [] } }), false);
+    assert.equal(ocen({ znak: 's-0000abcd-po', stan: 'blad' }), true, 'ekran błędu kończy czekanie od razu');
+});
+
+test('zrzuty „teraz / po”: raz, po walidacji, ten sam kadr, manifest w adresie → 2 obrazy na karcie Izby', opcje, async (t) => {
+    const wolania = [];
+    const zrzut = async (o) => {
+        wolania.push(o);
+        await fs.mkdir(path.dirname(o.plik), { recursive: true });
+        await fs.writeFile(o.plik, 'png');
+        return { plik: o.plik, gra: { stan: 'gra', bryly: { gotowe: 1, wszystkie: 2, bledy: o.plik.endsWith('-po.png') ? ['statek-w-butelce: 404'] : [] } } };
+    };
+    const z = dobra(); z.dodaj.obiekty[0].poz = [0, 0, 3.4];   // pierwsza zła → poprawka; zrzut dopiero po dobrej
+    const { S } = await przygotuj(t, { odpowiedzi: [z, dobra()], zrzut });
+    const p = await S.zaproponuj({ swiat: 'one-jo-puso', pokoj: 'karczma', czekaj: true });
+    assert.equal(p.stan, 'do_zgody', p.powod);
+    assert.equal(wolania.length, 2, 'pętla poprawek nie woła zrzutu');
+    const q = wolania.map((w) => new URLSearchParams(w.zapytanie));
+    assert.deepEqual(q.map((x) => x.get('kadr')), ['0,0,6.6', '0,0,6.6']);
+    assert.deepEqual(q.map((x) => x.get('znak')), [`${p.id}-teraz`, `${p.id}-po`]);
+    assert.equal(JSON.parse(q[0].get('probaJson')).obiekty.length, 13, '„teraz” = pokój z dysku');
+    assert.equal(JSON.parse(q[1].get('probaJson')).obiekty.length, 15, '„po” = manifest propozycji');
+    assert.ok(wolania[1].warunek.includes(`${p.id}-po`));
+    assert.ok(wolania[0].zapytanie.length < 20_000, `adres ${wolania[0].zapytanie.length} znaków`);
+    const [karta] = await S.zrodloIzby.czekajace();
+    assert.equal(karta.obrazy.length, 2);
+    assert.match(karta.opis, /podgląd: teraz → po/);
+    assert.match(karta.opis, /⚠ bryła statek-w-butelce nie wczytała się/);
+});
+
+test('zerwany Chrome („Target closed”) → jedno ponowienie i obrazy są', opcje, async (t) => {
+    let n = 0;
+    const zrzut = async (o) => {
+        if (n++ === 0) throw new Error('Protocol error (Page.captureScreenshot): Target closed');
+        await fs.mkdir(path.dirname(o.plik), { recursive: true }); await fs.writeFile(o.plik, 'png');
+        return { plik: o.plik, gra: { bryly: { bledy: [] } } };
+    };
+    const { S } = await przygotuj(t, { odpowiedzi: [dobra()], zrzut });
+    await S.zaproponuj({ swiat: 'one-jo-puso', pokoj: 'karczma', czekaj: true });
+    assert.equal(n, 3);
+    assert.equal((await S.zrodloIzby.czekajace())[0].obrazy.length, 2);
+});
+
+test('zrzut padł → karta bez obrazów, z powodem; propozycja i tak w Izbie', opcje, async (t) => {
+    const { S } = await przygotuj(t, { odpowiedzi: [dobra()], zrzut: async () => { throw new Error('gra nie doszła do zdjęcia w 120 s'); } });
+    const p = await S.zaproponuj({ swiat: 'one-jo-puso', pokoj: 'karczma', czekaj: true });
+    assert.equal(p.stan, 'do_zgody');
+    const [karta] = await S.zrodloIzby.czekajace();
+    assert.deepEqual(karta.obrazy, []);
+    assert.match(karta.opis, /bez podglądu: gra nie doszła do zdjęcia/);
+});
+
