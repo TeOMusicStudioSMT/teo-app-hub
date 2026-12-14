@@ -14,7 +14,7 @@ export const FORMAT = 'pokoj-1';
 export const LIMITY = Object.freeze({
     bokMin: 2, bokMax: 60, wysMin: 2, wysMax: 30,
     swiatel: 12, obiektow: 60, skarbow: 20, mocMax: 20, zasiegMax: 100,
-    nazwa: 60, tekst: 400, bledow: 20, wersjaMax: 1_000_000,
+    nazwa: 60, tekst: 400, bledow: 20, wersjaMax: 1_000_000, pozycjiMax: 8,
     wymaga: 6, odpowiedzi: 5, odpowiedz: 60,
     ekspozycjaMin: 0.3, ekspozycjaMax: 3,
 });
@@ -22,7 +22,7 @@ export const KSZTALTY = Object.freeze(['skrzynia', 'beczka', 'stol', 'lawa', 'la
 /** 🎨 Motyw (wygląd B): z czego jest skorupa pokoju — bliźniak MATERIALY w manifest.ts gry. */
 export const MATERIALY = Object.freeze(['gladka', 'deski', 'kamien', 'tynk']);
 export const RODZAJE_SWIATLA = Object.freeze(['otoczenie', 'polkula', 'punkt', 'kierunkowe']);
-export const RODZAJE_AKCJI = Object.freeze(['dialog', 'opis', 'przejscie', 'wskazowka', 'zagadka']);
+export const RODZAJE_AKCJI = Object.freeze(['dialog', 'opis', 'przejscie', 'wskazowka', 'zagadka', 'pokretlo']);
 
 const ID = /^[a-z0-9][a-z0-9-]{0,47}$/;
 const KOLOR = /^#[0-9a-fA-F]{6}$/;
@@ -47,6 +47,7 @@ export const POLA = {
         przejscie: ['rodzaj', 'pokoj', 'swiat', 'wymaga', 'zamkniete'],
         wskazowka: ['rodzaj', 'tytul', 'tekst', 'obraz', 'wymaga', 'zamkniete', 'daje'],
         zagadka: ['rodzaj', 'pytanie', 'odpowiedzi', 'podpowiedz', 'po', 'wymaga', 'zamkniete', 'daje'],
+        pokretlo: ['rodzaj', 'pozycje', 'dobra', 'start', 'po', 'wymaga', 'zamkniete', 'daje'],
     },
 };
 
@@ -218,6 +219,25 @@ export function oczyscManifest(surowy) {
             if (!w.daje) blad(`${g}.daje`, 'zagadka musi coś dawać (flagę), inaczej nic nie otwiera');
             return { rodzaj, pytanie, odpowiedzi: odp, podpowiedz: tekst(v.podpowiedz, `${g}.podpowiedz`, LIMITY.tekst, ''), po: tekst(v.po, `${g}.po`, LIMITY.tekst, ''), ...w };
         }
+        if (rodzaj === 'pokretlo') {
+            // 🔁 obracana rzecz (§5): klik = następna pozycja; flaga `daje` jest tylko w pozycji `dobra` i znika po obróceniu dalej
+            pola(v, POLA.akcja.pokretlo, g);
+            const poz = Array.isArray(v.pozycje) ? v.pozycje : [];
+            if (poz.length < 2 || poz.length > LIMITY.pozycjiMax) blad(`${g}.pozycje`, `lista od 2 do ${LIMITY.pozycjiMax} nazw położeń`);
+            const pozycje = poz.slice(0, LIMITY.pozycjiMax).map((p, i) => tekst(p, `${g}.pozycje[${i}]`, LIMITY.nazwa));
+            if (pozycje.some((p) => !p)) blad(`${g}.pozycje`, 'pusta nazwa położenia');
+            const indeks = (x, pole, dom) => {
+                if (x === undefined || x === null) return dom;
+                if (!Number.isInteger(x) || x < 0 || x >= Math.max(pozycje.length, 1)) { blad(`${g}.${pole}`, `numer położenia od 0 do ${Math.max(pozycje.length - 1, 0)}`); return dom; }
+                return x;
+            };
+            const dobra = indeks(v.dobra, 'dobra', 0), start = indeks(v.start, 'start', 0);
+            if (v.dobra === undefined || v.dobra === null) blad(`${g}.dobra`, 'pokrętło musi mieć dobre położenie');
+            else if (dobra === start) blad(`${g}.start`, 'pokrętło zaczyna w dobrym położeniu — nie ma czego ustawiać');
+            const w = wspolne();
+            if (!w.daje) blad(`${g}.daje`, 'pokrętło musi coś dawać (flagę), inaczej nic nie otwiera');
+            return { rodzaj, pozycje, dobra, start, po: tekst(v.po, `${g}.po`, LIMITY.tekst, ''), ...w };
+        }
         blad(`${g}.rodzaj`, `jeden z: ${RODZAJE_AKCJI.join(', ')}`);
         return null;
     };
@@ -334,6 +354,16 @@ export function sprawdzLancuch({ start, pokoje }) {
         if (!brak.length) continue;
         const nigdzie = brak.filter((f) => !dawane.has(f));
         problemy.push(`${id}/${o.id}: wymaga ${brak.map((f) => `„${f}”`).join(', ')}, a tego nie da się zdobyć${nigdzie.length ? ` (${nigdzie.map((f) => `„${f}”`).join(', ')} nic nie daje)` : ' (daje to coś, do czego gracz nie dojdzie)'}`);
+    }
+    // 🔁 flagę pokrętła obrót zabiera — gdyby dawało ją też coś innego, gracz traciłby ją obracając gałkę
+    const zPokretla = new Map();
+    for (const [id, m] of pokoje) for (const o of m.obiekty) if (o.akcja?.rodzaj === 'pokretlo') {
+        if (zPokretla.has(o.akcja.daje)) problemy.push(`${id}/${o.id}: flagę „${o.akcja.daje}” daje już pokrętło ${zPokretla.get(o.akcja.daje)}`);
+        else zPokretla.set(o.akcja.daje, `${id}/${o.id}`);
+    }
+    for (const [id, m] of pokoje) {
+        for (const o of m.obiekty) if (o.akcja?.daje && o.akcja.rodzaj !== 'pokretlo' && zPokretla.has(o.akcja.daje)) problemy.push(`${id}/${o.id}: daje „${o.akcja.daje}”, a tę flagę zabiera obrót pokrętła ${zPokretla.get(o.akcja.daje)}`);
+        for (const s of m.skarby) if (s.daje && zPokretla.has(s.daje)) problemy.push(`${id}/${s.id}: daje „${s.daje}”, a tę flagę zabiera obrót pokrętła ${zPokretla.get(s.daje)}`);
     }
     // `znikaPo` flagą, której nic nie daje = rzecz nigdy nie zniknie (zwykle literówka w nazwie flagi)
     for (const [id, m] of pokoje) for (const o of m.obiekty) {

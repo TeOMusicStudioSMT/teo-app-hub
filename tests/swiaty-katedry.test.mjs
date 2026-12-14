@@ -86,6 +86,11 @@ const ZLE = {
     'śnieg poza zakresem': [zmien((m) => { m.motyw = { snieg: 1.5 }; }), 'motyw.snieg: poza zakresem 0…1'],
     'nieznany kształt zimowy': [zmien((m) => { m.obiekty[0].ksztalt = 'sopel'; }), 'obiekty[0].ksztalt'],
     'znikaPo z polską literą': [zmien((m) => { m.obiekty[0].znikaPo = 'lód'; }), 'obiekty[0].znikaPo'],
+    'pokrętło zaczyna w dobrym położeniu': [zmien((m) => { m.obiekty[0].akcja = { ...{ rodzaj: 'pokretlo', pozycje: ['północ', 'wschód', 'południe', 'zachód'], start: 0, dobra: 2, daje: 'ustawiony' }, start: 2 }; }), 'obiekty[0].akcja.start'],
+    'pokrętło z jednym położeniem': [zmien((m) => { m.obiekty[0].akcja = { ...{ rodzaj: 'pokretlo', pozycje: ['północ', 'wschód', 'południe', 'zachód'], start: 0, dobra: 2, daje: 'ustawiony' }, pozycje: ['tylko'], dobra: 0, start: 0 }; }), 'obiekty[0].akcja.pozycje'],
+    'pokrętło bez flagi': [zmien((m) => { const a = { ...{ rodzaj: 'pokretlo', pozycje: ['północ', 'wschód', 'południe', 'zachód'], start: 0, dobra: 2, daje: 'ustawiony' } }; delete a.daje; m.obiekty[0].akcja = a; }), 'obiekty[0].akcja.daje'],
+    'pokrętło: dobre położenie poza listą': [zmien((m) => { m.obiekty[0].akcja = { ...{ rodzaj: 'pokretlo', pozycje: ['północ', 'wschód', 'południe', 'zachód'], start: 0, dobra: 2, daje: 'ustawiony' }, dobra: 4 }; }), 'obiekty[0].akcja.dobra'],
+    'pokrętło bez dobrego położenia': [zmien((m) => { const a = { ...{ rodzaj: 'pokretlo', pozycje: ['północ', 'wschód', 'południe', 'zachód'], start: 0, dobra: 2, daje: 'ustawiony' } }; delete a.dobra; m.obiekty[0].akcja = a; }), 'obiekty[0].akcja.dobra'],
 };
 
 test('mały pokój przechodzi i dostaje wartości domyślne', () => {
@@ -137,6 +142,29 @@ test('❄️ Nawa: śnieg 0 znika, kształty zimowe, znikaPo tylko gdy podane; �
     assert.ok(!('snieg' in oczyscManifest(zmien((m) => { m.motyw = { snieg: 0 }; })).manifest.motyw), 'śnieg 0 znika — Karczma ma ten sam JSON');
     const l = sprawdzLancuch({ start: w.manifest.id, pokoje: new Map([[w.manifest.id, w.manifest]]) });
     assert.ok(l.problemy.some((p) => p.includes('lod: znika po „runy-stopione”')), l.problemy.join('\n'));
+});
+
+test('🔁 pokrętło: kanoniczne, łańcuch je liczy; flaga pokrętła dawana też gdzie indziej = problem', () => {
+    const pok = (id, daje, x) => ({ id, ksztalt: 'kula', poz: [x, 0, 0], wysokosc: 0.5, akcja: { ...{ rodzaj: 'pokretlo', pozycje: ['północ', 'wschód', 'południe', 'zachód'], start: 0, dobra: 2, daje: 'ustawiony' }, daje } });
+    const w = oczyscManifest(zmien((m) => {
+        m.obiekty.push(pok('p1', 'p1-ok', -1), pok('p2', 'p2-ok', 1));
+        m.obiekty.push({ id: 'wlaz', ksztalt: 'plyta', poz: [0, 0, -3.9], wysokosc: 2, akcja: { rodzaj: 'opis', tekst: 'otwarte', wymaga: ['p1-ok', 'p2-ok'], zamkniete: 'zamknięte', daje: 'wlaz' } });
+    }));
+    assert.equal(w.ok, true, w.bledy.join('\n'));
+    const a = w.manifest.obiekty.find((o) => o.id === 'p1').akcja;
+    assert.deepEqual(a, { rodzaj: 'pokretlo', pozycje: ['północ', 'wschód', 'południe', 'zachód'], dobra: 2, start: 0, po: '', daje: 'p1-ok' });
+    assert.deepEqual(oczyscManifest(w.manifest).manifest, w.manifest, 'kanoniczny');
+    const l = sprawdzLancuch({ start: w.manifest.id, pokoje: new Map([[w.manifest.id, w.manifest]]) });
+    assert.deepEqual(l.problemy, []);
+    assert.ok(l.flagi.includes('wlaz'));
+    // ta sama flaga z drugiego pokrętła i ze skarbu: obrót by ją zabierał
+    const zle = oczyscManifest(zmien((m) => {
+        m.obiekty.push(pok('p1', 'wspolna', -1), pok('p2', 'wspolna', 1));
+        m.obiekty.push({ id: 'kartka', ksztalt: 'kula', poz: [0, 0, 2], wysokosc: 0.3, akcja: { rodzaj: 'opis', tekst: 'x', daje: 'wspolna' } });
+    })).manifest;
+    const lz = sprawdzLancuch({ start: zle.id, pokoje: new Map([[zle.id, zle]]) });
+    assert.ok(lz.problemy.some((p) => p.includes('p2: flagę „wspolna” daje już pokrętło')), lz.problemy.join('\n'));
+    assert.ok(lz.problemy.some((p) => p.includes('kartka: daje „wspolna”, a tę flagę zabiera obrót pokrętła')), lz.problemy.join('\n'));
 });
 
 test('🗝️ odpowiedź: bez wielkich liter, polskich znaków i nadmiarowych spacji', () => {
