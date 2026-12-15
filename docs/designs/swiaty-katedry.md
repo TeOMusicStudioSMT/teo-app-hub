@@ -176,6 +176,20 @@ przyczyny nie znam. (2) Kadr „na zmianę” bywa całym pokojem: Paleta rozrzu
 i mała rzecz (mapy 0,1 m) to kreska — ale szafę 1,8 m wstawioną tuż przy postaci widać od razu, i o to chodziło.
 Czy wystarcza na telefonie — ocena Suwerena w StoL. NIE było: oglądu na telefonie.
 
+### 2b. Obrys brył z GLB ✅ (2026-12-14, wynik przeglądu §2a)
+
+Stado sprawdzało tylko ŚRODEK nowej rzeczy; szafa 1,8 m (2,6 × 1,9 m na podłodze) przeszła, choć weszła w stół kapitana
+i dotykała kapitana. Teraz `bledyMiejsca` (jedna funkcja dla `sprawdzZmiane` i wzoru w prompcie) liczy prostokąt na
+podłodze jak gra: bryła — `GlbTekstury.obrysGlb` (narożniki min/max akcesorów POSITION przez macierze węzłów sceny,
+z dekwantyzacją; bez min/max = null = odmowa „wybierz inną”), kształt — `OBRYS_KSZTALTOW` (bliźniak `ksztalty.ts`);
+skala równa do `wysokosc`, obrót w STOPNIACH. Reguły (`LIMITY_ZMIANY`): krawędź ≥ 0,05 m od ściany, ≥ 0,6 m od startu,
+≥ 0,3 m od postaci/drzwi/rzeczy do oglądania, nie wchodzi (> 5 cm) w istniejące ani w inne nowe rzeczy, nie sięga sufitu.
+Komunikat niesie rozmiar („ma 3,96 × 0,96 m na podłodze i wchodzi w ścianę o 0,53 m”), prompt — rozmiary kształtów i brył.
+**Sprawdzone:** obrys mostu vs `__gra.elementy` gry w trzech pokojach (49 elementów, obroty 25°/−30°/180°) — ≤ 3 cm,
+poza `plyta` (most o 9 cm grubszy, ostrożniej). Przyjęta szafa `s-e78a606a` — nowe reguły ją odrzucają. Na żywo:
+propozycja z tablicą 3,96 m odpadła z rozmiarem w powodzie, następna przeszła po poprawce.
+**Przy okazji:** prompt mówił „obrot w radianach”, a gra liczy STOPNIE (wzór dawał `1.57` = 1,57°) — poprawione.
+
 **Rodzaje zadań, wdrażane po kolei:**
 1. **upiększanie**: rekwizyty i światła z istniejących brył Składnicy, bez GPU (etap 1),
 2. **skarby i sekrety**: nowa bryła z Fabryki 3D do Składnicy, potem ukrycie w pokoju (etap 2, GPU, kolejka),
@@ -233,3 +247,51 @@ Czy wystarcza na telefonie — ocena Suwerena w StoL. NIE było: oglądu na tele
 - przebieg nocny,
 - wejście do Karczmy z mapy One Jo-Puso,
 - pamięć gustu z powodów ✕.
+
+## 3. Escape Room — mechanika ✅ (2026-12-14, Suweren: „7-pokojowy Escape Room”, „Najpierw mechanika”)
+
+Wygląd z obrazu Nano Banana = wzór klimatu, NIE tekstura (rzut z kamery psuje się przy ruchomej kamerze, wpala
+postacie i światło, a napisy AI są zmyślone) → plan B (PBR + latarnie + plansze z napisem z manifestu) — osobny krok.
+
+**Dane (bliźniak walidatora gra/most):** akcje `wskazowka {tytul, tekst, obraz: obrazy/<plik>}` i
+`zagadka {pytanie, odpowiedzi ≤ 5, podpowiedz, po, daje (obowiązkowe)}`; każda akcja może mieć `wymaga` (≤ 6 flag)
+i `zamkniete` (tekst przy zamkniętym, tylko z `wymaga`), `daje` mają dialog/opis/wskazówka/zagadka i skarb
+(przejście nie). Puste pola znikają — stare pokoje mają ten sam kanoniczny JSON. Odpowiedź: `naOdpowiedz`
+(bez wielkich liter, polskich znaków, nadmiarowych spacji) — jawnie w JSON-ie, to gra lokalna.
+**Gra:** flagi świata w przeglądarce (`swiaty-katedry:flagi:<świat>`, `flagi.ts`), karta 2D (`karta.ts`: obraz,
+tekst, pole odpowiedzi, 💡, Esc/Enter), 🔒 na podpowiedzi i komunikat `zamkniete`, HUD „🗝️ Odkrycia”, „↺ Od nowa”
+(flagi + skarby świata). Próba Stada (zrzuty) zaczyna bez flag i nic nie zapisuje.
+**Most:** `sprawdzLancuch` (czysta: od pokoju startowego zbiera flagi do skutku) → `PokojeSwiatow.zapisz` odmawia
+400, gdy zmiana dokłada zagadkę bez wyjścia (stare usterki nie blokują niezwiązanych zmian), cofnięcie mówi to w
+`uwagi`; spójność sprawdza obraz wskazówki; `GET /api/swiaty-katedry/lancuch/:swiat`. Stado nie dodaje akcji,
+a rzeczy z akcją (też zagadki) omija z odstępem.
+**Karczma v8 (SZKIC treści Klaudiusza, do oceny Suwerena):** mapa na stole kapitana (3 latarnie) + burta modelu
+statku (4 nacięcia) → szuflada pod ladą, szyfr 34 → klucz z kotwicą → Drzwi na Pokład (opis: Pokład czeka jako
+następny pokój). Przejście z ręki w przeglądarce: zamknięte → wskazówki → zła/dobra odpowiedź z klawiatury →
+drzwi, flagi po przeładowaniu, „Od nowa”. **Uwaga:** klik-ruch idzie prosto (bez omijania) — przy ladzie stoi
+Wiesio, przy stole kapitana ława; gracz obchodzi WASD. Testowe `?test`: `__gra.podejdz|idzNa|odpowiedz|zamknijKarte`.
+**Dalej:** treść 7 pokoi (Suweren), wygląd B, ewentualnie szukanie drogi przy kliku.
+
+## 4. Wygląd B — Karczma jako wzorzec ✅ (2026-12-14, Suweren: „Wygląd B (Hybryda PBR)… wzorcem pod pozostałe 6 pokoi”)
+
+Render Nano Banana (`_OtakOs_Assety/budowle/karczma wnetrze.jpeg`) = wzór klimatu; nic z niego nie jest rzutowane.
+**Manifest `motyw`** (bliźniak gra/most, opcjonalny — brak = stary gładki wygląd, stare pokoje bez zmian w JSON):
+`{podloga, sciany: gladka|deski|kamien|tynk, cokol: materiał|null, cokolWys, belki, cienie, ekspozycja 0,3–3}`.
+Kolory zostają w `wyglad` — motyw mówi, Z CZEGO jest pokój. Światło `punkt` może mieć `latarnia: true` (oprawa
+z płomieniem, ramię do ściany albo łańcuch do sufitu, migotanie, cień przy `cienie`). Kształt `tablica` (1,5 × 1
+× wysokość) = plansza na ścianie: tytuł wskazówki (albo nazwa) + jej tekst na pergaminie (`plansza.ts`) — ten sam
+obraz na ścianie i w karcie „Przeczytaj” (szersza karta, bez powtórzonego tekstu; `alt` niesie całą treść).
+**Gra:** `tekstury.ts` — tekstury PBR liczone na płótnie z ziarna (barwa sRGB, szorstkość, bump; 2 × 2 m na płytkę,
+UV w metrach): deski (styki, słoje, sęki, plamy), kamień (bloki, zaprawa, mech), tynk. Proste kształty z drewna
+dostają fakturę desek. Ściana = grupa (płaszczyzny + belki z grubością) chowana, gdy kamera widzi ją od zewnątrz
+(`pokoj.aktualizuj`), bo belki bliskiej ściany zasłaniałyby pokój. Cienie: PCF soft, 512 px na latarnię.
+**Karczma v10:** deski + kamienny cokół 1 m + belki, 5 latarni (cienie), 3 tablice: Mapa Wyspy Piratów,
+Znaki i Klucze, List gończy (treść = szkic Klaudiusza, flag nie dają; łańcuch v8 nietknięty, `problemy: []`).
+List gończy przesunięty w v10 — ukryta Nuta Sosu stała bliżej i zabierała mu [E].
+**Zrzuty przed / po:** `docs/designs/swiaty-katedry-zrzuty/karczma-przed-po-{gora,gracz}.png` (puppeteer, 1280×800).
+**Dla pokoi 2–7:** skopiuj blok `motyw` i latarnie, zmień materiały i kolory `wyglad` (Zimowa Nawa: kamień +
+tynk, chłodne latarnie, mgła; Ładownia: deski bez cokołu; itd.). Uwaga: `room6.jpeg` i `room7.jpeg` w `budowle/`
+to TEN SAM plik (bajt w bajt) — jednego obrazu brakuje.
+**Uczciwie:** tekstury są proceduralne (nie skany); wydajność na słabym telefonie niesprawdzona (5 cieni punktowych
+= 30 przebiegów cienia na klatkę — przy problemach `cienie: false`).
+

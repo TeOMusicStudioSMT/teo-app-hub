@@ -21,7 +21,7 @@ import fs from 'fs/promises';
 import fsSync from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { oczyscManifest } from './SwiatyKatedry.js';
+import { oczyscManifest, sprawdzLancuch } from './SwiatyKatedry.js';
 
 const TU = path.dirname(fileURLToPath(import.meta.url));
 const ID = /^[a-z0-9][a-z0-9-]{0,47}$/;
@@ -111,10 +111,16 @@ export function utworzPokoje(cfg = {}) {
                 const d = dialogi[a.dialog];
                 if (!d?.wezly?.[d.start]) bledy.push(`obiekt ${o.id}: dialogu „${a.dialog}” nie ma w dialogi.json świata ${m.swiat} (albo brak węzła startowego)`);
             }
-            if (a?.rodzaj === 'przejscie') {
-                const cel = `${a.swiat ?? m.swiat}/${a.pokoj}`;
-                const samDoSiebie = (a.swiat ?? m.swiat) === m.swiat && a.pokoj === m.id;
-                if (!samDoSiebie && !fsSync.existsSync(pPokoju(a.swiat ?? m.swiat, a.pokoj))) bledy.push(`obiekt ${o.id}: przejście do pokoju, którego nie ma (${cel})`);
+            if (a?.rodzaj === 'wskazowka' && a.obraz && !fsSync.existsSync(path.join(pSwiata(m.swiat), a.obraz))) bledy.push(`obiekt ${o.id}: obrazu wskazówki nie ma (public/swiaty/${m.swiat}/${a.obraz})`);
+            const doPokoju = (swiatCelu, pokojCelu, co) => {
+                const samDoSiebie = swiatCelu === m.swiat && pokojCelu === m.id;
+                if (!samDoSiebie && !fsSync.existsSync(pPokoju(swiatCelu, pokojCelu))) bledy.push(`obiekt ${o.id}: ${co} do pokoju, którego nie ma (${swiatCelu}/${pokojCelu})`);
+            };
+            if (a?.rodzaj === 'przejscie') doPokoju(a.swiat ?? m.swiat, a.pokoj, 'przejście');
+            // 🌀 brama: cel-pokój jak przejście, cel-apka = zbudowana gra pod mostem (`_OtakOs_Apki/<id>/dist/index.html`)
+            if (a?.rodzaj === 'brama') for (const c of a.cele) {
+                if (c.pokoj) doPokoju(c.swiat ?? m.swiat, c.pokoj, `brama „${c.nazwa}”`);
+                if (c.apka && !fsSync.existsSync(path.join(path.dirname(gra), c.apka, 'dist', 'index.html'))) bledy.push(`obiekt ${o.id}: brama „${c.nazwa}” prowadzi do gry ${c.apka}, której nie ma zbudowanej (_OtakOs_Apki/${c.apka}/dist/index.html)`);
             }
         }
         if (skladnica && fsSync.existsSync(path.join(skladnica, 'bryly'))) {
@@ -129,6 +135,42 @@ export function utworzPokoje(cfg = {}) {
             if (!fsSync.existsSync(path.join(muzyka, rel))) bledy.push(`muzyki nie ma w bibliotece (${m.muzyka.plik})`);
         }
         return bledy;
+    }
+
+    /**
+     * 🗝️ Łańcuch zagadek świata z plików na dysku (`podmiana` = manifest, który dopiero ma zostać zapisany).
+     * Pokój, którego walidator nie przyjmuje, nie bierze udziału — jego błędy pokazuje `pokoj()`.
+     */
+    async function lancuch(swiat, podmiana = null) {
+        const info = await czytajJson(path.join(pSwiata(swiat), 'swiat.json')).catch(() => ({}));
+        const pokoje = new Map();
+        for (const f of (await fs.readdir(path.join(pSwiata(swiat), 'pokoje')).catch(() => [])).filter((f) => f.endsWith('.json'))) {
+            const w = oczyscManifest(await czytajJson(path.join(pSwiata(swiat), 'pokoje', f)).catch(() => null));
+            if (w.ok && w.manifest.swiat === swiat) pokoje.set(w.manifest.id, w.manifest);
+        }
+        if (podmiana) pokoje.set(podmiana.id, podmiana);
+        const wejscia = await wejsciaZInnychSwiatow(swiat);
+        return { swiat, start: info.start ?? null, wejscia, ...sprawdzLancuch({ start: info.start, pokoje, wejscia }) };
+    }
+    /** Pokoje świata, do których prowadzą drzwi z innych światów (drugi start łańcucha — patrz sprawdzLancuch). */
+    async function wejsciaZInnychSwiatow(swiat) {
+        const wynik = new Set();
+        const katalogi = await fs.readdir(path.join(gra, 'public', 'swiaty'), { withFileTypes: true }).catch(() => []);
+        for (const k of katalogi.filter((d) => d.isDirectory() && ID.test(d.name) && d.name !== swiat)) {
+            for (const f of (await fs.readdir(path.join(pSwiata(k.name), 'pokoje')).catch(() => [])).filter((f) => f.endsWith('.json'))) {
+                const w = oczyscManifest(await czytajJson(path.join(pSwiata(k.name), 'pokoje', f)).catch(() => null));
+                if (w.ok) for (const o of w.manifest.obiekty) {
+                    if (o.akcja?.rodzaj === 'przejscie' && o.akcja.swiat === swiat) wynik.add(o.akcja.pokoj);
+                    if (o.akcja?.rodzaj === 'brama') for (const c of o.akcja.cele) if (c.pokoj && c.swiat === swiat) wynik.add(c.pokoj);
+                }
+            }
+        }
+        return [...wynik].sort();
+    }
+    /** Problemy łańcucha, których przed zmianą nie było (cudze, stare usterki nie blokują niezwiązanej zmiany). */
+    async function nowePrzeszkody(m) {
+        const przed = new Set((await lancuch(m.swiat)).problemy);
+        return (await lancuch(m.swiat, m)).problemy.filter((p) => !przed.has(p));
     }
 
     async function wersjeWHistorii(swiat, pokoj) {
@@ -169,6 +211,8 @@ export function utworzPokoje(cfg = {}) {
         katalog: () => gra,
         /** Fakty z dysku dla gotowego (kanonicznego) manifestu — Stado Światów sprawdza nimi propozycję przed Izbą. */
         spojnosc,
+        /** 🗝️ Czy zagadki świata da się przejść: flagi do zdobycia, pokoje osiągalne, problemy. */
+        lancuch: (swiat) => { sprawdzId(swiat); return lancuch(swiat); },
 
         /** Światy z pokojami (id, nazwa, wersja) — z plików, bez zgadywania. */
         async swiaty() {
@@ -214,6 +258,8 @@ export function utworzPokoje(cfg = {}) {
                 if (w.manifest.swiat !== swiat || w.manifest.id !== pokoj) throw blad(400, `manifest mówi „${w.manifest.swiat}/${w.manifest.id}”, a zapis idzie do „${swiat}/${pokoj}”`);
                 const niespojne = await spojnosc(w.manifest);
                 if (niespojne.length) throw blad(400, 'manifest nie zgadza się z dyskiem', { bledy: niespojne });
+                const przeszkody = await nowePrzeszkody(w.manifest);
+                if (przeszkody.length) throw blad(400, 'po tej zmianie zagadek świata nie da się przejść', { bledy: przeszkody });
                 const stary = oczyscManifest(b.surowy);
                 if (stary.ok && tresc(stary.manifest) === tresc(w.manifest)) return { zmiana: false, wersja: b.wersja, manifest: stary.manifest };
                 return { zmiana: true, ...(await zatwierdz(swiat, pokoj, b, w.manifest, { rodzaj: 'zmiana', opis: opisZmiany(opis) })) };
@@ -259,7 +305,7 @@ export function utworzPokoje(cfg = {}) {
                 const w = oczyscManifest({ ...stary, wersja: b.wersja + 1, autor_zmiany: typeof autor === 'string' && autor.trim() ? autor.trim() : 'cofnij' });
                 if (!w.ok) throw blad(400, `wersja ${cel} nie przechodzi dzisiejszego walidatora`, { bledy: w.bledy });
                 if (w.manifest.swiat !== swiat || w.manifest.id !== pokoj) throw blad(400, `wersja ${cel} należy do innego pokoju (${w.manifest.swiat}/${w.manifest.id})`);
-                const uwagi = await spojnosc(w.manifest);
+                const uwagi = [...await spojnosc(w.manifest), ...await nowePrzeszkody(w.manifest)];
                 return { ...(await zatwierdz(swiat, pokoj, b, w.manifest, { rodzaj: 'cofniecie', przywrocono: cel, opis: '' })), uwagi };
             });
         },
@@ -282,6 +328,7 @@ export function zamontujTrasyPokojow(app, P) {
 
     app.get('/api/swiaty-katedry', (_req, res) => ok(res, async () => ({ gra: P.katalog(), swiaty: await P.swiaty() })));
     // dziennik przed /:swiat/:pokoj — inaczej pokój o id „dziennik” przesłoniłby trasę
+    app.get('/api/swiaty-katedry/lancuch/:swiat', (req, res) => ok(res, () => P.lancuch(req.params.swiat)));
     app.get('/api/swiaty-katedry/dziennik/:swiat', (req, res) => ok(res, () => P.dziennik(req.params.swiat, { limit: req.query.limit })));
     app.get('/api/swiaty-katedry/:swiat/:pokoj', (req, res) => ok(res, () => P.pokoj(req.params.swiat, req.params.pokoj)));
     app.put('/api/swiaty-katedry/:swiat/:pokoj', (req, res) => ok(res, () => P.zapisz(req.params.swiat, req.params.pokoj, req.body?.manifest, {

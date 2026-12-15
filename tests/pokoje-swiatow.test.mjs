@@ -7,6 +7,10 @@ import fsSync from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import express from 'express';
+import { execFileSync } from 'node:child_process';
+/** Pokoje do atrap z TEGO commita gry (Etap 1 na main): żywe pokoje zmienia Suweren i Stado, a kolejne wersje
+ * (zagadki, wygląd B) przestawiają latarnie i rzeczy — testy liczą na stałą treść. Brak commita = plik z dysku. */
+const POKOJE_Z_COMMITA = process.env.OTAKOS_POKOJE_COMMIT || 'd582399';
 import { utworzPokoje, zamontujTrasyPokojow, nazwaWersji } from '../services/PokojeSwiatow.js';
 import { strazMostu } from '../services/StrazMostu.js';
 
@@ -18,6 +22,10 @@ let tmp, gra, skladnica, muzyka, wiesci, P;
 const pokojPlik = () => path.join(gra, 'public', 'swiaty', 'one-jo-puso', 'pokoje', 'karczma.json');
 const czytaj = async (p) => JSON.parse(await fs.readFile(p, 'utf8'));
 
+/** Czy commit atrap jest w repo gry. Jest = pokój, którego w nim nie ma, nie wchodzi do atrap (nowy pokój ma swoje
+ *  drzwi w NOWSZYCH wersjach sąsiadów — sam, obok sąsiadów z commita, byłby „nie do przejścia”). Nie ma = żywe pliki. */
+const COMMIT_ATRAP_JEST = (() => { try { execFileSync('git', ['cat-file', '-e', `${POKOJE_Z_COMMITA}^{commit}`], { cwd: GRA_PRAWDZIWA, stdio: 'ignore' }); return true; } catch { return false; } })();
+
 /** Świeża kopia danych gry i atrapa Składnicy/muzyki (puste pliki w miejscach, na które wskazują pokoje). */
 async function przygotuj() {
     tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'pokoje-swiatow-'));
@@ -28,7 +36,14 @@ async function przygotuj() {
     await fs.mkdir(path.join(gra, 'dist', 'swiaty', 'one-jo-puso', 'pokoje'), { recursive: true });   // gra „zbudowana” tylko dla jednego świata
     for (const s of await fs.readdir(path.join(gra, 'public', 'swiaty'))) {
         for (const f of await fs.readdir(path.join(gra, 'public', 'swiaty', s, 'pokoje'))) {
-            const m = await czytaj(path.join(gra, 'public', 'swiaty', s, 'pokoje', f));
+            // treść z COMMITA gry: żywy pokój zmienia Suweren (Izba, zagadki) — testy nie mogą od tego zależeć
+            const wzgl = `public/swiaty/${s}/pokoje/${f}`;
+            let m;
+            try { m = JSON.parse(execFileSync('git', ['show', `${POKOJE_Z_COMMITA}:${wzgl}`], { cwd: GRA_PRAWDZIWA, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })); }
+            catch {
+                if (COMMIT_ATRAP_JEST) { await fs.rm(path.join(gra, 'public', 'swiaty', s, 'pokoje', f)); continue; }
+                m = await czytaj(path.join(gra, 'public', 'swiaty', s, 'pokoje', f));
+            }
             // kopia zaczyna od v1 — prawdziwa gra mogła już przejść zmiany (np. próba 5a na żywym moście)
             Object.assign(m, { wersja: 1, autor_zmiany: null });
             await fs.writeFile(path.join(gra, 'public', 'swiaty', s, 'pokoje', f), JSON.stringify(m, null, 2));
@@ -130,6 +145,8 @@ test('400: walidator i spójność z dyskiem — plik nietknięty, historia pust
     await zle((m) => { m.obiekty[1].bryla = 'skladnica:bryly/nie-ma-takiej/model.glb'; }, 'bryły nie ma w Składnicy');
     await zle((m) => { m.obiekty[1].akcja = { rodzaj: 'dialog', dialog: 'zmyslony' }; }, 'dialogu „zmyslony” nie ma');
     await zle((m) => { m.obiekty[0].akcja = { rodzaj: 'przejscie', pokoj: 'poklad' }; }, 'przejście do pokoju, którego nie ma');
+    await zle((m) => { m.obiekty[0].akcja = { rodzaj: 'brama', cele: [{ nazwa: 'Pokład', pokoj: 'poklad' }, { nazwa: 'Dom', pokoj: 'karczma' }] }; }, 'brama „Pokład” do pokoju, którego nie ma');
+    await zle((m) => { m.obiekty[0].akcja = { rodzaj: 'brama', cele: [{ nazwa: 'Wyspy', apka: 'nie-ma-takiej-gry' }, { nazwa: 'Dom', pokoj: 'karczma' }] }; }, 'prowadzi do gry nie-ma-takiej-gry, której nie ma zbudowanej');
     await zle((m) => { m.muzyka = { plik: 'muzyka:nie-ma.mp3' }; }, 'muzyki nie ma w bibliotece');
     await zle((m) => { m.id = 'inny-pokoj'; }, 'zapis idzie do „one-jo-puso/karczma”');
     await assert.rejects(P.zapisz('one-jo-puso', 'karczma', await karczmaZmieniona(), {}), (e) => e.kod === 400 && /wersjaBazowa/.test(e.message));
@@ -251,4 +268,37 @@ test('Straż: zapis pokoju tylko przy maszynie — z tunelu nawet z kluczem 403'
     assert.equal(przepusc({ 'cf-connecting-ip': '1.2.3.4', 'x-teo-klucz': KLUCZ }), 403, 'tunel z kluczem');
     assert.equal(przepusc({ 'cf-connecting-ip': '1.2.3.4', 'x-teo-klucz': KLUCZ }, 'GET'), 403, 'odczyt z tunelu też nie');
     assert.notEqual(przepusc({ origin: 'https://zla-strona.example' }), 'dalej', 'obca strona');
+});
+
+test('🗝️ zagadki: zapis zamykający łańcuch na zawsze = 400 z powodem; dobry łańcuch przechodzi; obraz wskazówki musi istnieć', opcje, async (t) => {
+    await przygotuj(); t.after(sprzataj);
+    const { manifest } = await P.pokoj('one-jo-puso', 'karczma');
+    const m = structuredClone(manifest);
+    // Karczma z commita gry może już mieć łańcuch zagadek — test zaczyna od pokoju bez nich
+    for (const o of m.obiekty) {
+        if (!o.akcja) continue;
+        delete o.akcja.wymaga; delete o.akcja.zamkniete; delete o.akcja.daje;
+        if (o.akcja.rodzaj === 'zagadka' || o.akcja.rodzaj === 'wskazowka') o.akcja = { rodzaj: 'opis', tekst: 'Nic tu nie ma.' };
+    }
+    const drzwi = m.obiekty.find((o) => o.akcja?.rodzaj === 'opis' && o.id.startsWith('drzwi'));
+    drzwi.akcja = { ...drzwi.akcja, wymaga: ['klucz-pokladu'], zamkniete: 'Zamknięte na kłódkę.' };
+    await assert.rejects(P.zapisz('one-jo-puso', 'karczma', m, { wersjaBazowa: 1 }), (e) => e.kod === 400 && /nie da się przejść/.test(e.message) && e.bledy.some((b) => b.includes('karczma/drzwi-poklad: wymaga „klucz-pokladu”')));
+    // kufer z zagadką daje klucz → przechodzi
+    const kufer = m.obiekty.find((o) => o.id === 'stol-kapitana');
+    kufer.akcja = { rodzaj: 'zagadka', pytanie: 'Ile?', odpowiedzi: ['3'], daje: 'klucz-pokladu' };
+    const w = await P.zapisz('one-jo-puso', 'karczma', m, { wersjaBazowa: 1 });
+    assert.equal(w.wersja, 2);
+    const l = await P.lancuch('one-jo-puso');
+    assert.deepEqual(l.problemy, []);
+    assert.ok(l.flagi.includes('klucz-pokladu'));
+    // wskazówka z obrazem, którego nie ma
+    const m2 = structuredClone(w.manifest);
+    m2.obiekty.find((o) => o.id === 'model-statku').akcja = { rodzaj: 'wskazowka', tekst: 'Burta.', obraz: 'obrazy/burta.png' };
+    await assert.rejects(P.zapisz('one-jo-puso', 'karczma', m2, { wersjaBazowa: 2 }), (e) => e.kod === 400 && e.bledy.some((b) => b.includes('obrazu wskazówki nie ma')));
+    await fs.mkdir(path.join(gra, 'public', 'swiaty', 'one-jo-puso', 'obrazy'), { recursive: true });
+    await fs.writeFile(path.join(gra, 'public', 'swiaty', 'one-jo-puso', 'obrazy', 'burta.png'), '');
+    assert.equal((await P.zapisz('one-jo-puso', 'karczma', m2, { wersjaBazowa: 2 })).wersja, 3);
+    // cofnięcie do v1 łańcucha nie łamie (v1 bez zagadek) → bez uwag; cofnięcie, które łamie, mówi to w uwagach
+    const c = await P.cofnij('one-jo-puso', 'karczma', { wersjaBazowa: 3, doWersji: 1 });
+    assert.deepEqual(c.uwagi, []);
 });

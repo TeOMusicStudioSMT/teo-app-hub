@@ -288,6 +288,7 @@ import { utworzZwiadowceDystrybucji, zamontujTrasyDystrybucji } from './services
 import { utworzPaczkeJoPuso, zamontujTrasyPaczki } from './services/PaczkaJoPuso.js';
 import { utworzPokoje, zamontujTrasyPokojow } from './services/PokojeSwiatow.js';
 import { utworzStadoSwiatow, zamontujTrasyStada } from './services/StadoSwiatow.js';
+import { utworzSlowoSculty, zamontujTrasySlowa } from './services/SlowoSculty.js';
 import { utworzJam, zamontujTrasyJamu } from './services/JamZJoanna.js';
 import { utworzPadyJamu, zamontujTrasyPadow } from './services/PadyJamu.js';
 import { utworzAranz, zamontujTrasyAranzu } from './services/AranzJoanny.js';
@@ -17092,6 +17093,15 @@ const StadoSwiatow = utworzStadoSwiatow({ katalog: path.join(ANTIGRAVITY_DIR, 's
         return (q.queue_running?.length ?? 0) > 0 ? 'ComfyUI liczy render' : null;
     } });
 zamontujTrasyStada(app, StadoSwiatow);
+// ✨ Ołtarz Słowa (services/SlowoSculty.js): słowo → przepis .sculta z warsztatu → GLB (Sculta jako OSOBNY program — GPL,
+// nic z niej nie importujemy). Trasy PRZED trasami pokojów (GET /:swiat/:pokoj przesłoniłby /slowo/:plik).
+const SCULTA_WARSZTAT = path.join(AI_DIR, 'sculta-warsztat');
+const SlowoSculty = utworzSlowoSculty({
+    przepisy: process.env.OTAKOS_SLOWA_SCULTY || path.join(SCULTA_WARSZTAT, 'slowa'),
+    program: process.env.OTAKOS_SCULTA || path.join(SCULTA_WARSZTAT, 'node_modules', 'sculta-3d', 'bin', 'sculta.mjs'),
+    pamiec: path.join(ANTIGRAVITY_DIR, 'slowa-sculty'),
+});
+zamontujTrasySlowa(app, SlowoSculty);
 zamontujTrasyPokojow(app, PokojeSwiatow);
 Izba.zarejestruj(StadoSwiatow.zrodloIzby);
 const zAssetem = (a) => ({ ...a, pliki: a.pliki.map((p) => ({ ...p, url: `/api/skladnica/plik/${a.rodzaj}/${encodeURIComponent(a.id)}/${encodeURIComponent(p.nazwa)}` })) });

@@ -7,14 +7,32 @@ import fsSync from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import express from 'express';
+import { execFileSync } from 'node:child_process';
+/** Pokoje do atrap z TEGO commita gry (Etap 1 na main): żywe pokoje zmienia Suweren i Stado, a kolejne wersje
+ * (zagadki, wygląd B) przestawiają latarnie i rzeczy — testy liczą na stałą treść. Brak commita = plik z dysku. */
+const POKOJE_Z_COMMITA = process.env.OTAKOS_POKOJE_COMMIT || 'd582399';
 import { utworzPokoje, zamontujTrasyPokojow } from '../services/PokojeSwiatow.js';
-import { utworzStadoSwiatow, zamontujTrasyStada, zastosujZmiane, sprawdzZmiane, LIMITY_ZMIANY, przyklad, idDoGry, kadrZmiany, warunekZrzutu } from '../services/StadoSwiatow.js';
+import { utworzStadoSwiatow, zamontujTrasyStada, zastosujZmiane, sprawdzZmiane, LIMITY_ZMIANY, przyklad, idDoGry, kadrZmiany, warunekZrzutu, obrysNaPodlodze, promptPokoju } from '../services/StadoSwiatow.js';
+import { obrysGlb, zlozGlb } from '../services/GlbTekstury.js';
 import { oczyscManifest } from '../services/SwiatyKatedry.js';
 
 const GRA_PRAWDZIWA = path.resolve(process.cwd(), '..', '_OtakOs_Apki', 'swiaty-katedry');
 const opcje = { skip: !fsSync.existsSync(path.join(GRA_PRAWDZIWA, 'public', 'swiaty')) && 'brak gry swiaty-katedry obok Katedry' };
 const STATEK = 'skladnica:bryly/a-single-pirate-sailing-ship-with-a-tall/model.glb';
 const CIEZKA = 'skladnica:bryly/ciezka/model.glb';
+
+/** Czy commit atrap jest w repo gry. Jest = pokój, którego w nim nie ma, nie wchodzi do atrap (nowy pokój ma swoje
+ *  drzwi w NOWSZYCH wersjach sąsiadów — sam, obok sąsiadów z commita, byłby „nie do przejścia”). Nie ma = żywe pliki. */
+const COMMIT_ATRAP_JEST = (() => { try { execFileSync('git', ['cat-file', '-e', `${POKOJE_Z_COMMITA}^{commit}`], { cwd: GRA_PRAWDZIWA, stdio: 'ignore' }); return true; } catch { return false; } })();
+
+/** Treść pokoju Z COMMITA gry (żywy pokój zmienia Suweren przez Izbę — testy nie mogą od tego zależeć). */
+function pokojZRepo(swiat, plik) {
+    const wzgl = `public/swiaty/${swiat}/pokoje/${plik}`;
+    try { return JSON.parse(execFileSync('git', ['show', `${POKOJE_Z_COMMITA}:${wzgl}`], { cwd: GRA_PRAWDZIWA, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })); }
+    catch { return COMMIT_ATRAP_JEST ? null : JSON.parse(fsSync.readFileSync(path.join(GRA_PRAWDZIWA, wzgl), 'utf8')); }
+}
+/** Atrapa obrysu GLB {min, max}: statek 0,72 × 1 × 0,99 (jak prawdziwy), postacie i reszta ~0,9 × 1,75 × 0,45. */
+const obrysAtrapa = (b) => (String(b).includes('a-single-pirate-sailing-ship') ? { min: [-0.36, 0, -0.5], max: [0.36, 1, 0.49] } : { min: [-0.45, 0, -0.22], max: [0.45, 1.75, 0.22] });
 
 /** Dobra zmiana dla Karczmy: beczka w wolnym kącie, statek przy beczkach, ciepłe światło. */
 const dobra = () => ({
@@ -35,7 +53,9 @@ async function przygotuj(t, { odpowiedzi = [], wyklute = true, kartaZajeta = nul
     await fs.cp(path.join(GRA_PRAWDZIWA, 'public', 'swiaty'), path.join(gra, 'public', 'swiaty'), { recursive: true });
     const brylyPokojow = new Set([CIEZKA]);
     for (const s of await fs.readdir(path.join(gra, 'public', 'swiaty'))) for (const f of await fs.readdir(path.join(gra, 'public', 'swiaty', s, 'pokoje'))) {
-        const m = JSON.parse(await fs.readFile(path.join(gra, 'public', 'swiaty', s, 'pokoje', f), 'utf8'));
+        const m = pokojZRepo(s, f);
+        if (!m) { await fs.rm(path.join(gra, 'public', 'swiaty', s, 'pokoje', f)); continue; }
+        await fs.writeFile(path.join(gra, 'public', 'swiaty', s, 'pokoje', f), JSON.stringify(m, null, 2));
         for (const o of [...m.obiekty, ...m.skarby]) if (o.bryla) brylyPokojow.add(o.bryla);
     }
     for (const b of brylyPokojow) {
@@ -52,6 +72,7 @@ async function przygotuj(t, { odpowiedzi = [], wyklute = true, kartaZajeta = nul
         model: () => 'atrapa:1', karta: async () => 'Jesteś Paleta.', czyWyklute: async () => wyklute,
         kartaZajeta: async () => kartaZajeta,
         zrzut,
+        liczObrys: async (p) => obrysAtrapa(p.split(path.sep).join('/')),
         liczTrojkaty: async (p) => (p.includes(`${path.sep}ciezka${path.sep}`) ? 400_000 : p.includes('scena-tanca') ? 528_000 : 7_000),
     });
     return { tmp, gra, pokoje, S, zapytania, plikPokoju: path.join(gra, 'public', 'swiaty', 'one-jo-puso', 'pokoje', 'karczma.json') };
@@ -59,12 +80,13 @@ async function przygotuj(t, { odpowiedzi = [], wyklute = true, kartaZajeta = nul
 
 /** Kanoniczny manifest Karczmy z kopii prawdziwej gry. */
 async function karczma() {
-    return oczyscManifest(JSON.parse(await fs.readFile(path.join(GRA_PRAWDZIWA, 'public', 'swiaty', 'one-jo-puso', 'pokoje', 'karczma.json'), 'utf8'))).manifest;
+    return oczyscManifest(pokojZRepo('one-jo-puso', 'karczma.json')).manifest;
 }
 function sprawdz(zmiana, stary, { katalog = new Map([[STATEK, { nazwa: 'statek' }], [CIEZKA, { nazwa: 'ciężka' }]]), trojkaty } = {}) {
     const w = oczyscManifest(zastosujZmiane(stary, zmiana));
     const t = trojkaty ?? new Map([...(w.manifest?.obiekty ?? []), ...(w.manifest?.skarby ?? [])].filter((e) => e.bryla).map((e) => [e.bryla, e.bryla === CIEZKA ? 400_000 : 7_000]));
-    return [...sprawdzZmiane(zmiana, stary, w.ok ? w.manifest : null, { katalog, trojkaty: t }), ...(w.ok ? [] : w.bledy)];
+    const obrysy = new Map([...(w.manifest?.obiekty ?? stary.obiekty), ...stary.skarby].filter((e) => e.bryla).map((e) => [e.bryla, obrysAtrapa(e.bryla)]));
+    return [...sprawdzZmiane(zmiana, stary, w.ok ? w.manifest : null, { katalog, trojkaty: t, obrysy }), ...(w.ok ? [] : w.bledy)];
 }
 
 test('sprawdzZmiane: dobra zmiana przechodzi, nowe obiekty zawsze bez kolizji', opcje, async () => {
@@ -84,7 +106,10 @@ test('wzór w prompcie sam przechodzi sprawdzenie w każdym prawdziwym pokoju (m
     const G = path.join(GRA_PRAWDZIWA, 'public', 'swiaty');
     for (const s of await fs.readdir(G)) for (const f of await fs.readdir(path.join(G, s, 'pokoje'))) {
         const m = oczyscManifest(JSON.parse(await fs.readFile(path.join(G, s, 'pokoje', f), 'utf8'))).manifest;
-        const wzor = przyklad(m, new Map([[STATEK, { nazwa: 'statek', wysokosc: 0.6 }]]));
+        const obrysy = new Map([...m.obiekty, ...m.skarby, { bryla: STATEK }].filter((e) => e.bryla).map((e) => [e.bryla, obrysAtrapa(e.bryla)]));
+        const wzor = przyklad(m, new Map([[STATEK, { nazwa: 'statek', wysokosc: 0.6 }]]), obrysy);
+        assert.equal(wzor.dodaj.obiekty.length, 2, `${s}/${f}: wzór znalazł miejsce dla kształtu i bryły`);
+        assert.equal(wzor.dodaj.obiekty[1].obrot, 90, 'obrót w stopniach, jak w grze');
         assert.deepEqual(sprawdz(wzor, m), [], `${s}/${f}`);
     }
 });
@@ -317,3 +342,70 @@ test('zrzut padł → karta bez obrazów, z powodem; propozycja i tak w Izbie', 
     assert.match(karta.opis, /bez podglądu: gra nie doszła do zdjęcia/);
 });
 
+
+test('obrys GLB: narożniki min/max przez macierze węzłów (TRS, dzieci, kwantyzacja); bez min/max = null', () => {
+    const json = {
+        asset: { version: '2.0' }, scene: 0, scenes: [{ nodes: [0] }],
+        nodes: [{ scale: [2, 2, 2], children: [1] }, { translation: [1, 0, 0], rotation: [0, Math.SQRT1_2, 0, Math.SQRT1_2], mesh: 0 }],
+        meshes: [{ primitives: [{ attributes: { POSITION: 0 } }, { attributes: { POSITION: 1 } }] }],
+        accessors: [
+            { componentType: 5126, count: 3, type: 'VEC3', min: [-1, 0, -0.5], max: [1, 2, 0.5] },
+            { componentType: 5122, normalized: true, count: 3, type: 'VEC3', min: [0, 0, 0], max: [32767, 32767, 32767] },   // 0..1 po dekwantyzacji
+        ],
+    };
+    const o = obrysGlb(zlozGlb(json, Buffer.alloc(0)));
+    const z = (v) => v.map((n) => Math.round(n * 1000) / 1000);
+    // obrót o 90° wokół y (x' = z, z' = −x): pierwsza [-0,5; 0,5] × [-1; 1], druga [0; 1] × [-1; 0]; +1 w x; skala ×2
+    assert.deepEqual(z(o.min), [1, 0, -2]);
+    assert.deepEqual(z(o.max), [4, 4, 2]);
+    delete json.accessors[0].min;
+    assert.equal(obrysGlb(zlozGlb(json, Buffer.alloc(0))), null);
+});
+
+test('obrys na podłodze: kształt rośnie z wysokością, bryła skalowana do wysokości, obrót w stopniach', () => {
+    const p = obrysNaPodlodze({ ksztalt: 'lada', poz: [0, 0, 0], wysokosc: 0.5 });
+    assert.deepEqual([p.szer, p.gleb].map((n) => +n.toFixed(2)), [1.65, 0.4]);
+    const obrysy = new Map([[STATEK, { min: [-0.36, 0, -0.5], max: [0.36, 1, 0.49] }]]);
+    const b = obrysNaPodlodze({ bryla: STATEK, poz: [2, 0, 1], wysokosc: 2 }, obrysy);
+    assert.deepEqual([b.szer, b.gleb, b.x0, b.z1].map((n) => +n.toFixed(2)), [1.44, 1.98, 1.28, 1.99]);
+    const o90 = obrysNaPodlodze({ bryla: STATEK, poz: [0, 0, 0], wysokosc: 2, obrot: 90 }, obrysy);
+    assert.deepEqual([o90.szer, o90.gleb].map((n) => +n.toFixed(2)), [1.98, 1.44]);
+    assert.equal(obrysNaPodlodze({ bryla: 'skladnica:bryly/nieznana/model.glb', poz: [0, 0, 0] }, obrysy), null);
+});
+
+test('reguły obrysu: szafa wchodząca w ścianę, w stół i w postać odpada z rozmiarem; sufit; bryła bez obrysu', opcje, async () => {
+    const m = await karczma();
+    // rzeczy z akcją (zagadki, wskazówki, drzwi) mają własny odstęp — tu sprawdzamy obrys, więc zostają tylko postacie
+    for (const o of m.obiekty) if (o.akcja && o.akcja.rodzaj !== 'dialog') o.akcja = null;
+    const zm = (o) => ({ dodaj: { obiekty: [o], swiatla: [] }, uzasadnienie: 'próba' });
+    // środek 0,5 m od ściany jest OK, ale lada 3,3 m szerokości wystaje za ścianę
+    const lada = sprawdz(zm({ id: 'dluga-lada', nazwa: 'Lada', ksztalt: 'lada', poz: [m.wymiary.x / 2 - 0.6, 0, 0], wysokosc: 1 }), m);
+    assert.ok(lada.some((b) => /dluga-lada: ma 3,3 × 0,8 m na podłodze i wchodzi w ścianę/.test(b)), lada.join('\n'));
+    // stoi tam, gdzie już stoi coś bez akcji → wchodzi w to
+    const cel = m.obiekty.find((o) => !o.akcja && o.poz[1] === 0 && Math.abs(o.poz[0]) < m.wymiary.x / 2 - 1.5 && Math.abs(o.poz[2]) < m.wymiary.z / 2 - 1.5
+        && Math.hypot(o.poz[0] - m.start.x, o.poz[2] - m.start.z) > 2.5 && m.obiekty.filter((a) => a.akcja).every((a) => Math.hypot(o.poz[0] - a.poz[0], o.poz[2] - a.poz[2]) > 2.5));
+    assert.ok(cel, 'Karczma ma rzecz bez akcji z dala od startu i postaci');
+    const wnim = sprawdz(zm({ id: 'kufer', nazwa: 'Kufer', ksztalt: 'skrzynia', poz: [cel.poz[0], 0, cel.poz[2]], wysokosc: 0.5 }), m);
+    assert.ok(wnim.some((b) => b.includes(`kufer: ma 0,72 × 0,52 m na podłodze i wchodzi w „${cel.id}”`)), wnim.join('\n'));
+    // duża szafa 1,3 m od postaci: środek przechodzi (≥ 1,2), obrys dotyka postaci
+    const postac = m.obiekty.find((o) => o.akcja?.rodzaj === 'dialog');
+    const zx = postac.poz[0] > 0 ? -1 : 1;
+    const szafa = sprawdz(zm({ id: 'szafa', nazwa: 'Szafa', ksztalt: 'skrzynia', poz: [postac.poz[0] + zx * 1.3, 0, postac.poz[2]], wysokosc: 1.8 }), m);
+    assert.ok(!szafa.some((b) => /szafa: zasłania/.test(b)), 'środek daleko');
+    assert.ok(szafa.some((b) => new RegExp(`szafa: ma 2,59 × 1,87 m na podłodze i dotyka „${postac.id}”`).test(b)), szafa.join('\n'));
+    const sufit = sprawdz(zm({ id: 'wieza', nazwa: 'Wieża', ksztalt: 'kolumna', poz: [-4, 0, -2], wysokosc: m.wymiary.wys }), m);
+    assert.ok(sufit.some((b) => /wieza: sięga sufitu/.test(b)), sufit.join('\n'));
+    const obca = sprawdzZmiane(zm({ id: 'statek-x', nazwa: 'S', bryla: STATEK, poz: [-4, 0, -2], wysokosc: 0.5 }), m,
+        oczyscManifest(zastosujZmiane(m, zm({ id: 'statek-x', nazwa: 'S', bryla: STATEK, poz: [-4, 0, -2], wysokosc: 0.5 }))).manifest,
+        { katalog: new Map([[STATEK, {}]]), trojkaty: new Map([[STATEK, 7000]]), obrysy: new Map() });
+    assert.ok(obca.some((b) => /statek-x: nie umiem policzyć rozmiaru bryły/.test(b)), obca.join('\n'));
+});
+
+test('prompt: obrót w stopniach, rozmiary kształtów i brył z katalogu', opcje, async () => {
+    const m = await karczma();
+    const t = promptPokoju({ m, katalog: new Map([[STATEK, { nazwa: 'statek', wysokosc: 0.6 }]]), obrysy: new Map([[STATEK, obrysAtrapa(STATEK)]]) });
+    assert.match(t, /"obrot" w STOPNIACH/);
+    assert.doesNotMatch(t, /radian/);
+    assert.match(t, /lada 3,3 × 0,8 m/);
+    assert.match(t, /statek, zwykle wys\. 0\.6 \(podstawa 0,43 × 0,59 m\)/);
+});
