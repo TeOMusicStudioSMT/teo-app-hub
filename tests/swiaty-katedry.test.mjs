@@ -120,8 +120,12 @@ const ZLE = {
     'film: złe ID': [zmien((m) => { m.filmy = [{ id: 'intro', yt: 'abc', gdy: 'wejscie' }]; }), 'filmy[0].yt'],
     'film: obcy adres': [zmien((m) => { m.filmy = [{ id: 'intro', yt: 'https://evil.example/watch?v=dQw4w9WgXcQ', gdy: 'wejscie' }]; }), 'filmy[0].yt'],
     'film: nieznane pole': [zmien((m) => { m.filmy = [{ id: 'intro', yt: 'dQw4w9WgXcQ', gdy: 'wejscie', autoplay: true }]; }), 'nieznane pole „autoplay”'],
-    'film: bez gdy': [zmien((m) => { m.filmy = [{ id: 'intro', yt: 'dQw4w9WgXcQ' }]; }), 'filmy[0].gdy'],
+    'film: bez gdy': [zmien((m) => { m.filmy = [{ id: 'intro', yt: 'dQw4w9WgXcQ' }]; }), 'dokładnie jeden wyzwalacz'],
     'film: powtórzone id': [zmien((m) => { m.filmy = [{ id: 'a', yt: 'dQw4w9WgXcQ', gdy: 'wejscie' }, { id: 'a', yt: 'dQw4w9WgXcQ', gdy: 'wejscie' }]; }), 'id „a” powtórzone'],
+    'film: dwa źródła': [zmien((m) => { m.filmy = [{ id: 'a', yt: 'dQw4w9WgXcQ', plik: 'katalog:filmy/intro.mp4', gdy: 'wejscie' }]; }), 'dokładnie jedno źródło'],
+    'film: plik spoza katalogu': [zmien((m) => { m.filmy = [{ id: 'a', plik: '../../sekret.mp4', gdy: 'wejscie' }]; }), 'filmy[0].plik'],
+    'film: gdy i przed naraz': [zmien((m) => { m.filmy = [{ id: 'a', plik: 'katalog:filmy/intro.mp4', gdy: 'wejscie', przed: 'x' }]; }), 'dokładnie jeden wyzwalacz'],
+    'film: przed nieznanym obiektem': [zmien((m) => { m.filmy = [{ id: 'a', plik: 'katalog:filmy/intro.mp4', przed: 'nie-ma-takiego' }]; }), '„nie-ma-takiego” nie jest obiektem z akcją'],
     'kreator nie ma pól': [zmien((m) => { m.obiekty.push({ id: 'stol-kreatora', ksztalt: 'stol', poz: [0, 0, 1], wysokosc: 0.8, akcja: { rodzaj: 'kreator', po: 'x' } }); }), 'nieznane pole „po”'],
     'brama: jeden cel': [zmien((m) => { const b = (cele, reszta = {}) => ({ id: 'brama', ksztalt: 'plyta', poz: [0, 0, 1], wysokosc: 2, akcja: { rodzaj: 'brama', cele, ...reszta } }); m.obiekty.push(b([{ nazwa: 'Dom', pokoj: 'karczma' }])); }), 'cele: lista 2–6 celów'],
     'brama: cel z dwoma rodzajami': [zmien((m) => { const b = (cele, reszta = {}) => ({ id: 'brama', ksztalt: 'plyta', poz: [0, 0, 1], wysokosc: 2, akcja: { rodzaj: 'brama', cele, ...reszta } }); m.obiekty.push(b([{ nazwa: 'Dom', pokoj: 'karczma' }, { nazwa: 'X', pokoj: 'a', apka: 'teterhia' }])); }), 'dokładnie jedno z: pokoj'],
@@ -371,6 +375,25 @@ test('🎧🎬 spotify i filmy: kanoniczne (link → open.spotify.com/<rodzaj>/<
         const zle = G.sprawdzPokojGracza({ ...p, spotify: w.manifest.spotify, filmy: [{ id: 'x', yt: 'dQw4w9WgXcQ', gdy: 'wejscie' }] });
         assert.equal(zle.ok, false);
         assert.ok(zle.bledy.some((b) => b.startsWith('spotify')) && zle.bledy.some((b) => b.startsWith('filmy')), zle.bledy.join(' | '));
+    }
+});
+
+test('🎬 klip z katalogu przed akcją: kanoniczny (plik + przed), łańcuch go nie liczy; Ołtarz i Portal mają swoje sceny', async () => {
+    const w = oczyscManifest(zmien((m) => {
+        m.obiekty.push({ id: 'oltarz-proby', ksztalt: 'plyta', poz: [0, 0, 1], wysokosc: 1, akcja: { rodzaj: 'opis', tekst: 'Cisza.' } });
+        m.filmy = [{ id: 'scena', plik: 'katalog:filmy/oltarz.mp4', przed: 'oltarz-proby', tytul: 'Scena' }];
+    }));
+    assert.equal(w.ok, true, w.bledy.join(' | '));
+    const z = w.manifest.obiekty.find((o) => o.akcja);
+    assert.deepEqual(w.manifest.filmy, [{ id: 'scena', plik: 'katalog:filmy/oltarz.mp4', przed: z.id, tytul: 'Scena' }]);
+    const l = sprawdzLancuch({ start: w.manifest.id, pokoje: new Map([[w.manifest.id, w.manifest]]) });
+    assert.equal(l.problemy.some((p) => p.includes('film')), false);
+    if (jestGra) {
+        const gra = await import(pathToFileURL(PLIK_GRY).href);
+        assert.deepEqual(gra.oczyscManifest(JSON.parse(JSON.stringify(w.manifest))), w, 'bliźniak');
+        const czytaj = (p) => JSON.parse(fsSync.readFileSync(path.join(GRA, 'public', 'swiaty', 'one-jo-puso', 'pokoje', `${p}.json`), 'utf8'));
+        assert.equal(czytaj('mini-katedra').filmy?.find((f) => f.przed === 'oltarz-slowa')?.plik, 'katalog:filmy/oltarz.mp4');
+        assert.equal(czytaj('sala-portalu').filmy?.find((f) => f.przed === 'portal')?.plik, 'katalog:filmy/portal.mp4');
     }
 });
 
