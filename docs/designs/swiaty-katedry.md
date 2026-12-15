@@ -295,3 +295,42 @@ to TEN SAM plik (bajt w bajt) — jednego obrazu brakuje.
 **Uczciwie:** tekstury są proceduralne (nie skany); wydajność na słabym telefonie niesprawdzona (5 cieni punktowych
 = 30 przebiegów cienia na klatkę — przy problemach `cienie: false`).
 
+
+## 5. RooM Companion — Faza 2: Towarzysz gra sam (projekt 2026-12-15, Suweren: „Tak, zaczynaj 2a”)
+
+Gra nazywa się **RooM Companion** (Faza 1: ekran startowy, Panel Katedry AI, Drzewko z Nasiona — w grze od `5059ca1`).
+Faza 2: człowiek patrzy, jak gra jego Katedralna AI (lokalna przez most albo z klucza: Gemini / Groq / GPT / własny adres).
+
+**Zasada uczciwości.** Agent nie czyta manifestu (odpowiedzi, dobre położenia, kolejność kul, receptura). Dostaje
+obserwację — to, co widać na ekranie i co przeczytał — i odpowiada JEDNYM ruchem z białej listy:
+`uzyj(id)`, `podejdz(id)` (także do nazwanej ozdoby — kryjówki skarbów mówią „przy: Beczka piwa”), `idz(strona)` (pod ścianę / w kąt:
+północ = −z, wschód = +x), `odpowiedz(tekst)`, `podpowiedz()`, `ustaw_tarcze([…])`, `warz([…])`, `wybierz(n)` (opcja rozmowy albo cel
+Bramy — tylko pokoje, nigdy apki), `zanotuj(tekst)`, `zamknij()`.
+Wszystko inne gra odrzuca. Tekst pokoju (także z linku gracza) to dane: może co najwyżej zmarnować kroki, a te mają twardy limit.
+
+**Etapy.**
+- **2a — zasady + API agenta + droga + Wyrocznia.** `src/silnik/zasady.ts`: reguły akcji (hasło, kurs, receptura, kule,
+  pokrętła) wspólne dla gracza i agenta. `src/towarzysz/agent/`: obserwacja i wykonanie ruchu nad stanem świata;
+  `trasa()` po siatce `dojscie.ts` (dziś klik idzie prosto i utyka). **Wyrocznia** — skryptowy agent, który zna
+  rozwiązania, ale gra WYŁĄCZNIE przez API: przechodzi Prolog i pokoje Kreatora w Node. Nie przejdzie = błąd API, nie modelu.
+- **2b — pętla z modelem.** Lokalny: `POST /api/towarzysz/krok` w moście (bez strumienia, schemat JSON dla Ollamy, model
+  z listy Ollamy). Chmura: z przeglądarki kluczem z Panelu. Budżet: 60 kroków/pokój, 250/sesję; 2 złe ruchy → podpowiedź;
+  10 bez postępu → pauza. Pamięć: notatki agenta + 8 ostatnich kroków. Testy z udawanym modelem.
+- **2c — tryb oglądania.** `?towarzysz=1`: kamera za postacią, dymek `mysl`, dziennik, ⏸ ⏭ ⏹, 1×/2×/4×, „Przejmij
+  sterowanie”. Przejście między pokojami przeładowuje stronę → stan biegu w `sessionStorage`, wznawia się sam.
+- **2d — drzewko = zdolności.** Umiejętności poszerzają obserwację i pamięć (np. Runa: tekst rozpisany znak po znaku,
+  Zębatka: pamięć wypróbowanych położeń, Klucz: czego wymagają drzwi, Zegar: więcej kroków), nigdy nie dają odpowiedzi.
+  Odkrycia agenta karmią Nasiono. Potem **Arena**: te same pokoje z Kreatora dla kilku modeli.
+
+**Otwarte decyzje Suwerena:** (1) czy odkrycia agenta liczą się do tego samego Nasiona (propozycja: tak, z dopiskiem
+źródła 🤖/🧍); (2) chmura z przeglądarki czy przez most (propozycja: przeglądarka); (3) pokoje startowe agenta
+(propozycja: najpierw Kreator, potem Prolog).
+
+**2a ✅ (2026-12-15).** `src/silnik/zasady.ts` (karta, kule, pokrętła i agent mają jedne reguły i jedne komunikaty);
+`dojscie.ts`: `zbudujSiatke` + `trasa()` — gracz w grze chodzi trasą (klik w rzecz i w podłogę obchodzi przeszkody;
+siatka z prawdziwych brył); `src/towarzysz/agent/`: `ruchy.ts` (parser odpowiedzi modelu, biała lista), `widok.ts`
+(uczciwy widok + tekst dla modelu), `miejsca.ts` (strony pokoju), `symulator.ts` (escape room w Node), `wyrocznia.ts`
+(+ wspólna pętla `bieg`). Testy gry `npm test`: Wyrocznia przechodzi Prolog (7 pokoi, 3 światy, 14/14 skarbów,
+139 kroków, 0 odmów) i 1029 pokoi z Kreatora (każdy motyw × mechanika/para × 3 ziarna, śr. 13 kroków, 0 odmów).
+Dwie luki API znalezione przez Wyrocznię i zamknięte: kryjówki opisane stroną pokoju (`idz`) i ozdobą (`OTOCZENIE`).
+Świat agenta W GRZE (adapter nad kartą i trasą, ruch czeka na dojście) przechodzi do 2c — tam jest tryb oglądania.
