@@ -108,6 +108,12 @@ const ZLE = {
     'receptura: numer spoza listy': [zmien((m) => { m.obiekty.push({ id: 'kociol', ksztalt: 'kula', poz: [1, 0, 1], wysokosc: 0.8, akcja: { rodzaj: 'receptura', skladniki: ['Sól', 'Rtęć', 'Siarka'], kolejnosc: [0, 1, 2], daje: 'eliksir' } }); m.obiekty.at(-1).akcja.kolejnosc = [0, 3]; }), 'kolejnosc[1]: numer składnika od 0 do 2'],
     'receptura: za krótka kolejność': [zmien((m) => { m.obiekty.push({ id: 'kociol', ksztalt: 'kula', poz: [1, 0, 1], wysokosc: 0.8, akcja: { rodzaj: 'receptura', skladniki: ['Sól', 'Rtęć', 'Siarka'], kolejnosc: [0, 1, 2], daje: 'eliksir' } }); m.obiekty.at(-1).akcja.kolejnosc = [1]; }), 'kolejnosc: lista od 2 do 6'],
     'receptura bez daje': [zmien((m) => { m.obiekty.push({ id: 'kociol', ksztalt: 'kula', poz: [1, 0, 1], wysokosc: 0.8, akcja: { rodzaj: 'receptura', skladniki: ['Sól', 'Rtęć', 'Siarka'], kolejnosc: [0, 1, 2], daje: 'eliksir' } }); delete m.obiekty.at(-1).akcja.daje; }), 'receptura musi coś dawać'],
+    'znicze: dziura w numerach': [zmien((m) => { const z = (n, k, daje) => ({ id: `kula-${n}`, ksztalt: 'kolumna', poz: [n - 2, 0, 1], wysokosc: 3, akcja: { rodzaj: 'znicz', grupa: 'kule', kolejnosc: k, ...(daje ? { daje } : {}) } }); m.obiekty.push(z(1, 1), z(2, 3, 'portal')); }), 'numery mają iść od 1 do 2'],
+    'znicze: flaga nie u ostatniego': [zmien((m) => { const z = (n, k, daje) => ({ id: `kula-${n}`, ksztalt: 'kolumna', poz: [n - 2, 0, 1], wysokosc: 3, akcja: { rodzaj: 'znicz', grupa: 'kule', kolejnosc: k, ...(daje ? { daje } : {}) } }); m.obiekty.push(z(1, 1, 'x'), z(2, 2, 'portal')); }), 'flagę daje tylko ostatni'],
+    'znicze: ostatni bez flagi': [zmien((m) => { const z = (n, k, daje) => ({ id: `kula-${n}`, ksztalt: 'kolumna', poz: [n - 2, 0, 1], wysokosc: 3, akcja: { rodzaj: 'znicz', grupa: 'kule', kolejnosc: k, ...(daje ? { daje } : {}) } }); m.obiekty.push(z(1, 1), z(2, 2)); }), 'ostatni znicz musi coś dawać'],
+    'znicze: jeden w grupie': [zmien((m) => { const z = (n, k, daje) => ({ id: `kula-${n}`, ksztalt: 'kolumna', poz: [n - 2, 0, 1], wysokosc: 3, akcja: { rodzaj: 'znicz', grupa: 'kule', kolejnosc: k, ...(daje ? { daje } : {}) } }); m.obiekty.push(z(1, 1, 'portal')); }), 'co najmniej 2 znicze'],
+    'znicz: numer spoza zakresu': [zmien((m) => { const z = (n, k, daje) => ({ id: `kula-${n}`, ksztalt: 'kolumna', poz: [n - 2, 0, 1], wysokosc: 3, akcja: { rodzaj: 'znicz', grupa: 'kule', kolejnosc: k, ...(daje ? { daje } : {}) } }); m.obiekty.push(z(1, 9, 'portal')); }), 'kolejnosc: numer od 1 do 8'],
+    'motyw: nieznany materiał': [zmien((m) => { m.motyw = { podloga: 'granit', sciany: 'kamien' }; }), 'motyw.podloga: jeden z: gladka, deski, kamien, tynk, marmur'],
     'pokrętło bez dobrego położenia': [zmien((m) => { const a = { ...{ rodzaj: 'pokretlo', pozycje: ['północ', 'wschód', 'południe', 'zachód'], start: 0, dobra: 2, daje: 'ustawiony' } }; delete a.dobra; m.obiekty[0].akcja = a; }), 'obiekty[0].akcja.dobra'],
 };
 
@@ -205,6 +211,16 @@ test('🧭 kurs: kanoniczny; drzwi za kursem otwarte; pokój za drzwiami z inneg
     const z = sprawdzLancuch({ start: 'start', pokoje, wejscia: [w.manifest.id, 'nie-ma-takiego'] });
     assert.deepEqual(z.problemy, []);
     assert.deepEqual(z.nieosiagalne, []);
+});
+
+test('🕯️ znicze: kanoniczne (kolejność w manifeście dowolna), marmur w motywie, łańcuch zna flagę ostatniego', () => {
+    const w = oczyscManifest(zmien((m) => { const z = (n, k, daje) => ({ id: `kula-${n}`, ksztalt: 'kolumna', poz: [n - 2, 0, 1], wysokosc: 3, akcja: { rodzaj: 'znicz', grupa: 'kule', kolejnosc: k, ...(daje ? { daje } : {}) } }); m.obiekty.push(z(3, 3, 'portal'), z(1, 1), z(2, 2)); m.motyw = { podloga: 'marmur', sciany: 'kamien' }; }));
+    assert.equal(w.ok, true, w.bledy.join('\n'));
+    assert.deepEqual(w.manifest.obiekty.find((o) => o.id === 'kula-3').akcja, { rodzaj: 'znicz', grupa: 'kule', kolejnosc: 3, po: '', daje: 'portal' });
+    assert.equal(w.manifest.motyw.podloga, 'marmur');
+    assert.deepEqual(oczyscManifest(w.manifest).manifest, w.manifest, 'kanoniczny');
+    const z = oczyscManifest({ ...w.manifest, obiekty: [...w.manifest.obiekty, { id: 'wrota', ksztalt: 'plyta', poz: [0, 0, 0], wysokosc: 2, akcja: { rodzaj: 'opis', tekst: 'Otwarte.', wymaga: ['portal'] } }] }).manifest;
+    assert.deepEqual(sprawdzLancuch({ start: z.id, pokoje: new Map([[z.id, z]]) }).problemy, []);
 });
 
 test('⚗️ receptura: kanoniczna (składnik może wrócić w kolejności), łańcuch zna jej flagę', () => {
