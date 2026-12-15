@@ -334,3 +334,18 @@ siatka z prawdziwych brył); `src/towarzysz/agent/`: `ruchy.ts` (parser odpowied
 139 kroków, 0 odmów) i 1029 pokoi z Kreatora (każdy motyw × mechanika/para × 3 ziarna, śr. 13 kroków, 0 odmów).
 Dwie luki API znalezione przez Wyrocznię i zamknięte: kryjówki opisane stroną pokoju (`idz`) i ozdobą (`OTOCZENIE`).
 Świat agenta W GRZE (adapter nad kartą i trasą, ruch czeka na dojście) przechodzi do 2c — tam jest tryb oglądania.
+
+**2b + 2c zrobione (2026-12-15, Suweren: „Ruszaj dalej z 2b i 2c”).** Mózg `model.ts`: lokalny przez istniejący
+`POST /api/ollama/pisz` (bez zmian mostu), Gemini/Groq/GPT/własny adres prosto z przeglądarki; jedna poprawka po złej
+odpowiedzi, potem odmowa; po dwóch nieudanych „UWAGA” z ruchami, które mają sens. Parser wybacza to, co małe modele
+robią naprawdę: JSON w gadaniu, synonimy pól (`opcja`→`n`, `id`→`cel`) i ruchów (`zabierz`→`uzyj`), cel z doklejoną
+nazwą („kapitan "Kapitan Arkadiusz"”). `wGrze.ts`: ten sam kontrakt co symulator nad prawdziwą sceną (trasa, `dzialaj`,
+karta, okno rozmowy); utknięcie = 4 s bez ruchu (nie zegar — w tle przeglądarka daje kilka klatek na sekundę).
+`ogladanie.ts`: `?towarzysz=1`, osobny zapis `towarzysz.<świat>` (bez Paszportu, ostatniego pokoju i Nasiona), bieg
+w sessionStorage (ruch zapisany przed wykonaniem — drzwi przeładowują stronę), dymek z myślą nad postacią, dziennik
+(na telefonie pasek u dołu), ⏸ ⏭ 1×/2×/4× 🎮 Przejmij ↺ ⏹, budżety 60/pokój · 250/bieg · 10 bez odkrycia = pauza
+z pytaniem. Panel: „▶ Towarzysz wchodzi do pokoju” (Karczma / Mini Katedra / ostatni pokój) i „🔗 Paruj z własną
+Katedrą” (most + Ollama + model do gry wybrany sam: ulubione gemma4:e4b → 12b → …, bez `:cloud`, obrazów i embeddingów;
+start lokalnego biegu paruje sam). Wynik gemma4:e4b w symulatorze Karczmy: 40 kroków / 27 odmów → po poprawkach
+60 kroków / 8 odmów, kłódka „3-4” sama, 3 odkrycia; w grze: chodzi, czyta, zbiera skarby, na „szepcie zza beczek”
+krąży i prosi o pomoc. Następny krok jakości: mocniejszy model albo podpowiedź „obejdź” w opisie strony pokoju.
