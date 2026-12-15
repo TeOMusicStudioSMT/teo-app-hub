@@ -115,6 +115,7 @@ const ZLE = {
     'słowo: bez miejsca': [zmien((m) => { const o = (akcja) => ({ id: 'oltarz-slowa', ksztalt: 'plyta', poz: [0, 0, 1], wysokosc: 1, akcja: { rodzaj: 'stworz_ze_slowa', ...akcja } }); m.obiekty.push(o({})); }), 'miejsce: ma być [x, y, z]'],
     'słowo: za wysoka bryła': [zmien((m) => { const o = (akcja) => ({ id: 'oltarz-slowa', ksztalt: 'plyta', poz: [0, 0, 1], wysokosc: 1, akcja: { rodzaj: 'stworz_ze_slowa', ...akcja } }); m.obiekty.push(o({ miejsce: [0, 1, 1], wysokosc: 5 })); }), 'wysokosc'],
     'słowo nie daje flag': [zmien((m) => { const o = (akcja) => ({ id: 'oltarz-slowa', ksztalt: 'plyta', poz: [0, 0, 1], wysokosc: 1, akcja: { rodzaj: 'stworz_ze_slowa', ...akcja } }); m.obiekty.push(o({ miejsce: [0, 1, 1], daje: 'x' })); }), 'nieznane pole „daje”'],
+    'kreator nie ma pól': [zmien((m) => { m.obiekty.push({ id: 'stol-kreatora', ksztalt: 'stol', poz: [0, 0, 1], wysokosc: 0.8, akcja: { rodzaj: 'kreator', po: 'x' } }); }), 'nieznane pole „po”'],
     'brama: jeden cel': [zmien((m) => { const b = (cele, reszta = {}) => ({ id: 'brama', ksztalt: 'plyta', poz: [0, 0, 1], wysokosc: 2, akcja: { rodzaj: 'brama', cele, ...reszta } }); m.obiekty.push(b([{ nazwa: 'Dom', pokoj: 'karczma' }])); }), 'cele: lista 2–6 celów'],
     'brama: cel z dwoma rodzajami': [zmien((m) => { const b = (cele, reszta = {}) => ({ id: 'brama', ksztalt: 'plyta', poz: [0, 0, 1], wysokosc: 2, akcja: { rodzaj: 'brama', cele, ...reszta } }); m.obiekty.push(b([{ nazwa: 'Dom', pokoj: 'karczma' }, { nazwa: 'X', pokoj: 'a', apka: 'teterhia' }])); }), 'dokładnie jedno z: pokoj'],
     'brama: cel bez nazwy': [zmien((m) => { const b = (cele, reszta = {}) => ({ id: 'brama', ksztalt: 'plyta', poz: [0, 0, 1], wysokosc: 2, akcja: { rodzaj: 'brama', cele, ...reszta } }); m.obiekty.push(b([{ nazwa: 'Dom', pokoj: 'karczma' }, { apka: 'teterhia' }])); }), 'cel bramy musi mieć nazwę'],
@@ -328,6 +329,79 @@ test('bliźniak: oczyscManifest mostu = oczyscManifest gry (wynik i komunikaty)'
         assert.equal(gra.naOdpowiedz('  Łódź ŻÓŁW '), naOdpowiedz('  Łódź ŻÓŁW '), 'odpowiedź liczona tak samo');
         assert.deepEqual(gra[k], (await import('../services/SwiatyKatedry.js'))[k], `stała ${k}`);
     }
+});
+
+test('🎲 kreator: kanoniczny (tylko rodzaj), zamknięcie jak każda akcja', () => {
+    const w = oczyscManifest(zmien((m) => { m.obiekty.push({ id: 'stol-kreatora', ksztalt: 'stol', poz: [0, 0, 1], wysokosc: 0.8, akcja: { rodzaj: 'kreator' } }); }));
+    assert.equal(w.ok, true, w.bledy.join(' | '));
+    assert.deepEqual(w.manifest.obiekty.find((o) => o.id === 'stol-kreatora').akcja, { rodzaj: 'kreator' });
+});
+
+/** Pokoje z Kreatora gry (src/silnik/generator.ts): `n` ziaren na motyw, mechaniki po kolei w parach i pojedynczo. */
+async function pokojeKreatora(n) {
+    const G = await import(pathToFileURL(path.join(GRA, 'src', 'silnik', 'generator.ts')).href);
+    const wynik = [];
+    for (const motyw of G.ID_MOTYWOW) for (let s = 0; s < n; s++) {
+        const a = G.MECHANIKI[s % 7], b = G.MECHANIKI[(s * 3 + 1 + Math.floor(s / 7)) % 7];
+        const mechaniki = s % 3 === 0 || a === b ? [a] : [a, b];
+        const z = { motyw, mechaniki, ziarno: (s * 2654435761) >>> 0 };
+        wynik.push({ z, w: G.generujPokoj(z) });
+    }
+    return { G, wynik };
+}
+
+test('bliźniak: sprawdzLancuch mostu = sprawdzLancuch gry (światy z dysku i pokoje Kreatora)', { skip: !jestGra && 'brak gry swiaty-katedry obok Katedry' }, async () => {
+    const gra = await import(pathToFileURL(path.join(GRA, 'src', 'silnik', 'lancuch.ts')).href);
+    const swiaty = fsSync.readdirSync(path.join(GRA, 'public', 'swiaty'));
+    for (const s of swiaty) {
+        const pokoje = new Map();
+        for (const f of fsSync.readdirSync(path.join(GRA, 'public', 'swiaty', s, 'pokoje'))) {
+            const w = oczyscManifest(JSON.parse(fsSync.readFileSync(path.join(GRA, 'public', 'swiaty', s, 'pokoje', f), 'utf8')));
+            if (w.ok) pokoje.set(w.manifest.id, w.manifest);
+        }
+        const start = JSON.parse(fsSync.readFileSync(path.join(GRA, 'public', 'swiaty', s, 'swiat.json'), 'utf8')).start;
+        assert.deepEqual(gra.sprawdzLancuch({ start, pokoje }), sprawdzLancuch({ start, pokoje }), s);
+        assert.deepEqual(gra.sprawdzLancuch({ start: 'nie-ma', pokoje, wejscia: [...pokoje.keys()].slice(0, 1) }), sprawdzLancuch({ start: 'nie-ma', pokoje, wejscia: [...pokoje.keys()].slice(0, 1) }), `${s} z wejściem`);
+    }
+    const { wynik } = await pokojeKreatora(20);
+    for (const { w } of wynik) {
+        const m = structuredClone(w.manifest);
+        const zepsuty = structuredClone(m);
+        zepsuty.obiekty[0].akcja.wymaga = ['nikt-tego-nie-daje'];
+        for (const x of [m, zepsuty]) assert.deepEqual(gra.sprawdzLancuch({ start: x.id, pokoje: new Map([[x.id, x]]) }), sprawdzLancuch({ start: x.id, pokoje: new Map([[x.id, x]]) }), x.id);
+    }
+});
+
+test('🎲 Kreator: 1000 ziaren × 7 motywów — walidator MOSTU, łańcuch MOSTU, bryły w Składnicy, muzyka w bibliotece', { skip: !jestGra && 'brak gry swiaty-katedry obok Katedry' }, async () => {
+    const { G, wynik } = await pokojeKreatora(1000);
+    const skladnica = process.env.OTAKOS_SKLADNICA || path.join(process.cwd(), '_OtakOs_Assety');
+    const muzyka = process.env.OTAKOS_MUZYKA || path.join(process.cwd(), '_OtakOs_Muzyka');
+    const bryly = new Set(), utwory = new Set(), bledy = [];
+    let proby = 0;
+    for (const { z, w } of wynik) {
+        if (!w.ok) { bledy.push(`${G.kodPokoju(z)}: ${w.bledy.join(' | ')}`); continue; }
+        proby += w.proby;
+        // walidator i łańcuch MOSTU (niezależna implementacja od tej, którą sprawdzał generator)
+        const m = oczyscManifest(JSON.parse(JSON.stringify(w.manifest)));
+        if (!m.ok) { bledy.push(`${w.kod}: most odrzuca: ${m.bledy[0]}`); continue; }
+        assert.deepEqual(m.manifest, w.manifest, `${w.kod}: manifest kanoniczny`);
+        const l = sprawdzLancuch({ start: m.manifest.id, pokoje: new Map([[m.manifest.id, m.manifest]]) });
+        if (l.problemy.length) bledy.push(`${w.kod}: ${l.problemy[0]}`);
+        const drzwi = m.manifest.obiekty.find((o) => o.akcja?.rodzaj === 'przejscie');
+        assert.ok(drzwi?.akcja.wymaga?.length, `${w.kod}: drzwi zamknięte zagadkami`);
+        assert.ok(drzwi.akcja.wymaga.every((f) => l.flagi.includes(f)), `${w.kod}: drzwi da się otworzyć`);
+        for (const o of [...m.manifest.obiekty, ...m.manifest.skarby]) if (o.bryla) bryly.add(o.bryla);
+        utwory.add(m.manifest.muzyka.plik);
+        assert.ok(JSON.stringify(m.manifest).length < 12_000, `${w.kod}: pokój mały (link)`);
+    }
+    assert.deepEqual(bledy.slice(0, 10), [], `${bledy.length} pokojów nie przeszło`);
+    assert.equal(wynik.length, 7000);
+    for (const b of bryly) { const [, id, plik] = b.match(/^skladnica:bryly\/([^/]+)\/(.+)$/); assert.ok(fsSync.existsSync(path.join(skladnica, 'bryly', id, plik)), `bryła ${b}`); }
+    for (const u of utwory) assert.ok(fsSync.existsSync(path.join(muzyka, u.replace(/^muzyka:/, ''))), `muzyka ${u}`);
+    assert.ok(proby / wynik.length < 3, `średnio prób: ${proby / wynik.length}`);
+    // ten sam kod = ten sam pokój
+    const { w: pierwszy } = wynik[123];
+    assert.deepEqual(G.generujPokoj(G.czytajKod(pierwszy.kod)).manifest, pierwszy.manifest);
 });
 
 const SWIATY = path.join(GRA, 'public', 'swiaty');
