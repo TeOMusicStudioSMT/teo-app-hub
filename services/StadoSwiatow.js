@@ -247,7 +247,7 @@ export function promptPokoju({ m, katalog, obrysy = new Map() }) {
     return [
         `POKÓJ „${m.nazwa}” (świat ${m.swiat}): ${m.wymiary.x} × ${m.wymiary.z} m (oś x od ${-m.wymiary.x / 2} do ${m.wymiary.x / 2}, oś z od ${-m.wymiary.z / 2} do ${m.wymiary.z / 2}), wysokość ${m.wymiary.wys} m. Gracz zaczyna przy x ${m.start.x}, z ${m.start.z}.`,
         'CO JUŻ STOI (nie ruszasz tego):',
-        ...m.obiekty.map((o) => `- ${o.id}${o.nazwa ? ` „${o.nazwa}”` : ''}: ${o.bryla ? `bryła ${idBryly(o.bryla)?.[1]}` : o.ksztalt}, x ${r(o.poz[0])}, z ${r(o.poz[2])}, wys. ${o.wysokosc}${o.akcja ? ` — ${o.akcja.rodzaj === 'dialog' ? 'POSTAĆ, gracz z nią rozmawia' : o.akcja.rodzaj === 'przejscie' ? 'DRZWI' : 'gracz to ogląda'}` : ''}`),
+        ...m.obiekty.map((o) => `- ${o.id}${o.nazwa ? ` „${o.nazwa}”` : ''}: ${o.bryla ? `bryła ${idBryly(o.bryla)?.[1]}` : o.ksztalt}, x ${r(o.poz[0])}, z ${r(o.poz[2])}, wys. ${o.wysokosc}${o.akcja ? ` — ${o.akcja.rodzaj === 'dialog' ? 'POSTAĆ, gracz z nią rozmawia' : o.akcja.rodzaj === 'przejscie' || o.akcja.rodzaj === 'brama' ? 'DRZWI' : 'gracz to ogląda'}` : ''}`),
         ...m.skarby.map((s) => `- skarb ${s.id} przy x ${r(s.poz[0])}, z ${r(s.poz[2])}`),
         ...m.swiatla.map((s) => `- światło ${s.id}: ${s.rodzaj}, ${s.kolor}, moc ${s.moc}${s.poz ? ` przy x ${s.poz[0]}, y ${s.poz[1]}, z ${s.poz[2]}` : ''}`),
         '',

@@ -112,10 +112,15 @@ export function utworzPokoje(cfg = {}) {
                 if (!d?.wezly?.[d.start]) bledy.push(`obiekt ${o.id}: dialogu „${a.dialog}” nie ma w dialogi.json świata ${m.swiat} (albo brak węzła startowego)`);
             }
             if (a?.rodzaj === 'wskazowka' && a.obraz && !fsSync.existsSync(path.join(pSwiata(m.swiat), a.obraz))) bledy.push(`obiekt ${o.id}: obrazu wskazówki nie ma (public/swiaty/${m.swiat}/${a.obraz})`);
-            if (a?.rodzaj === 'przejscie') {
-                const cel = `${a.swiat ?? m.swiat}/${a.pokoj}`;
-                const samDoSiebie = (a.swiat ?? m.swiat) === m.swiat && a.pokoj === m.id;
-                if (!samDoSiebie && !fsSync.existsSync(pPokoju(a.swiat ?? m.swiat, a.pokoj))) bledy.push(`obiekt ${o.id}: przejście do pokoju, którego nie ma (${cel})`);
+            const doPokoju = (swiatCelu, pokojCelu, co) => {
+                const samDoSiebie = swiatCelu === m.swiat && pokojCelu === m.id;
+                if (!samDoSiebie && !fsSync.existsSync(pPokoju(swiatCelu, pokojCelu))) bledy.push(`obiekt ${o.id}: ${co} do pokoju, którego nie ma (${swiatCelu}/${pokojCelu})`);
+            };
+            if (a?.rodzaj === 'przejscie') doPokoju(a.swiat ?? m.swiat, a.pokoj, 'przejście');
+            // 🌀 brama: cel-pokój jak przejście, cel-apka = zbudowana gra pod mostem (`_OtakOs_Apki/<id>/dist/index.html`)
+            if (a?.rodzaj === 'brama') for (const c of a.cele) {
+                if (c.pokoj) doPokoju(c.swiat ?? m.swiat, c.pokoj, `brama „${c.nazwa}”`);
+                if (c.apka && !fsSync.existsSync(path.join(path.dirname(gra), c.apka, 'dist', 'index.html'))) bledy.push(`obiekt ${o.id}: brama „${c.nazwa}” prowadzi do gry ${c.apka}, której nie ma zbudowanej (_OtakOs_Apki/${c.apka}/dist/index.html)`);
             }
         }
         if (skladnica && fsSync.existsSync(path.join(skladnica, 'bryly'))) {
@@ -154,7 +159,10 @@ export function utworzPokoje(cfg = {}) {
         for (const k of katalogi.filter((d) => d.isDirectory() && ID.test(d.name) && d.name !== swiat)) {
             for (const f of (await fs.readdir(path.join(pSwiata(k.name), 'pokoje')).catch(() => [])).filter((f) => f.endsWith('.json'))) {
                 const w = oczyscManifest(await czytajJson(path.join(pSwiata(k.name), 'pokoje', f)).catch(() => null));
-                if (w.ok) for (const o of w.manifest.obiekty) if (o.akcja?.rodzaj === 'przejscie' && o.akcja.swiat === swiat) wynik.add(o.akcja.pokoj);
+                if (w.ok) for (const o of w.manifest.obiekty) {
+                    if (o.akcja?.rodzaj === 'przejscie' && o.akcja.swiat === swiat) wynik.add(o.akcja.pokoj);
+                    if (o.akcja?.rodzaj === 'brama') for (const c of o.akcja.cele) if (c.pokoj && c.swiat === swiat) wynik.add(c.pokoj);
+                }
             }
         }
         return [...wynik].sort();

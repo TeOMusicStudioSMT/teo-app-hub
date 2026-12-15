@@ -145,6 +145,8 @@ test('400: walidator i spójność z dyskiem — plik nietknięty, historia pust
     await zle((m) => { m.obiekty[1].bryla = 'skladnica:bryly/nie-ma-takiej/model.glb'; }, 'bryły nie ma w Składnicy');
     await zle((m) => { m.obiekty[1].akcja = { rodzaj: 'dialog', dialog: 'zmyslony' }; }, 'dialogu „zmyslony” nie ma');
     await zle((m) => { m.obiekty[0].akcja = { rodzaj: 'przejscie', pokoj: 'poklad' }; }, 'przejście do pokoju, którego nie ma');
+    await zle((m) => { m.obiekty[0].akcja = { rodzaj: 'brama', cele: [{ nazwa: 'Pokład', pokoj: 'poklad' }, { nazwa: 'Dom', pokoj: 'karczma' }] }; }, 'brama „Pokład” do pokoju, którego nie ma');
+    await zle((m) => { m.obiekty[0].akcja = { rodzaj: 'brama', cele: [{ nazwa: 'Wyspy', apka: 'nie-ma-takiej-gry' }, { nazwa: 'Dom', pokoj: 'karczma' }] }; }, 'prowadzi do gry nie-ma-takiej-gry, której nie ma zbudowanej');
     await zle((m) => { m.muzyka = { plik: 'muzyka:nie-ma.mp3' }; }, 'muzyki nie ma w bibliotece');
     await zle((m) => { m.id = 'inny-pokoj'; }, 'zapis idzie do „one-jo-puso/karczma”');
     await assert.rejects(P.zapisz('one-jo-puso', 'karczma', await karczmaZmieniona(), {}), (e) => e.kod === 400 && /wersjaBazowa/.test(e.message));

@@ -111,6 +111,17 @@ const ZLE = {
     'znicze: dziura w numerach': [zmien((m) => { const z = (n, k, daje) => ({ id: `kula-${n}`, ksztalt: 'kolumna', poz: [n - 2, 0, 1], wysokosc: 3, akcja: { rodzaj: 'znicz', grupa: 'kule', kolejnosc: k, ...(daje ? { daje } : {}) } }); m.obiekty.push(z(1, 1), z(2, 3, 'portal')); }), 'numery mają iść od 1 do 2'],
     'znicze: flaga nie u ostatniego': [zmien((m) => { const z = (n, k, daje) => ({ id: `kula-${n}`, ksztalt: 'kolumna', poz: [n - 2, 0, 1], wysokosc: 3, akcja: { rodzaj: 'znicz', grupa: 'kule', kolejnosc: k, ...(daje ? { daje } : {}) } }); m.obiekty.push(z(1, 1, 'x'), z(2, 2, 'portal')); }), 'flagę daje tylko ostatni'],
     'znicze: ostatni bez flagi': [zmien((m) => { const z = (n, k, daje) => ({ id: `kula-${n}`, ksztalt: 'kolumna', poz: [n - 2, 0, 1], wysokosc: 3, akcja: { rodzaj: 'znicz', grupa: 'kule', kolejnosc: k, ...(daje ? { daje } : {}) } }); m.obiekty.push(z(1, 1), z(2, 2)); }), 'ostatni znicz musi coś dawać'],
+    'słowo: miejsce poza pokojem': [zmien((m) => { const o = (akcja) => ({ id: 'oltarz-slowa', ksztalt: 'plyta', poz: [0, 0, 1], wysokosc: 1, akcja: { rodzaj: 'stworz_ze_slowa', ...akcja } }); m.obiekty.push(o({ miejsce: [99, 1, 0] })); }), 'miejsce'],
+    'słowo: bez miejsca': [zmien((m) => { const o = (akcja) => ({ id: 'oltarz-slowa', ksztalt: 'plyta', poz: [0, 0, 1], wysokosc: 1, akcja: { rodzaj: 'stworz_ze_slowa', ...akcja } }); m.obiekty.push(o({})); }), 'miejsce: ma być [x, y, z]'],
+    'słowo: za wysoka bryła': [zmien((m) => { const o = (akcja) => ({ id: 'oltarz-slowa', ksztalt: 'plyta', poz: [0, 0, 1], wysokosc: 1, akcja: { rodzaj: 'stworz_ze_slowa', ...akcja } }); m.obiekty.push(o({ miejsce: [0, 1, 1], wysokosc: 5 })); }), 'wysokosc'],
+    'słowo nie daje flag': [zmien((m) => { const o = (akcja) => ({ id: 'oltarz-slowa', ksztalt: 'plyta', poz: [0, 0, 1], wysokosc: 1, akcja: { rodzaj: 'stworz_ze_slowa', ...akcja } }); m.obiekty.push(o({ miejsce: [0, 1, 1], daje: 'x' })); }), 'nieznane pole „daje”'],
+    'brama: jeden cel': [zmien((m) => { const b = (cele, reszta = {}) => ({ id: 'brama', ksztalt: 'plyta', poz: [0, 0, 1], wysokosc: 2, akcja: { rodzaj: 'brama', cele, ...reszta } }); m.obiekty.push(b([{ nazwa: 'Dom', pokoj: 'karczma' }])); }), 'cele: lista 2–6 celów'],
+    'brama: cel z dwoma rodzajami': [zmien((m) => { const b = (cele, reszta = {}) => ({ id: 'brama', ksztalt: 'plyta', poz: [0, 0, 1], wysokosc: 2, akcja: { rodzaj: 'brama', cele, ...reszta } }); m.obiekty.push(b([{ nazwa: 'Dom', pokoj: 'karczma' }, { nazwa: 'X', pokoj: 'a', apka: 'teterhia' }])); }), 'dokładnie jedno z: pokoj'],
+    'brama: cel bez nazwy': [zmien((m) => { const b = (cele, reszta = {}) => ({ id: 'brama', ksztalt: 'plyta', poz: [0, 0, 1], wysokosc: 2, akcja: { rodzaj: 'brama', cele, ...reszta } }); m.obiekty.push(b([{ nazwa: 'Dom', pokoj: 'karczma' }, { apka: 'teterhia' }])); }), 'cel bramy musi mieć nazwę'],
+    'brama: apka jako dowolny adres': [zmien((m) => { const b = (cele, reszta = {}) => ({ id: 'brama', ksztalt: 'plyta', poz: [0, 0, 1], wysokosc: 2, akcja: { rodzaj: 'brama', cele, ...reszta } }); m.obiekty.push(b([{ nazwa: 'Dom', pokoj: 'karczma' }, { nazwa: 'Obca', apka: 'https://zly.example/' }])); }), 'cele[1].apka'],
+    'brama: swiat przy apce': [zmien((m) => { const b = (cele, reszta = {}) => ({ id: 'brama', ksztalt: 'plyta', poz: [0, 0, 1], wysokosc: 2, akcja: { rodzaj: 'brama', cele, ...reszta } }); m.obiekty.push(b([{ nazwa: 'Dom', pokoj: 'karczma' }, { nazwa: 'T', apka: 'teterhia', swiat: 'x' }])); }), 'swiat tylko przy pokoj'],
+    'brama: pusty zalążek': [zmien((m) => { const b = (cele, reszta = {}) => ({ id: 'brama', ksztalt: 'plyta', poz: [0, 0, 1], wysokosc: 2, akcja: { rodzaj: 'brama', cele, ...reszta } }); m.obiekty.push(b([{ nazwa: 'Dom', pokoj: 'karczma' }, { nazwa: 'Mini', zalazek: '' }])); }), 'zalążek musi mieć tekst'],
+    'brama nie daje flag': [zmien((m) => { const b = (cele, reszta = {}) => ({ id: 'brama', ksztalt: 'plyta', poz: [0, 0, 1], wysokosc: 2, akcja: { rodzaj: 'brama', cele, ...reszta } }); m.obiekty.push(b([{ nazwa: 'Dom', pokoj: 'karczma' }, { nazwa: 'Mini', zalazek: 'Wkrótce.' }], { daje: 'x' })); }), 'nieznane pole „daje”'],
     'znicze: jeden w grupie': [zmien((m) => { const z = (n, k, daje) => ({ id: `kula-${n}`, ksztalt: 'kolumna', poz: [n - 2, 0, 1], wysokosc: 3, akcja: { rodzaj: 'znicz', grupa: 'kule', kolejnosc: k, ...(daje ? { daje } : {}) } }); m.obiekty.push(z(1, 1, 'portal')); }), 'co najmniej 2 znicze'],
     'znicz: numer spoza zakresu': [zmien((m) => { const z = (n, k, daje) => ({ id: `kula-${n}`, ksztalt: 'kolumna', poz: [n - 2, 0, 1], wysokosc: 3, akcja: { rodzaj: 'znicz', grupa: 'kule', kolejnosc: k, ...(daje ? { daje } : {}) } }); m.obiekty.push(z(1, 9, 'portal')); }), 'kolejnosc: numer od 1 do 8'],
     'motyw: nieznany materiał': [zmien((m) => { m.motyw = { podloga: 'granit', sciany: 'kamien' }; }), 'motyw.podloga: jeden z: gladka, deski, kamien, tynk, marmur'],
@@ -211,6 +222,26 @@ test('🧭 kurs: kanoniczny; drzwi za kursem otwarte; pokój za drzwiami z inneg
     const z = sprawdzLancuch({ start: 'start', pokoje, wejscia: [w.manifest.id, 'nie-ma-takiego'] });
     assert.deepEqual(z.problemy, []);
     assert.deepEqual(z.nieosiagalne, []);
+});
+
+test('✨ Ołtarz Słowa: kanoniczny z domyślną wysokością', () => {
+    const w = oczyscManifest(zmien((m) => { const o = (akcja) => ({ id: 'oltarz-slowa', ksztalt: 'plyta', poz: [0, 0, 1], wysokosc: 1, akcja: { rodzaj: 'stworz_ze_slowa', ...akcja } }); m.obiekty.push(o({ miejsce: [0, 1.1, 1], po: 'Ołtarz cichnie.' })); }));
+    assert.equal(w.ok, true, w.bledy.join('\n'));
+    assert.deepEqual(w.manifest.obiekty.find((o) => o.id === 'oltarz-slowa').akcja, { rodzaj: 'stworz_ze_slowa', miejsce: [0, 1.1, 1], wysokosc: 0.9, po: 'Ołtarz cichnie.' });
+    assert.deepEqual(oczyscManifest(w.manifest).manifest, w.manifest, 'kanoniczny');
+});
+
+test('🌀 brama: kanoniczna, ukończenie, cele-pokoje prowadzą łańcuch (apka i zalążek nie)', () => {
+    const w = oczyscManifest(zmien((m) => { const b = (cele, reszta = {}) => ({ id: 'brama', ksztalt: 'plyta', poz: [0, 0, 1], wysokosc: 2, akcja: { rodzaj: 'brama', cele, ...reszta } }); m.obiekty.push(b([{ nazwa: 'Dalej', opis: 'Drugi pokój', pokoj: 'drugi' }, { nazwa: 'Wyspy', apka: 'teterhia-wieczna-saga' }, { nazwa: 'Mini', zalazek: 'Tu się zacznie.' }], { ukonczenie: 'prolog', wymaga: ['klucz'], zamkniete: 'Śpi.' })); m.obiekty.push({ id: 'klucznik', ksztalt: 'plyta', poz: [1, 0, 1], wysokosc: 1, akcja: { rodzaj: 'opis', tekst: 'Masz klucz.', daje: 'klucz' } }); }));
+    assert.equal(w.ok, true, w.bledy.join('\n'));
+    assert.deepEqual(w.manifest.obiekty.find((o) => o.id === 'brama').akcja, { rodzaj: 'brama', tytul: '', cele: [{ nazwa: 'Dalej', opis: 'Drugi pokój', pokoj: 'drugi', swiat: null }, { nazwa: 'Wyspy', opis: '', apka: 'teterhia-wieczna-saga' }, { nazwa: 'Mini', opis: '', zalazek: 'Tu się zacznie.' }], ukonczenie: 'prolog', wymaga: ['klucz'], zamkniete: 'Śpi.' });
+    assert.deepEqual(oczyscManifest(w.manifest).manifest, w.manifest, 'kanoniczna');
+    const drugi = { ...w.manifest, id: 'drugi', obiekty: [] };
+    const l = sprawdzLancuch({ start: w.manifest.id, pokoje: new Map([[w.manifest.id, w.manifest], ['drugi', drugi]]) });
+    assert.deepEqual(l.nieosiagalne, []);
+    assert.deepEqual(l.problemy, []);
+    const bezKlucza = { ...w.manifest, obiekty: w.manifest.obiekty.filter((o) => o.id !== 'klucznik') };
+    assert.deepEqual(sprawdzLancuch({ start: w.manifest.id, pokoje: new Map([[w.manifest.id, bezKlucza], ['drugi', drugi]]) }).nieosiagalne, ['drugi']);
 });
 
 test('🕯️ znicze: kanoniczne (kolejność w manifeście dowolna), marmur w motywie, łańcuch zna flagę ostatniego', () => {

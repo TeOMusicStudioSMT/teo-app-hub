@@ -14,7 +14,7 @@ export const FORMAT = 'pokoj-1';
 export const LIMITY = Object.freeze({
     bokMin: 2, bokMax: 60, wysMin: 2, wysMax: 30,
     swiatel: 12, obiektow: 60, skarbow: 20, mocMax: 20, zasiegMax: 100,
-    nazwa: 60, tekst: 400, bledow: 20, wersjaMax: 1_000_000, pozycjiMax: 8, tarczMax: 4, wiazek: 12, skladnikowMax: 8, kolejnoscMax: 6, zniczyMax: 8,
+    nazwa: 60, tekst: 400, bledow: 20, wersjaMax: 1_000_000, pozycjiMax: 8, tarczMax: 4, wiazek: 12, skladnikowMax: 8, kolejnoscMax: 6, zniczyMax: 8, celowBramyMin: 2, celowBramyMax: 6,
     wymaga: 6, odpowiedzi: 5, odpowiedz: 60,
     ekspozycjaMin: 0.3, ekspozycjaMax: 3,
 });
@@ -22,7 +22,7 @@ export const KSZTALTY = Object.freeze(['skrzynia', 'beczka', 'stol', 'lawa', 'la
 /** 🎨 Motyw (wygląd B): z czego jest skorupa pokoju — bliźniak MATERIALY w manifest.ts gry. */
 export const MATERIALY = Object.freeze(['gladka', 'deski', 'kamien', 'tynk', 'marmur']);
 export const RODZAJE_SWIATLA = Object.freeze(['otoczenie', 'polkula', 'punkt', 'kierunkowe']);
-export const RODZAJE_AKCJI = Object.freeze(['dialog', 'opis', 'przejscie', 'wskazowka', 'zagadka', 'pokretlo', 'kurs', 'receptura', 'znicz']);
+export const RODZAJE_AKCJI = Object.freeze(['dialog', 'opis', 'przejscie', 'wskazowka', 'zagadka', 'pokretlo', 'kurs', 'receptura', 'znicz', 'brama', 'stworz_ze_slowa']);
 
 const ID = /^[a-z0-9][a-z0-9-]{0,47}$/;
 const KOLOR = /^#[0-9a-fA-F]{6}$/;
@@ -51,8 +51,11 @@ export const POLA = {
         kurs: ['rodzaj', 'tarcze', 'po', 'wymaga', 'zamkniete', 'daje'],
         receptura: ['rodzaj', 'skladniki', 'kolejnosc', 'po', 'wymaga', 'zamkniete', 'daje'],
         znicz: ['rodzaj', 'grupa', 'kolejnosc', 'po', 'wymaga', 'zamkniete', 'daje'],
+        brama: ['rodzaj', 'tytul', 'cele', 'ukonczenie', 'wymaga', 'zamkniete'],
+        stworz_ze_slowa: ['rodzaj', 'miejsce', 'wysokosc', 'po', 'wymaga', 'zamkniete'],
     },
     tarcza: ['nazwa', 'pozycje', 'dobra'],
+    cel: ['nazwa', 'opis', 'pokoj', 'swiat', 'apka', 'zalazek'],
     wiazka: ['id', 'od', 'do', 'kolor', 'wymaga'],
 };
 
@@ -292,6 +295,36 @@ export function oczyscManifest(surowy) {
           else kolejnosc = v.kolejnosc;
           return { rodzaj, grupa, kolejnosc, po: tekst(v.po, `${g}.po`, LIMITY.tekst, ''), ...wspolne() };
         }
+        if (rodzaj === 'brama') {
+          pola(v, POLA.akcja.brama, g);
+          const lista = Array.isArray(v.cele) ? v.cele : [];
+          if (!Array.isArray(v.cele) || lista.length < LIMITY.celowBramyMin || lista.length > LIMITY.celowBramyMax) blad(`${g}.cele`, `lista ${LIMITY.celowBramyMin}–${LIMITY.celowBramyMax} celów {nazwa, opis, pokoj|apka|zalazek}`);
+          const cele = [];
+          lista.slice(0, LIMITY.celowBramyMax).forEach((c, i) => {
+            const gc = `${g}.cele[${i}]`;
+            if (!jestObiektem(c)) { blad(gc, 'ma być obiektem {nazwa, opis, pokoj|apka|zalazek}'); return; }
+            pola(c, POLA.cel, gc);
+            const nazwa = tekst(c.nazwa, `${gc}.nazwa`, LIMITY.nazwa);
+            if (!nazwa) blad(`${gc}.nazwa`, 'cel bramy musi mieć nazwę');
+            const opis = tekst(c.opis, `${gc}.opis`, LIMITY.tekst, '');
+            const rodzaje = ['pokoj', 'apka', 'zalazek'].filter((k) => c[k] !== undefined && c[k] !== null);
+            if (rodzaje.length !== 1) { blad(gc, 'cel ma dokładnie jedno z: pokoj (+ swiat), apka, zalazek'); return; }
+            if (c.swiat !== undefined && c.swiat !== null && rodzaje[0] !== 'pokoj') blad(`${gc}.swiat`, 'swiat tylko przy pokoj');
+            if (rodzaje[0] === 'pokoj') cele.push({ nazwa, opis, pokoj: id(c.pokoj, `${gc}.pokoj`), swiat: c.swiat === undefined || c.swiat === null ? null : id(c.swiat, `${gc}.swiat`) });
+            else if (rodzaje[0] === 'apka') cele.push({ nazwa, opis, apka: id(c.apka, `${gc}.apka`) });
+            else {
+              const z = tekst(c.zalazek, `${gc}.zalazek`, LIMITY.tekst);
+              if (!z) blad(`${gc}.zalazek`, 'zalążek musi mieć tekst');
+              cele.push({ nazwa, opis, zalazek: z });
+            }
+          });
+          const w = warunki(v, g);
+          return { rodzaj, tytul: tekst(v.tytul, `${g}.tytul`, LIMITY.nazwa, ''), cele, ...(v.ukonczenie === undefined || v.ukonczenie === null ? {} : { ukonczenie: id(v.ukonczenie, `${g}.ukonczenie`) }), ...w };
+        }
+        if (rodzaj === 'stworz_ze_slowa') {
+          pola(v, POLA.akcja.stworz_ze_slowa, g);
+          return { rodzaj, miejsce: pozycja(v.miejsce, `${g}.miejsce`), wysokosc: liczba(v.wysokosc, `${g}.wysokosc`, 0.2, 3, 0.9), po: tekst(v.po, `${g}.po`, LIMITY.tekst, ''), ...warunki(v, g) };
+        }
         blad(`${g}.rodzaj`, `jeden z: ${RODZAJE_AKCJI.join(', ')}`);
         return null;
     };
@@ -426,6 +459,8 @@ export function sprawdzLancuch({ start, pokoje, wejscia = [] }) {
                 if (!a || !(a.wymaga ?? []).every((f) => flagi.has(f))) continue;
                 dodaj(flagi, a.daje);
                 if (a.rodzaj === 'przejscie' && (a.swiat ?? m.swiat) === m.swiat && pokoje.has(a.pokoj)) dodaj(osiagalne, a.pokoj);
+                // 🌀 brama: każdy cel-pokój to przejście (apka i zalążek wychodzą poza świat)
+                if (a.rodzaj === 'brama') for (const c of a.cele) if (c.pokoj && (c.swiat ?? m.swiat) === m.swiat && pokoje.has(c.pokoj)) dodaj(osiagalne, c.pokoj);
             }
         }
     }
