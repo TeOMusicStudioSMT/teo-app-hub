@@ -14,7 +14,7 @@ export const FORMAT = 'pokoj-1';
 export const LIMITY = Object.freeze({
     bokMin: 2, bokMax: 60, wysMin: 2, wysMax: 30,
     swiatel: 12, obiektow: 60, skarbow: 20, mocMax: 20, zasiegMax: 100,
-    nazwa: 60, tekst: 400, bledow: 20, wersjaMax: 1_000_000, pozycjiMax: 8, tarczMax: 4, wiazek: 12,
+    nazwa: 60, tekst: 400, bledow: 20, wersjaMax: 1_000_000, pozycjiMax: 8, tarczMax: 4, wiazek: 12, skladnikowMax: 8, kolejnoscMax: 6,
     wymaga: 6, odpowiedzi: 5, odpowiedz: 60,
     ekspozycjaMin: 0.3, ekspozycjaMax: 3,
 });
@@ -22,7 +22,7 @@ export const KSZTALTY = Object.freeze(['skrzynia', 'beczka', 'stol', 'lawa', 'la
 /** 🎨 Motyw (wygląd B): z czego jest skorupa pokoju — bliźniak MATERIALY w manifest.ts gry. */
 export const MATERIALY = Object.freeze(['gladka', 'deski', 'kamien', 'tynk']);
 export const RODZAJE_SWIATLA = Object.freeze(['otoczenie', 'polkula', 'punkt', 'kierunkowe']);
-export const RODZAJE_AKCJI = Object.freeze(['dialog', 'opis', 'przejscie', 'wskazowka', 'zagadka', 'pokretlo', 'kurs']);
+export const RODZAJE_AKCJI = Object.freeze(['dialog', 'opis', 'przejscie', 'wskazowka', 'zagadka', 'pokretlo', 'kurs', 'receptura']);
 
 const ID = /^[a-z0-9][a-z0-9-]{0,47}$/;
 const KOLOR = /^#[0-9a-fA-F]{6}$/;
@@ -49,6 +49,7 @@ export const POLA = {
         zagadka: ['rodzaj', 'pytanie', 'odpowiedzi', 'podpowiedz', 'po', 'wymaga', 'zamkniete', 'daje'],
         pokretlo: ['rodzaj', 'pozycje', 'dobra', 'start', 'po', 'wymaga', 'zamkniete', 'daje'],
         kurs: ['rodzaj', 'tarcze', 'po', 'wymaga', 'zamkniete', 'daje'],
+        receptura: ['rodzaj', 'skladniki', 'kolejnosc', 'po', 'wymaga', 'zamkniete', 'daje'],
     },
     tarcza: ['nazwa', 'pozycje', 'dobra'],
     wiazka: ['id', 'od', 'do', 'kolor', 'wymaga'],
@@ -265,6 +266,23 @@ export function oczyscManifest(surowy) {
           if (!w.daje) blad(`${g}.daje`, 'kurs musi coś dawać (flagę), inaczej nic nie otwiera');
           return { rodzaj, tarcze, po: tekst(v.po, `${g}.po`, LIMITY.tekst, ''), ...w };
         }
+      if (rodzaj === 'receptura') {
+        pola(v, POLA.akcja.receptura, g);
+        const skl = Array.isArray(v.skladniki) ? v.skladniki : [];
+        if (skl.length < 3 || skl.length > LIMITY.skladnikowMax) blad(`${g}.skladniki`, `lista od 3 do ${LIMITY.skladnikowMax} składników`);
+        const skladniki = skl.slice(0, LIMITY.skladnikowMax).map((s, i) => tekst(s, `${g}.skladniki[${i}]`, LIMITY.nazwa));
+        if (skladniki.some((s) => !s)) blad(`${g}.skladniki`, 'pusta nazwa składnika');
+        else if (new Set(skladniki.map(naOdpowiedz)).size !== skladniki.length) blad(`${g}.skladniki`, 'składnik powtórzony');
+        const kol = Array.isArray(v.kolejnosc) ? v.kolejnosc : [];
+        if (kol.length < 2 || kol.length > LIMITY.kolejnoscMax) blad(`${g}.kolejnosc`, `lista od 2 do ${LIMITY.kolejnoscMax} numerów składników`);
+        const kolejnosc = kol.slice(0, LIMITY.kolejnoscMax).map((k, i) => {
+          if (!Number.isInteger(k) || (k) < 0 || (k) >= Math.max(skladniki.length, 1)) { blad(`${g}.kolejnosc[${i}]`, `numer składnika od 0 do ${Math.max(skladniki.length - 1, 0)}`); return 0; }
+          return k;
+        });
+        const w = wspolne();
+        if (!w.daje) blad(`${g}.daje`, 'receptura musi coś dawać (flagę), inaczej nic nie otwiera');
+        return { rodzaj, skladniki, kolejnosc, po: tekst(v.po, `${g}.po`, LIMITY.tekst, ''), ...w };
+      }
         blad(`${g}.rodzaj`, `jeden z: ${RODZAJE_AKCJI.join(', ')}`);
         return null;
     };
