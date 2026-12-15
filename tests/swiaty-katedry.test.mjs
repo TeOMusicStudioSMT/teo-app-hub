@@ -103,6 +103,11 @@ const ZLE = {
     'wiązka: id powtórzone': [zmien((m) => { m.wiazki = [{ id: 'w1', od: [0, 1, 0], do: [1, 1, 1] }, { id: 'w1', od: [0, 1, 0], do: [1, 1, 1] }]; }), 'wiazki: id „w1” powtórzone'],
     'wiązka: zły kolor': [zmien((m) => { m.wiazki = [{ ...{ id: 'w1', od: [0, 1, 0], do: [1, 1, 1] }, kolor: 'złoty' }]; }), 'wiazki[0].kolor'],
     'wiązki: za dużo': [zmien((m) => { m.wiazki = Array.from({ length: 13 }, (_, i) => ({ ...{ id: 'w1', od: [0, 1, 0], do: [1, 1, 1] }, id: `w${i}` })); }), 'wiazki: najwyżej 12'],
+    'receptura: za mało składników': [zmien((m) => { m.obiekty.push({ id: 'kociol', ksztalt: 'kula', poz: [1, 0, 1], wysokosc: 0.8, akcja: { rodzaj: 'receptura', skladniki: ['Sól', 'Rtęć', 'Siarka'], kolejnosc: [0, 1, 2], daje: 'eliksir' } }); m.obiekty.at(-1).akcja.skladniki = ['Sól', 'Rtęć']; m.obiekty.at(-1).akcja.kolejnosc = [0, 1]; }), 'skladniki: lista od 3 do 8'],
+    'receptura: składnik powtórzony': [zmien((m) => { m.obiekty.push({ id: 'kociol', ksztalt: 'kula', poz: [1, 0, 1], wysokosc: 0.8, akcja: { rodzaj: 'receptura', skladniki: ['Sól', 'Rtęć', 'Siarka'], kolejnosc: [0, 1, 2], daje: 'eliksir' } }); m.obiekty.at(-1).akcja.skladniki = ['Sól', 'Rtęć', 'sol']; }), 'składnik powtórzony'],
+    'receptura: numer spoza listy': [zmien((m) => { m.obiekty.push({ id: 'kociol', ksztalt: 'kula', poz: [1, 0, 1], wysokosc: 0.8, akcja: { rodzaj: 'receptura', skladniki: ['Sól', 'Rtęć', 'Siarka'], kolejnosc: [0, 1, 2], daje: 'eliksir' } }); m.obiekty.at(-1).akcja.kolejnosc = [0, 3]; }), 'kolejnosc[1]: numer składnika od 0 do 2'],
+    'receptura: za krótka kolejność': [zmien((m) => { m.obiekty.push({ id: 'kociol', ksztalt: 'kula', poz: [1, 0, 1], wysokosc: 0.8, akcja: { rodzaj: 'receptura', skladniki: ['Sól', 'Rtęć', 'Siarka'], kolejnosc: [0, 1, 2], daje: 'eliksir' } }); m.obiekty.at(-1).akcja.kolejnosc = [1]; }), 'kolejnosc: lista od 2 do 6'],
+    'receptura bez daje': [zmien((m) => { m.obiekty.push({ id: 'kociol', ksztalt: 'kula', poz: [1, 0, 1], wysokosc: 0.8, akcja: { rodzaj: 'receptura', skladniki: ['Sól', 'Rtęć', 'Siarka'], kolejnosc: [0, 1, 2], daje: 'eliksir' } }); delete m.obiekty.at(-1).akcja.daje; }), 'receptura musi coś dawać'],
     'pokrętło bez dobrego położenia': [zmien((m) => { const a = { ...{ rodzaj: 'pokretlo', pozycje: ['północ', 'wschód', 'południe', 'zachód'], start: 0, dobra: 2, daje: 'ustawiony' } }; delete a.dobra; m.obiekty[0].akcja = a; }), 'obiekty[0].akcja.dobra'],
 };
 
@@ -200,6 +205,16 @@ test('🧭 kurs: kanoniczny; drzwi za kursem otwarte; pokój za drzwiami z inneg
     const z = sprawdzLancuch({ start: 'start', pokoje, wejscia: [w.manifest.id, 'nie-ma-takiego'] });
     assert.deepEqual(z.problemy, []);
     assert.deepEqual(z.nieosiagalne, []);
+});
+
+test('⚗️ receptura: kanoniczna (składnik może wrócić w kolejności), łańcuch zna jej flagę', () => {
+    const w = oczyscManifest(zmien((m) => { m.obiekty.push({ id: 'kociol', ksztalt: 'kula', poz: [1, 0, 1], wysokosc: 0.8, akcja: { rodzaj: 'receptura', skladniki: ['Sól', 'Rtęć', 'Siarka'], kolejnosc: [0, 1, 2], daje: 'eliksir' } }); m.obiekty.at(-1).akcja.kolejnosc = [2, 0, 2]; }));
+    assert.equal(w.ok, true, w.bledy.join('\n'));
+    const a = w.manifest.obiekty.at(-1).akcja;
+    assert.deepEqual(a, { rodzaj: 'receptura', skladniki: ['Sól', 'Rtęć', 'Siarka'], kolejnosc: [2, 0, 2], po: '', daje: 'eliksir' });
+    assert.deepEqual(oczyscManifest(w.manifest).manifest, w.manifest, 'kanoniczny');
+    const z = oczyscManifest({ ...w.manifest, obiekty: [...w.manifest.obiekty, { id: 'drzwi-dalej', ksztalt: 'plyta', poz: [0, 0, 0], wysokosc: 2, akcja: { rodzaj: 'opis', tekst: 'Otwarte.', wymaga: ['eliksir'] } }] }).manifest;
+    assert.deepEqual(sprawdzLancuch({ start: z.id, pokoje: new Map([[z.id, z]]) }).problemy, []);
 });
 
 test('🔆 wiązki: kanoniczne (kolor domyślny, puste wymaga znika, pokój bez wiązek bez pola); łańcuch łapie wiązkę, która nie zaświeci', () => {
