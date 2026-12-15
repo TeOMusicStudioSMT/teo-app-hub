@@ -115,6 +115,13 @@ const ZLE = {
     'słowo: bez miejsca': [zmien((m) => { const o = (akcja) => ({ id: 'oltarz-slowa', ksztalt: 'plyta', poz: [0, 0, 1], wysokosc: 1, akcja: { rodzaj: 'stworz_ze_slowa', ...akcja } }); m.obiekty.push(o({})); }), 'miejsce: ma być [x, y, z]'],
     'słowo: za wysoka bryła': [zmien((m) => { const o = (akcja) => ({ id: 'oltarz-slowa', ksztalt: 'plyta', poz: [0, 0, 1], wysokosc: 1, akcja: { rodzaj: 'stworz_ze_slowa', ...akcja } }); m.obiekty.push(o({ miejsce: [0, 1, 1], wysokosc: 5 })); }), 'wysokosc'],
     'słowo nie daje flag': [zmien((m) => { const o = (akcja) => ({ id: 'oltarz-slowa', ksztalt: 'plyta', poz: [0, 0, 1], wysokosc: 1, akcja: { rodzaj: 'stworz_ze_slowa', ...akcja } }); m.obiekty.push(o({ miejsce: [0, 1, 1], daje: 'x' })); }), 'nieznane pole „daje”'],
+    'spotify: obcy adres': [zmien((m) => { m.spotify = 'https://evil.example/album/4uLU6hMCjMI75M1A2tKUQC'; }), 'spotify: ma być linkiem'],
+    'spotify: nie link': [zmien((m) => { m.spotify = { album: 'x' }; }), 'spotify: ma być linkiem'],
+    'film: złe ID': [zmien((m) => { m.filmy = [{ id: 'intro', yt: 'abc', gdy: 'wejscie' }]; }), 'filmy[0].yt'],
+    'film: obcy adres': [zmien((m) => { m.filmy = [{ id: 'intro', yt: 'https://evil.example/watch?v=dQw4w9WgXcQ', gdy: 'wejscie' }]; }), 'filmy[0].yt'],
+    'film: nieznane pole': [zmien((m) => { m.filmy = [{ id: 'intro', yt: 'dQw4w9WgXcQ', gdy: 'wejscie', autoplay: true }]; }), 'nieznane pole „autoplay”'],
+    'film: bez gdy': [zmien((m) => { m.filmy = [{ id: 'intro', yt: 'dQw4w9WgXcQ' }]; }), 'filmy[0].gdy'],
+    'film: powtórzone id': [zmien((m) => { m.filmy = [{ id: 'a', yt: 'dQw4w9WgXcQ', gdy: 'wejscie' }, { id: 'a', yt: 'dQw4w9WgXcQ', gdy: 'wejscie' }]; }), 'id „a” powtórzone'],
     'kreator nie ma pól': [zmien((m) => { m.obiekty.push({ id: 'stol-kreatora', ksztalt: 'stol', poz: [0, 0, 1], wysokosc: 0.8, akcja: { rodzaj: 'kreator', po: 'x' } }); }), 'nieznane pole „po”'],
     'brama: jeden cel': [zmien((m) => { const b = (cele, reszta = {}) => ({ id: 'brama', ksztalt: 'plyta', poz: [0, 0, 1], wysokosc: 2, akcja: { rodzaj: 'brama', cele, ...reszta } }); m.obiekty.push(b([{ nazwa: 'Dom', pokoj: 'karczma' }])); }), 'cele: lista 2–6 celów'],
     'brama: cel z dwoma rodzajami': [zmien((m) => { const b = (cele, reszta = {}) => ({ id: 'brama', ksztalt: 'plyta', poz: [0, 0, 1], wysokosc: 2, akcja: { rodzaj: 'brama', cele, ...reszta } }); m.obiekty.push(b([{ nazwa: 'Dom', pokoj: 'karczma' }, { nazwa: 'X', pokoj: 'a', apka: 'teterhia' }])); }), 'dokładnie jedno z: pokoj'],
@@ -335,6 +342,36 @@ test('🎲 kreator: kanoniczny (tylko rodzaj), zamknięcie jak każda akcja', ()
     const w = oczyscManifest(zmien((m) => { m.obiekty.push({ id: 'stol-kreatora', ksztalt: 'stol', poz: [0, 0, 1], wysokosc: 0.8, akcja: { rodzaj: 'kreator' } }); }));
     assert.equal(w.ok, true, w.bledy.join(' | '));
     assert.deepEqual(w.manifest.obiekty.find((o) => o.id === 'stol-kreatora').akcja, { rodzaj: 'kreator' });
+});
+
+test('🎧🎬 spotify i filmy: kanoniczne (link → open.spotify.com/<rodzaj>/<id>, link YouTube → ID), bez pól = stary JSON; łańcuch łapie scenę, która nie ruszy', async () => {
+    const w = oczyscManifest(zmien((m) => {
+        m.spotify = 'https://open.spotify.com/intl-pl/album/4uLU6hMCjMI75M1A2tKUQC?si=abc';
+        m.filmy = [
+            { id: 'intro', yt: 'https://youtu.be/dQw4w9WgXcQ?t=3', gdy: 'wejscie' },
+            { id: 'portal', yt: 'https://www.youtube.com/watch?feature=x&v=dQw4w9WgXcQ', gdy: 'nikt-nie-daje', tytul: 'Portal' },
+        ];
+    }));
+    assert.equal(w.ok, true, w.bledy.join(' | '));
+    assert.equal(w.manifest.spotify, 'https://open.spotify.com/album/4uLU6hMCjMI75M1A2tKUQC');
+    assert.deepEqual(w.manifest.filmy, [{ id: 'intro', yt: 'dQw4w9WgXcQ', gdy: 'wejscie', tytul: '' }, { id: 'portal', yt: 'dQw4w9WgXcQ', gdy: 'nikt-nie-daje', tytul: 'Portal' }]);
+    assert.equal(oczyscManifest(zmien((m) => { m.spotify = 'spotify:track:4uLU6hMCjMI75M1A2tKUQC'; })).manifest.spotify, 'https://open.spotify.com/track/4uLU6hMCjMI75M1A2tKUQC');
+    const bez = oczyscManifest(zmien((m) => { m.spotify = null; m.filmy = []; }));
+    assert.equal('spotify' in bez.manifest || 'filmy' in bez.manifest, false);
+    const l = sprawdzLancuch({ start: w.manifest.id, pokoje: new Map([[w.manifest.id, w.manifest]]) });
+    assert.deepEqual(l.problemy.filter((p) => p.includes('film')), [`${w.manifest.id}/film portal: rusza po „nikt-nie-daje”, a tego nie da się zdobyć — nigdy nie ruszy`]);
+    if (jestGra) {
+        const gra = await import(pathToFileURL(PLIK_GRY).href);
+        assert.deepEqual(gra.oczyscManifest(JSON.parse(JSON.stringify(w.manifest))), oczyscManifest(w.manifest), 'bliźniak');
+        const lgra = await import(pathToFileURL(path.join(GRA, 'src', 'silnik', 'lancuch.ts')).href);
+        assert.deepEqual(lgra.sprawdzLancuch({ start: w.manifest.id, pokoje: new Map([[w.manifest.id, w.manifest]]) }), l, 'bliźniak łańcucha');
+        // pokój gracza (link Kreatora) nie niesie ani Spotify, ani filmów
+        const G = await import(pathToFileURL(path.join(GRA, 'src', 'silnik', 'generator.ts')).href);
+        const p = G.generujPokoj({ motyw: 'zima', mechaniki: ['zagadka'], ziarno: 5 }).manifest;
+        const zle = G.sprawdzPokojGracza({ ...p, spotify: w.manifest.spotify, filmy: [{ id: 'x', yt: 'dQw4w9WgXcQ', gdy: 'wejscie' }] });
+        assert.equal(zle.ok, false);
+        assert.ok(zle.bledy.some((b) => b.startsWith('spotify')) && zle.bledy.some((b) => b.startsWith('filmy')), zle.bledy.join(' | '));
+    }
 });
 
 /** Pokoje z Kreatora gry (src/silnik/generator.ts): `n` ziaren na motyw, mechaniki po kolei w parach i pojedynczo. */
