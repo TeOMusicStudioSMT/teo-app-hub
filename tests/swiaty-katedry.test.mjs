@@ -97,6 +97,12 @@ const ZLE = {
     'kurs: tarcza bez nazwy': [zmien((m) => { m.obiekty[0].akcja = { ...{ rodzaj: 'kurs', tarcze: [{ nazwa: 'Róża', pozycje: ['N', 'E', 'S', 'W'], dobra: 1 }, { nazwa: 'Gwiazda', pozycje: ['Polarna', 'Syriusz'], dobra: 0 }], daje: 'kurs' }, tarcze: [{ nazwa: '', pozycje: ['N', 'E'], dobra: 1 }] }; }), 'obiekty[0].akcja.tarcze[0].nazwa'],
     'kurs bez flagi': [zmien((m) => { const a = { ...{ rodzaj: 'kurs', tarcze: [{ nazwa: 'Róża', pozycje: ['N', 'E', 'S', 'W'], dobra: 1 }, { nazwa: 'Gwiazda', pozycje: ['Polarna', 'Syriusz'], dobra: 0 }], daje: 'kurs' } }; delete a.daje; m.obiekty[0].akcja = a; }), 'obiekty[0].akcja.daje'],
     'kurs: pięć tarcz': [zmien((m) => { const t = { nazwa: 'T', pozycje: ['a', 'b'], dobra: 1 }; m.obiekty[0].akcja = { ...{ rodzaj: 'kurs', tarcze: [{ nazwa: 'Róża', pozycje: ['N', 'E', 'S', 'W'], dobra: 1 }, { nazwa: 'Gwiazda', pozycje: ['Polarna', 'Syriusz'], dobra: 0 }], daje: 'kurs' }, tarcze: [t, t, t, t, t] }; }), 'obiekty[0].akcja.tarcze'],
+    'wiązka: nieznane pole': [zmien((m) => { m.wiazki = [{ ...{ id: 'w1', od: [0, 1, 0], do: [1, 1, 1] }, daje: 'x' }]; }), 'wiazki[0]: nieznane pole „daje”'],
+    'wiązka poza pokojem': [zmien((m) => { m.wiazki = [{ ...{ id: 'w1', od: [0, 1, 0], do: [1, 1, 1] }, do: [99, 1, 0] }]; }), 'wiazki[0].do'],
+    'wiązka w jednym punkcie': [zmien((m) => { m.wiazki = [{ ...{ id: 'w1', od: [0, 1, 0], do: [1, 1, 1] }, do: [0, 1, 0] }]; }), 'wiazki[0]: wiązka zaczyna się i kończy'],
+    'wiązka: id powtórzone': [zmien((m) => { m.wiazki = [{ id: 'w1', od: [0, 1, 0], do: [1, 1, 1] }, { id: 'w1', od: [0, 1, 0], do: [1, 1, 1] }]; }), 'wiazki: id „w1” powtórzone'],
+    'wiązka: zły kolor': [zmien((m) => { m.wiazki = [{ ...{ id: 'w1', od: [0, 1, 0], do: [1, 1, 1] }, kolor: 'złoty' }]; }), 'wiazki[0].kolor'],
+    'wiązki: za dużo': [zmien((m) => { m.wiazki = Array.from({ length: 13 }, (_, i) => ({ ...{ id: 'w1', od: [0, 1, 0], do: [1, 1, 1] }, id: `w${i}` })); }), 'wiazki: najwyżej 12'],
     'pokrętło bez dobrego położenia': [zmien((m) => { const a = { ...{ rodzaj: 'pokretlo', pozycje: ['północ', 'wschód', 'południe', 'zachód'], start: 0, dobra: 2, daje: 'ustawiony' } }; delete a.dobra; m.obiekty[0].akcja = a; }), 'obiekty[0].akcja.dobra'],
 };
 
@@ -194,6 +200,22 @@ test('🧭 kurs: kanoniczny; drzwi za kursem otwarte; pokój za drzwiami z inneg
     const z = sprawdzLancuch({ start: 'start', pokoje, wejscia: [w.manifest.id, 'nie-ma-takiego'] });
     assert.deepEqual(z.problemy, []);
     assert.deepEqual(z.nieosiagalne, []);
+});
+
+test('🔆 wiązki: kanoniczne (kolor domyślny, puste wymaga znika, pokój bez wiązek bez pola); łańcuch łapie wiązkę, która nie zaświeci', () => {
+    const w = oczyscManifest(zmien((m) => {
+        m.obiekty.push({ id: 'lustro', ksztalt: 'kula', poz: [1, 0, 1], wysokosc: 0.5, akcja: { rodzaj: 'pokretlo', pozycje: ['N', 'E'], dobra: 1, daje: 'lustro' } });
+        m.wiazki = [{ id: 'w1', od: [0, 1, 0], do: [1, 1, 1] }, { id: 'w2', od: [1, 1, 1], do: [2, 1, 0], kolor: '#FFAA00', wymaga: ['lustro'] }];
+    }));
+    assert.equal(w.ok, true, w.bledy.join('\n'));
+    assert.deepEqual(w.manifest.wiazki, [{ id: 'w1', od: [0, 1, 0], do: [1, 1, 1], kolor: '#ffd27a' }, { id: 'w2', od: [1, 1, 1], do: [2, 1, 0], kolor: '#ffaa00', wymaga: ['lustro'] }]);
+    assert.deepEqual(oczyscManifest(w.manifest).manifest, w.manifest, 'kanoniczny');
+    assert.equal('wiazki' in oczyscManifest(zmien((m) => { m.wiazki = []; })).manifest, false);
+    const l = sprawdzLancuch({ start: w.manifest.id, pokoje: new Map([[w.manifest.id, w.manifest]]) });
+    assert.deepEqual(l.problemy, []);
+    const zla = oczyscManifest({ ...w.manifest, wiazki: [{ ...w.manifest.wiazki[1], wymaga: ['lustor'] }] }).manifest;
+    const z = sprawdzLancuch({ start: zla.id, pokoje: new Map([[zla.id, zla]]) });
+    assert.ok(z.problemy.some((p) => p.includes('wiązka w2') && p.includes('nigdy nie zaświeci')), z.problemy.join('\n'));
 });
 
 test('🗝️ odpowiedź: bez wielkich liter, polskich znaków i nadmiarowych spacji', () => {

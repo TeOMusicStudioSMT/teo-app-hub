@@ -14,7 +14,7 @@ export const FORMAT = 'pokoj-1';
 export const LIMITY = Object.freeze({
     bokMin: 2, bokMax: 60, wysMin: 2, wysMax: 30,
     swiatel: 12, obiektow: 60, skarbow: 20, mocMax: 20, zasiegMax: 100,
-    nazwa: 60, tekst: 400, bledow: 20, wersjaMax: 1_000_000, pozycjiMax: 8, tarczMax: 4,
+    nazwa: 60, tekst: 400, bledow: 20, wersjaMax: 1_000_000, pozycjiMax: 8, tarczMax: 4, wiazek: 12,
     wymaga: 6, odpowiedzi: 5, odpowiedz: 60,
     ekspozycjaMin: 0.3, ekspozycjaMax: 3,
 });
@@ -33,7 +33,7 @@ export const OBRAZ = /^obrazy\/[a-z0-9][a-z0-9-]{0,47}\.(png|jpg|jpeg|webp)$/;
 export const naOdpowiedz = (t) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/ł/g, 'l').replace(/Ł/g, 'l').toLowerCase().replace(/\s+/g, ' ').trim();
 
 export const POLA = {
-    manifest: ['format', 'id', 'swiat', 'nazwa', 'wersja', 'wymiary', 'wyglad', 'start', 'swiatla', 'obiekty', 'skarby', 'muzyka', 'autor_zmiany', 'motyw'],
+    manifest: ['format', 'id', 'swiat', 'nazwa', 'wersja', 'wymiary', 'wyglad', 'start', 'swiatla', 'obiekty', 'skarby', 'muzyka', 'autor_zmiany', 'motyw', 'wiazki'],
     motyw: ['podloga', 'sciany', 'cokol', 'cokolWys', 'belki', 'cienie', 'ekspozycja', 'snieg'],
     wymiary: ['x', 'z', 'wys'],
     wyglad: ['podloga', 'sciany', 'sufit', 'tlo', 'mgla'],
@@ -51,6 +51,7 @@ export const POLA = {
         kurs: ['rodzaj', 'tarcze', 'po', 'wymaga', 'zamkniete', 'daje'],
     },
     tarcza: ['nazwa', 'pozycje', 'dobra'],
+    wiazka: ['id', 'od', 'do', 'kolor', 'wymaga'],
 };
 
 const r3 = (n) => Math.round(n * 1000) / 1000;
@@ -297,11 +298,23 @@ export function oczyscManifest(surowy) {
         };
     }).filter((s) => s !== null);
 
+    // 🔆 wiązki światła (Latarnia, pokój 5): odcinek świeci, gdy gracz ma wszystkie flagi `wymaga`; nic nie daje
+    const wiazki = lista(m.wiazki, 'wiazki', LIMITY.wiazek).map((v, i) => {
+        const g = `wiazki[${i}]`;
+        if (!jestObiektem(v)) { blad(g, 'ma być obiektem {id, od, do, kolor, wymaga}'); return null; }
+        pola(v, POLA.wiazka, g);
+        const od = pozycja(v.od, `${g}.od`), d = pozycja(v.do, `${g}.do`);
+        if (od.every((x, k) => x === d[k])) blad(g, 'wiązka zaczyna się i kończy w tym samym punkcie');
+        const w = warunki(v, g);
+        return { id: id(v.id, `${g}.id`), od, do: d, kolor: kolor(v.kolor, `${g}.kolor`, true) ?? '#ffd27a', ...(w.wymaga ? { wymaga: w.wymaga } : {}) };
+    }).filter((w) => w !== null);
+
     const powtorzone = (ids, gdzie) => {
         const widziane = new Set();
         for (const x of ids) { if (x && widziane.has(x)) blad(gdzie, `id „${x}” powtórzone`); widziane.add(x); }
     };
     powtorzone(swiatla.map((s) => s.id), 'swiatla');
+    powtorzone(wiazki.map((w) => w.id), 'wiazki');
     powtorzone([...obiekty.map((o) => o.id), ...skarby.map((s) => s.id)], 'obiekty+skarby');
 
     let muzyka = null;
@@ -345,6 +358,7 @@ export function oczyscManifest(surowy) {
         wymiary, wyglad, start, swiatla, obiekty, skarby, muzyka,
         autor_zmiany: m.autor_zmiany === undefined || m.autor_zmiany === null ? null : tekst(m.autor_zmiany, 'autor_zmiany', LIMITY.nazwa),
         ...(motyw ? { motyw } : {}),
+        ...(wiazki.length ? { wiazki } : {}),
     };
     if (!manifest.nazwa && !bledy.some((b) => b.startsWith('nazwa'))) blad('nazwa', 'pokój musi mieć nazwę');
     return bledy.length ? { ok: false, manifest: null, bledy } : { ok: true, manifest, bledy: [] };
@@ -392,6 +406,11 @@ export function sprawdzLancuch({ start, pokoje, wejscia = [] }) {
     for (const [id, m] of pokoje) {
         for (const o of m.obiekty) if (o.akcja?.daje && o.akcja.rodzaj !== 'pokretlo' && zPokretla.has(o.akcja.daje)) problemy.push(`${id}/${o.id}: daje „${o.akcja.daje}”, a tę flagę zabiera obrót pokrętła ${zPokretla.get(o.akcja.daje)}`);
         for (const s of m.skarby) if (s.daje && zPokretla.has(s.daje)) problemy.push(`${id}/${s.id}: daje „${s.daje}”, a tę flagę zabiera obrót pokrętła ${zPokretla.get(s.daje)}`);
+    }
+    // 🔆 wiązka z flagą, której nie da się zdobyć, nigdy nie zaświeci (zwykle literówka albo lustro bez `daje`)
+    for (const [id, m] of pokoje) for (const w of m.wiazki ?? []) {
+        const brak = (w.wymaga ?? []).filter((f) => !flagi.has(f));
+        if (brak.length) problemy.push(`${id}/wiązka ${w.id}: świeci po ${brak.map((f) => `„${f}”`).join(', ')}, a tego nie da się zdobyć — nigdy nie zaświeci`);
     }
     // `znikaPo` flagą, której nic nie daje = rzecz nigdy nie zniknie (zwykle literówka w nazwie flagi)
     for (const [id, m] of pokoje) for (const o of m.obiekty) {
