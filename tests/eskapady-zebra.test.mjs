@@ -11,7 +11,7 @@ import ffmpegPath from 'ffmpeg-static';
 import express from 'express';
 import { utworzEskapady } from '../services/Eskapady.js';
 import { utworzWypozyczalnie, zamontujTrasyWypozyczalni } from '../services/WypozyczalniaKsiag.js';
-import { utworzEskapadyZebry, zamontujTrasyEskapadZebry, argumentyKlocka, OPRAWA_S, momentyBiegu, planMontazu, odczytajKomentarz, liczbyEskapady, sprawdzLiczbyKomentarza } from '../services/EskapadyZebra.js';
+import { utworzEskapadyZebry, zamontujTrasyEskapadZebry, argumentyKlocka, OPRAWA_S, momentyBiegu, planMontazu, odczytajKomentarz, liczbyEskapady, sprawdzLiczbyKomentarza, idPlaylisty, tytulOdcinka, numeracjaOdcinka } from '../services/EskapadyZebra.js';
 
 const scenariusz = (n = 8) => ({
     wersja: 1,
@@ -308,5 +308,34 @@ test('teostory (K2c): eskapada w Wypożyczalni — kadry, Sala Kinowa za wypoży
             await W.wycofaj(p.teostory.id);
             assert.equal((await fetch(`${adres}/wizytowka/teostory/${p.teostory.id}/media/zwiastun.mp4`)).status, 404, 'wycofana = bez zwiastuna');
         } finally { serwer.closeAllConnections(); serwer.close(); }
+    } finally { await fs.rm(katalog, { recursive: true, force: true }); }
+});
+
+test('seria na YouTube: playlista, numer odcinka, podejście i tytuł z faktów', async () => {
+    const pelne = 'PL' + 'a'.repeat(32), stare = 'PL' + 'B'.repeat(16);
+    assert.equal(idPlaylisty(`https://www.youtube.com/playlist?list=${pelne}`), pelne);
+    assert.equal(idPlaylisty(stare), stare);
+    assert.equal(idPlaylisty('https://youtube.com/playlist?list=PLZgRu8G1cgPs&si=S6mZKA09o6wTphbj'), 'PLZgRu8G1cgPs', 'krótkie ID z linku „Udostępnij”');
+    assert.equal(idPlaylisty('PLabc'), null, 'za krótkie = odmowa');
+    assert.equal(idPlaylisty('https://www.youtube.com/watch?v=abc'), null);
+    assert.equal(tytulOdcinka({ nr: 1, pokoj: 'Karczma Latarników', model: 'gemma4:e4b', podejscie: 2 }), 'Eskapada AI #1 · Karczma Latarników · gemma4:e4b · podejście 2');
+    assert.match(tytulOdcinka({ nr: 3, pokoj: 'Tavern', model: 'm', podejscie: 1, jezyk: 'en' }), /^AI Escapade #3 · Tavern · m · attempt 1$/);
+    const w = [
+        { id: 'esk-20261216-200732-karczma-aaaaaa', pokoj: 'karczma', model: 'gemma4:e4b' },
+        { id: 'esk-20261216-201358-karczma-bbbbbb', pokoj: 'karczma', model: 'gemma4:e4b', odcinek: 1 },
+        { id: 'esk-20261216-202000-karczma-cccccc', pokoj: 'karczma', model: 'gemma4:12B' },
+        { id: 'esk-20261216-203000-karczma-dddddd', pokoj: 'karczma', model: 'gemma4:e4b' },
+    ];
+    assert.deepEqual(numeracjaOdcinka(w[3], w), { nr: 2, podejscie: 3 }, 'następny numer serii, trzecie podejście e4b do karczmy');
+    assert.deepEqual(numeracjaOdcinka(w[2], w), { nr: 2, podejscie: 1 }, 'inny model = własne podejścia');
+    assert.deepEqual(numeracjaOdcinka(w[1], w), { nr: 1, podejscie: 2 }, 'nadany numer zostaje');
+    const katalog = await fs.mkdtemp(path.join(os.tmpdir(), 'eskapady-zebra6-'));
+    try {
+        const Z = utworzEskapadyZebry({ eskapady: utworzEskapady({ katalog }), katalogMontazy: async () => katalog, chat: atrapaModelu().chat, ffmpeg: ffmpegPath });
+        assert.deepEqual(await Z.ustawienia(), { playlista: null });
+        await assert.rejects(Z.ustaw({ playlista: 'https://www.youtube.com/watch?v=abc' }), /playlistę YouTube/);
+        assert.deepEqual(await Z.ustaw({ playlista: `https://www.youtube.com/playlist?list=${pelne}` }), { playlista: pelne });
+        assert.deepEqual(await Z.ustawienia(), { playlista: pelne });
+        assert.deepEqual(await Z.ustaw({ playlista: '' }), { playlista: null });
     } finally { await fs.rm(katalog, { recursive: true, force: true }); }
 });

@@ -316,12 +316,38 @@ export function argumentyPelnego({ wejscie, dlugoscS, maAudio = false, wyjscie }
 }
 
 /** Fakty dla Kronikarza: opis pełnego nagrania — tylko z paczki, nic spoza niej. */
+/**
+ * 📋 Playlista odcinków (Suweren 2026-12-16: „playlista dedykowana tym produkcjom… odcinki numerowane od pierwszego”).
+ * Link (także z `&si=…` z „Udostępnij”) albo samo ID → ID. Długość bywa różna (playlista serii ma PL + 11 znaków), więc
+ * sprawdzamy tylko kształt: PL + co najmniej 10 znaków base64url.
+ */
+export function idPlaylisty(x) {
+    const s = String(x ?? '').trim();
+    const id = /[?&]list=([A-Za-z0-9_-]+)/.exec(s)?.[1] ?? s;
+    return /^PL[A-Za-z0-9_-]{10,64}$/.test(id) ? id : null;
+}
+
+/** Tytuł odcinka na YouTube — z faktów, nie od Kronikarza: numer, pokój, model, podejście (≤ 100 znaków). */
+export function tytulOdcinka({ nr, pokoj, model, podejscie, jezyk = 'pl' }) {
+    const en = jezyk === 'en';
+    return `${en ? 'AI Escapade' : 'Eskapada AI'} #${nr} · ${pokoj} · ${model || (en ? 'AI Companion' : 'Towarzysz AI')} · ${en ? 'attempt' : 'podejście'} ${podejscie}`.slice(0, 100);
+}
+
+/** Numer odcinka (raz nadany zostaje) i podejście = która to eskapada tego modelu w tym pokoju (po kolei, id rosną z czasem). */
+export function numeracjaOdcinka(p, wszystkie) {
+    const nr = p.odcinek ?? Math.max(0, ...wszystkie.map((x) => Number(x.odcinek) || 0)) + 1;
+    const model = (x) => x.model || x.silnik || '';
+    const podejscie = p.podejscie ?? wszystkie.filter((x) => x.pokoj === p.pokoj && model(x) === model(p) && x.id <= p.id).length;
+    return { nr, podejscie: Math.max(1, podejscie) };
+}
+
 export function kontekstPelnego(p) {
     const w = p.wynik ?? {};
     const KON = { koniec: 'bieg skończony', wyjscie: 'Towarzysz wyszedł drzwiami', stop: 'bieg zatrzymany', limit: 'limit kroków' };
     return [
         'Format: ESKAPADA AI — pełne nagranie (bez cięć) jednego pokoju gry RooM Companion; Towarzysz AI (model językowy) gra sam.',
         `Pokój: ${p.nazwaPokoju || p.pokoj}`,
+        p.odcinek ? `Odcinek serii nr ${p.odcinek}; to podejście nr ${p.podejscie ?? 1} tego modelu do tego pokoju` : null,
         p.model || p.silnik ? `Model Towarzysza: ${p.model || p.silnik}` : null,
         p.cialo ? `Ciało Towarzysza: ${p.cialo}` : null,
         w.powod ? `Wynik: ${KON[w.powod] ?? w.powod} · kroków ${w.kroki ?? 0} · odkryć ${w.odkrycia ?? 0}` : null,
@@ -633,11 +659,15 @@ export function utworzEskapadyZebry(o) {
      */
     async function doYouTube(id, { kanalId = null } = {}) {
         if (!cfg.publikuj) throw new Error('Most nie podał publikacji YouTube (PublikacjeYouTube).');
-        const p = await paczka(id);
+        let p = await paczka(id);
         if (p.pelne?.stan !== 'gotowe' || !p.pelne.plik || !fsSync.existsSync(p.pelne.plik)) throw new Error('Najpierw zrób pełne nagranie.');
+        // 🔢 numer odcinka nadany raz, przy pierwszym zgłoszeniu (ponowne zgłoszenie zostawia ten sam)
+        const { nr, podejscie } = numeracjaOdcinka(p, await E.lista());
+        if (p.odcinek !== nr || p.podejscie !== podejscie) p = await E.zmien(id, (q) => { q.odcinek = nr; q.podejscie = podejscie; });
         const pub = await cfg.publikuj({
             plik: p.pelne.plik, jezyk: p.pelne.jezyk, kanalId: kanalId || undefined,
             nazwa: `${p.pelne.jezyk === 'en' ? 'AI Escapade — full run' : 'Eskapada AI — pełne nagranie'}: ${p.nazwaPokoju || p.pokoj}`,
+            tytul: tytulOdcinka({ nr, pokoj: p.nazwaPokoju || p.pokoj, model: p.model || p.silnik, podejscie, jezyk: p.pelne.jezyk }),
             zrodlo: { projekt: PROJEKT, eskapadaId: id, rodzaj: 'pelne' }, kontekst: kontekstPelnego(p),
         });
         return E.zmien(id, (q) => { q.pelne.publikacja = { id: pub.id, etap: pub.etap, tytul: pub.tytul ?? null, blad: pub.blad ?? null, zgloszono: czas() }; });
@@ -688,6 +718,21 @@ export function utworzEskapadyZebry(o) {
         return { ...p, pelne: { ...p.pelne, publikacja: { ...p.pelne.publikacja, etap: s.etap, tytul: s.tytul ?? p.pelne.publikacja.tytul, url: s.url ?? null, blad: s.blad ?? null } } };
     }
 
+    /** 📋 Ustawienia serii (playlista odcinków) — `zebra-ustawienia.json` obok paczek eskapad. */
+    const plikUstawien = () => path.join(E.katalog, 'zebra-ustawienia.json');
+    async function ustawienia() {
+        const u = await fs.readFile(plikUstawien(), 'utf8').then((t) => JSON.parse(t), () => ({}));
+        return { playlista: idPlaylisty(u.playlista) };
+    }
+    async function ustaw({ playlista } = {}) {
+        const pusta = playlista === null || String(playlista ?? '').trim() === '';
+        const id = pusta ? null : idPlaylisty(playlista);
+        if (!pusta && !id) throw new Error('To nie wygląda na playlistę YouTube — wklej link z „list=PL…”.');
+        await fs.mkdir(E.katalog, { recursive: true });
+        await fs.writeFile(plikUstawien(), JSON.stringify({ playlista: id }, null, 2));
+        return { playlista: id };
+    }
+
     async function lista() {
         const out = [];
         for (const p of await E.lista()) out.push(await zPublikacja(p.zebra?.stan === 'robi' || p.pelne?.stan === 'robi' ? await paczka(p.id) : p));
@@ -703,7 +748,7 @@ export function utworzEskapadyZebry(o) {
         return f?.plik && fsSync.existsSync(f.plik) ? f.plik : null;
     }
 
-    return { zlec, popraw, pelne, doYouTube, naTeostory, paczka, lista, plikFilmu, plikPelnego, wRobocie, czekaj: () => kolejka };
+    return { zlec, popraw, pelne, doYouTube, naTeostory, ustawienia, ustaw, paczka, lista, plikFilmu, plikPelnego, wRobocie, czekaj: () => kolejka };
 }
 
 export function zamontujTrasyEskapadZebry(app, Z) {
@@ -712,6 +757,8 @@ export function zamontujTrasyEskapadZebry(app, Z) {
         prowadzacy: PROWADZACY.map((k) => ({ id: k, imie: NARRATORZY[k].imie, emoji: NARRATORZY[k].emoji })),
         formaty: FORMATY, eskapady: await Z.lista(),
     }))()));
+    app.get('/api/eskapady-zebra/ustawienia', (_req, res) => odp(res, Z.ustawienia()));
+    app.put('/api/eskapady-zebra/ustawienia', (req, res) => odp(res, Z.ustaw(req.body ?? {})));
     app.post('/api/eskapady-zebra/:id', (req, res) => odp(res, Z.zlec(req.params.id, req.body ?? {}).then((paczka) => ({ paczka }))));
     app.put('/api/eskapady-zebra/:id/komentarz', (req, res) => odp(res, Z.popraw(req.params.id, req.body ?? {}).then((paczka) => ({ paczka }))));
     app.post('/api/eskapady-zebra/:id/pelne', (req, res) => odp(res, Z.pelne(req.params.id).then((paczka) => ({ paczka }))));
@@ -725,4 +772,4 @@ export function zamontujTrasyEskapadZebry(app, Z) {
     });
 }
 
-export default { ksiegaEskapady, argumentyPelnego, kontekstPelnego, argumentyKlocka, argumentyOprawy, tekstyOprawy, utworzEskapadyZebry, zamontujTrasyEskapadZebry, momentyBiegu, planMontazu, odczytajKomentarz, promptKomentarza, kwestieKomentarza };
+export default { idPlaylisty, tytulOdcinka, numeracjaOdcinka, ksiegaEskapady, argumentyPelnego, kontekstPelnego, argumentyKlocka, argumentyOprawy, tekstyOprawy, utworzEskapadyZebry, zamontujTrasyEskapadZebry, momentyBiegu, planMontazu, odczytajKomentarz, promptKomentarza, kwestieKomentarza };

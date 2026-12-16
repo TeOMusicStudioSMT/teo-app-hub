@@ -16155,6 +16155,8 @@ const PublikacjeYT = utworzPublikacje({
     naWystawe: (filmId, url) => Wystawa.ustawYouTube({ filmId, url }),
     // 📋 odcinki TeO Game Show same idą na playlistę programu tej Katedry (ustawienia Game Show)
     playlistaDla: async (p) => {
+        // 📋 Eskapady AI: numerowane odcinki lecą na playlistę serii (Zebra Studio → pole playlisty)
+        if (p.zrodlo?.projekt === 'eskapady-ai') { const pl = (await EskapadyZebra.ustawienia().catch(() => ({}))).playlista; return pl ? { id: pl, kanalId: null } : null; }
         if (p.zrodlo?.projekt !== GAME_SHOW.PROJEKT) return null;
         const u = await GameShow.ustawienia();
         // playlista kanału, na który poszedł film; bez niej — pierwsza (naPlayliste pominie z powodem „kanał bez playlisty”)

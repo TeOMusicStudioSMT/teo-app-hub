@@ -161,6 +161,8 @@ export function utworzPublikacje(o) {
             const prompt = `Film: ${p.nazwa}\nPlik: ${path.basename(p.plik)}\n${z.kontekst ? `\nMateriał o filmie (jedyne źródło faktów):\n${String(z.kontekst).slice(0, 6000)}` : '\nBrak dodatkowego materiału — opieraj się na nazwie, nie zmyślaj szczegółów fabuły.'}`;
             const { tekst, silnik } = await cfg.pisz(systemKronikarza(p.jezyk), prompt);
             const meta = odczytajMetadane(tekst);
+            // 🔢 tytuł z faktów (np. numerowany odcinek eskapady) wygrywa z propozycją Kronikarza; opis i tagi pisze dalej on
+            if (typeof z.tytul === 'string' && z.tytul.trim()) meta.tytul = z.tytul.trim().slice(0, 100);
             if (czyTaneczna(p.plik, p.zrodlo)) meta.tytul = zPrefiksemTanca(meta.tytul);
             // 🛍️ kolekcja postaci w sklepie: link dokleja KOD (nie model), gdy w filmie występuje postać z kolekcją
             const sklep = await Promise.resolve(cfg.linkSklepu?.({ plik: p.plik, nazwa: p.nazwa, zrodlo: p.zrodlo, kontekst: z.kontekst })).catch(() => null);
