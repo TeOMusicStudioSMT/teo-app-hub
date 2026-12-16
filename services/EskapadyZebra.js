@@ -24,6 +24,7 @@ import { NARRATORZY, PROWADZACY } from './GolDnia.js';
 import { liczbyPozaFaktami, bezpNazwa, glosKwestii } from './OdcinkiStudia.js';
 import { CZCIONKI, zawin } from './PowitanieDnia.js';
 import { czystyNapis } from './Formaty.js';
+import { filtrSpawania, zestawKlockow } from './Spawacz.js';
 
 export const PROJEKT = 'eskapady-ai';
 export const MAX_MOMENTOW = 8;
@@ -258,6 +259,59 @@ export function argumentyFormatu({ format, tytulPliki = [], napisy = [], czcionk
         '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '21', '-profile:v', 'high', '-c:a', 'copy', '-movflags', '+faststart', wyjscie];
 }
 
+/**
+ * 🧱 OPRAWA RooM (Krok 2, Suweren 2026-12-16): Short eskapady = wstęp → film → zakończenie.
+ * Klocki Suwerena z `_OtakOs_Klocki/Klocki do RooM/Start|End` (Spawacz, format `RooM`) wygrywają;
+ * katalog pusty = klocek składany ffmpegiem: noc Katedry, złote listwy, nazwa gry i pokoju, cisza.
+ */
+export const OPRAWA_S = { start: 2.5, end: 3 };
+
+/** Teksty klocka (każdy wiersz osobno; zawijane przez wołającego). */
+export function tekstyOprawy(rodzaj, jezyk, pokoj) {
+    const en = jezyk === 'en';
+    if (rodzaj === 'start') return [{ tekst: 'RooM Companion', rola: 'tytul' }, { tekst: pokoj || 'RooM', rola: 'pokoj' }, { tekst: en ? 'AI Escapade' : 'Eskapada AI', rola: 'dopisek' }];
+    if (rodzaj === 'end') return [{ tekst: en ? 'Thanks for escaping with us' : 'Dziękujemy za wspólną eskapadę', rola: 'pokoj' }, { tekst: 'otakos.wtf · teostory.studio', rola: 'dopisek' }];
+    throw new Error(`Nieznany klocek: ${rodzaj}`);
+}
+
+/** Klocek oprawy: `linie` [{plik, rola}] — pliki tekstowe względne do cwd (praca). */
+export function argumentyKlocka({ format, rodzaj, linie = [], czcionka = null, wyjscie }) {
+    const F = FORMATY[format];
+    if (!F) throw new Error(`Nieznany format: ${format}`);
+    const S = OPRAWA_S[rodzaj];
+    if (!S) throw new Error(`Nieznany klocek: ${rodzaj}`);
+    const W = F.szer, H = F.wys, pion = format === 'pionowy';
+    const ROZ = { tytul: pion ? 96 : 92, pokoj: pion ? 54 : 58, dopisek: pion ? 40 : 36 };
+    const KOL = { tytul: '0xd4af37', pokoj: 'white', dopisek: '0xc9b37e' };
+    const wys = linie.map((l) => Math.round((ROZ[l.rola] ?? ROZ.pokoj) * 1.45));
+    let y = Math.round(H / 2 - wys.reduce((a, b) => a + b, 0) / 2);
+    const listwa = (yy) => `,drawbox=x=${Math.round(W * 0.12)}:y=${yy}:w=${Math.round(W * 0.76)}:h=3:color=0xd4af37@0.8:t=fill`;
+    let v = `format=yuv420p,vignette=PI/4${listwa(Math.round(H * (pion ? 0.36 : 0.26)))}${listwa(Math.round(H * (pion ? 0.64 : 0.74)))}`;
+    if (czcionka) {
+        linie.forEach((l, i) => {
+            const r = ROZ[l.rola] ?? ROZ.pokoj;
+            v += `,drawtext=fontfile=${czcionka}:textfile=${l.plik}:expansion=none:fontsize=${r}:fontcolor=${KOL[l.rola] ?? 'white'}:x=(w-text_w)/2:y=${y}`
+                + ':shadowcolor=black@0.8:shadowx=2:shadowy=2';
+            y += wys[i];
+        });
+    }
+    v += `,fade=t=in:st=0:d=0.4,fade=t=out:st=${(S - 0.5).toFixed(2)}:d=0.5`;
+    return ['-hide_banner', '-loglevel', 'error', '-y',
+        '-f', 'lavfi', '-i', `color=c=0x0b0710:s=${W}x${H}:r=${FPS}:d=${S}`,
+        '-f', 'lavfi', '-t', String(S), '-i', 'anullsrc=channel_layout=stereo:sample_rate=48000',
+        '-vf', v, '-map', '0:v', '-map', '1:a', '-t', String(S), '-r', String(FPS),
+        '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', '-c:a', 'aac', '-b:a', '160k', '-ar', '48000', '-movflags', '+faststart', wyjscie];
+}
+
+/** Sklejenie wstęp → film → zakończenie z wyrównaniem (klocki Suwerena bywają innego rozmiaru i bez dźwięku). */
+export function argumentyOprawy({ klipy, format, wyjscie }) {
+    const F = FORMATY[format];
+    if (!F) throw new Error(`Nieznany format: ${format}`);
+    const filtr = filtrSpawania(klipy, { W: F.szer, H: F.wys, fps: FPS });
+    return ['-hide_banner', '-loglevel', 'error', '-y', ...klipy.flatMap((k) => ['-i', k.plik]), '-filter_complex', filtr, '-map', '[outv]', '-map', '[outa]',
+        '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '21', '-c:a', 'aac', '-b:a', '160k', '-ar', '48000', '-movflags', '+faststart', wyjscie];
+}
+
 const kolorProwadzacego = (k) => {
     const c = NARRATORZY[k]?.kolor;
     return /^#[0-9a-f]{6}$/i.test(c ?? '') ? `0x${c.slice(1)}` : 'white';
@@ -270,7 +324,7 @@ const kolorProwadzacego = (k) => {
  *   ffmpeg?: string, szyna?: any, teraz?: () => number, czcionki?: string[] }} o
  */
 export function utworzEskapadyZebry(o) {
-    const cfg = { ffmpeg: 'ffmpeg', teraz: () => Date.now(), modelDla: async () => null, czcionki: CZCIONKI, ...o };
+    const cfg = { ffmpeg: 'ffmpeg', teraz: () => Date.now(), modelDla: async () => null, czcionki: CZCIONKI, katalogKlockow: path.join(process.cwd(), '_OtakOs_Klocki'), oprawa: true, ...o };
     const E = cfg.eskapady;
     const wRobocie = new Set();
     let kolejka = Promise.resolve();
@@ -284,6 +338,39 @@ export function utworzEskapadyZebry(o) {
         const m = /Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)/.exec(String(err));
         ok(m ? +m[1] * 3600 + +m[2] * 60 + parseFloat(m[3]) : null);
     }));
+    /** Klocek Suwerena: długość i czy ma dźwięk (ffmpeg -i, bez ffprobe). */
+    const opiszKlip = (plik) => new Promise((ok) => execFile(cfg.ffmpeg, ['-hide_banner', '-i', plik], { windowsHide: true, timeout: 60_000 }, (_e, _o, err) => {
+        const m = /Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)/.exec(String(err));
+        ok({ sekundy: m ? +m[1] * 3600 + +m[2] * 60 + parseFloat(m[3]) : null, maAudio: /Stream #.*Audio:/.test(String(err)) });
+    }));
+
+    /** Oprawa RooM jednego formatu → `short-<format>.mp4` w pracy; zwraca długość i skąd wzięto klocki. */
+    async function oprawRoom({ format, praca, jezyk, pokoj, sekundyFilmu }) {
+        const wlasne = cfg.katalogKlockow ? await zestawKlockow(cfg.katalogKlockow, 'RooM').catch(() => null) : null;
+        const pion = format === 'pionowy';
+        const czesci = { start: [], end: [] }, zrodla = {};
+        for (const rodzaj of ['start', 'end']) {
+            for (const plik of wlasne?.[rodzaj] ?? []) {
+                const o = await opiszKlip(plik);
+                if (o.sekundy > 0) czesci[rodzaj].push({ plik, sekundy: o.sekundy, maAudio: o.maAudio });
+            }
+            if (czesci[rodzaj].length) { zrodla[rodzaj] = czesci[rodzaj].map((k) => path.basename(k.plik)); continue; }
+            const linie = [];
+            for (const [i, t] of tekstyOprawy(rodzaj, jezyk, pokoj).entries()) {
+                const tekst = zawin(czystyNapis(t.tekst), pion ? 30 : 48, 1)[0] ?? '';   // jedna linia — długa nazwa pokoju nie wyjdzie poza kadr
+                const n = `${format}-${rodzaj}-${i}.txt`;
+                await fs.writeFile(path.join(praca, n), tekst, 'utf8');
+                linie.push({ plik: n, rola: t.rola });
+            }
+            const wy = `klocek-${format}-${rodzaj}.mp4`;
+            await ffmpeg(argumentyKlocka({ format, rodzaj, linie, czcionka: 'czcionka.ttf', wyjscie: wy }), praca);
+            czesci[rodzaj].push({ plik: path.join(praca, wy), sekundy: OPRAWA_S[rodzaj], maAudio: true });
+            zrodla[rodzaj] = 'generowany';
+        }
+        const klipy = [...czesci.start, { plik: path.join(praca, `film-${format}.mp4`), sekundy: sekundyFilmu, maAudio: true }, ...czesci.end];
+        await ffmpeg(argumentyOprawy({ klipy, format, wyjscie: `short-${format}.mp4` }), praca);
+        return { plik: `short-${format}.mp4`, sekundy: Math.round(klipy.reduce((a, k) => a + k.sekundy, 0) * 10) / 10, zrodla };
+    }
 
     /** Paczka z prawdą o duchu: `robi` bez pracy w pamięci (most restartowany) = błąd z powodem. */
     async function paczka(id) {
@@ -360,9 +447,10 @@ export function utworzEskapadyZebry(o) {
             }
             const nazwa = `eskapada_${bezpNazwa(p.pokoj, 28)}_${kto}_${F.nazwa}_${z.jezyk}_${id.slice(-6)}.mp4`;
             await ffmpeg(argumentyFormatu({ format, tytulPliki, napisy, czcionka: 'czcionka.ttf', wyjscie: `film-${format}.mp4` }), praca);
+            const op = cfg.oprawa ? await oprawRoom({ format, praca, jezyk: z.jezyk, pokoj: p.nazwaPokoju || p.pokoj, sekundyFilmu: plan.dlugosc }) : null;
             const cel = path.join(kat, nazwa);
-            await fs.copyFile(path.join(praca, `film-${format}.mp4`), cel);
-            filmy[format] = { plik: cel, nazwa, szer: F.szer, wys: F.wys, sekundy: plan.dlugosc, opis: F.opis };
+            await fs.copyFile(path.join(praca, op ? op.plik : `film-${format}.mp4`), cel);
+            filmy[format] = { plik: cel, nazwa, szer: F.szer, wys: F.wys, sekundy: op ? op.sekundy : plan.dlugosc, opis: F.opis, ...(op ? { oprawa: op.zrodla } : {}) };
         }
         return { filmy, plan: { bloki: plan.segmenty.length, sekundy: plan.dlugosc, nagranieS: Math.round(dlugoscS * 10) / 10 }, kwestie: plan.kwestie };
     }
@@ -457,4 +545,4 @@ export function zamontujTrasyEskapadZebry(app, Z) {
     });
 }
 
-export default { utworzEskapadyZebry, zamontujTrasyEskapadZebry, momentyBiegu, planMontazu, odczytajKomentarz, promptKomentarza, kwestieKomentarza };
+export default { argumentyKlocka, argumentyOprawy, tekstyOprawy, utworzEskapadyZebry, zamontujTrasyEskapadZebry, momentyBiegu, planMontazu, odczytajKomentarz, promptKomentarza, kwestieKomentarza };

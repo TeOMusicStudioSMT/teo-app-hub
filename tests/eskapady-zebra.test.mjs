@@ -10,7 +10,7 @@ import { Readable } from 'node:stream';
 import ffmpegPath from 'ffmpeg-static';
 import express from 'express';
 import { utworzEskapady } from '../services/Eskapady.js';
-import { utworzEskapadyZebry, zamontujTrasyEskapadZebry, momentyBiegu, planMontazu, odczytajKomentarz, liczbyEskapady, sprawdzLiczbyKomentarza } from '../services/EskapadyZebra.js';
+import { utworzEskapadyZebry, zamontujTrasyEskapadZebry, argumentyKlocka, OPRAWA_S, momentyBiegu, planMontazu, odczytajKomentarz, liczbyEskapady, sprawdzLiczbyKomentarza } from '../services/EskapadyZebra.js';
 
 const scenariusz = (n = 8) => ({
     wersja: 1,
@@ -105,7 +105,7 @@ test('cała droga: zlecenie → komentarz (poprawka liczby) → głosy → filmy
         const wiesci = [];
         const montaze = path.join(katalog, 'montaz');
         const Z = utworzEskapadyZebry({ eskapady: E, katalogMontazy: async () => montaze, chat: model.chat, modelDla: async (k) => `model-${k}`,
-            mow: atrapaGlosu(katalog), ffmpeg: ffmpegPath, szyna: { nadaj: async (x) => { wiesci.push(x); } } });
+            mow: atrapaGlosu(katalog), ffmpeg: ffmpegPath, katalogKlockow: path.join(katalog, 'brak-klockow'), szyna: { nadaj: async (x) => { wiesci.push(x); } } });
         const app = express(); app.use(express.json());
         zamontujTrasyEskapadZebry(app, Z);
         const serwer = await new Promise((ok) => { const s = app.listen(0, '127.0.0.1', () => ok(s)); });
@@ -132,7 +132,10 @@ test('cała droga: zlecenie → komentarz (poprawka liczby) → głosy → filmy
                 assert.match(film.nazwa, new RegExp(`^eskapada_mini-katedra_zebra\\+lew_${f === 'poziomy' ? '16x9' : '9x16'}_pl_[0-9a-f]{6}\\.mp4$`));
                 const o = probuj(film.plik);
                 assert.deepEqual([o.szer, o.wys, o.audio], [szer, wys, true]);
-                assert.ok(Math.abs(o.sekundy - p.zebra.plan.sekundy) < 0.3, `${f}: ${o.sekundy} s vs plan ${p.zebra.plan.sekundy} s`);
+                const zOprawa = p.zebra.plan.sekundy + OPRAWA_S.start + OPRAWA_S.end;
+                assert.ok(Math.abs(o.sekundy - zOprawa) < 0.4, `${f}: ${o.sekundy} s vs plan ${p.zebra.plan.sekundy} s + oprawa`);
+                assert.deepEqual(film.oprawa, { start: 'generowany', end: 'generowany' });
+                assert.ok(Math.abs(film.sekundy - zOprawa) < 0.2);
                 const pobrane = await fetch(`${adres}/api/eskapady-zebra/${id}/film/${f}`);
                 assert.equal(pobrane.status, 200);
                 assert.equal((await pobrane.arrayBuffer()).byteLength, (await fs.stat(film.plik)).size, 'plik bajt w bajt');
@@ -158,7 +161,12 @@ test('bez silnika głosu: film z napisami i uczciwa uwaga; eskapada niegotowa = 
     const katalog = await fs.mkdtemp(path.join(os.tmpdir(), 'eskapady-zebra2-'));
     try {
         const { E, id } = await gotowaEskapada(katalog);
-        const Z = utworzEskapadyZebry({ eskapady: E, katalogMontazy: async () => path.join(katalog, 'm'), chat: atrapaModelu().chat, ffmpeg: ffmpegPath });
+        // klocek wstępu Suwerena: inny rozmiar, bez dźwięku → wyrównany; końca brak → generowany
+        const klocki = path.join(katalog, 'klocki');
+        await fs.mkdir(path.join(klocki, 'Klocki do RooM', 'Start'), { recursive: true });
+        execFileSync(ffmpegPath, ['-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', 'color=c=red:s=640x360:r=25:d=1.5', '-c:v', 'libx264', '-pix_fmt', 'yuv420p',
+            path.join(klocki, 'Klocki do RooM', 'Start', 'wstep.mp4')]);
+        const Z = utworzEskapadyZebry({ eskapady: E, katalogMontazy: async () => path.join(katalog, 'm'), chat: atrapaModelu().chat, ffmpeg: ffmpegPath, katalogKlockow: klocki });
         await assert.rejects(Z.zlec(id, { narrator: 'pilkarka' }), /Prowadzący/);
         const surowa = await E.zaloz({ pokoj: 'karczma' });
         await assert.rejects(Z.zlec(surowa.id), /nie jest gotowa/);
@@ -170,6 +178,10 @@ test('bez silnika głosu: film z napisami i uczciwa uwaga; eskapada niegotowa = 
         assert.match(p.zebra.uwaga, /same napisy/);
         assert.match(p.zebra.filmy.pionowy.nazwa, /_9x16_en_/);
         assert.equal(probuj(p.zebra.filmy.pionowy.plik).audio, true, 'cisza jako ścieżka audio');
+        assert.deepEqual(p.zebra.filmy.pionowy.oprawa, { start: ['wstep.mp4'], end: 'generowany' });
+        const o = probuj(p.zebra.filmy.pionowy.plik);
+        assert.deepEqual([o.szer, o.wys], [1080, 1920]);
+        assert.ok(Math.abs(o.sekundy - (p.zebra.plan.sekundy + 1.5 + OPRAWA_S.end)) < 0.4, `${o.sekundy}`);
     } finally { await fs.rm(katalog, { recursive: true, force: true }); }
 });
 
@@ -183,4 +195,13 @@ test('duch: robi bez pracy w pamięci (restart mostu) = błąd z powodem', async
         assert.equal(p.zebra.stan, 'blad');
         assert.match(p.zebra.powod, /restartowany/);
     } finally { await fs.rm(katalog, { recursive: true, force: true }); }
+});
+
+test('klocek oprawy: rozmiar formatu, czas, cisza, złe wejście = odmowa', () => {
+    const a = argumentyKlocka({ format: 'pionowy', rodzaj: 'end', linie: [{ plik: 'a.txt', rola: 'pokoj' }], czcionka: 'c.ttf', wyjscie: 'k.mp4' });
+    assert.ok(a.some((x) => x.includes('s=1080x1920') && x.includes(`d=${OPRAWA_S.end}`)));
+    assert.ok(a.includes('anullsrc=channel_layout=stereo:sample_rate=48000'));
+    assert.ok(a.find((x) => x.includes('drawtext')).includes('textfile=a.txt'));
+    assert.throws(() => argumentyKlocka({ format: 'kwadrat', rodzaj: 'start', wyjscie: 'k.mp4' }), /format/);
+    assert.throws(() => argumentyKlocka({ format: 'poziomy', rodzaj: 'srodek', wyjscie: 'k.mp4' }), /klocek/);
 });
