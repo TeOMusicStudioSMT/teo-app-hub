@@ -49,8 +49,10 @@ export function oczyscZlecenie(z) {
  *           ksiega: { przelej: (od: string, do: string, kwota: number, notatka: object) => Promise<unknown>, wlasciciel: () => Promise<string|null>, zarzadca: () => Promise<string>, saldo: (wezel: string) => Promise<number|'INFINITE'> },
  *           cena: (gra: string) => Promise<number|null>, fetch?: Function, teraz?: () => number, szyna?: object }} o
  */
-export function utworzRozliczenia({ katalog, nick, podpisz, katedra, ksiega, cena, fetch: f = globalThis.fetch, teraz = () => Date.now(), szyna = null }) {
-    const PLIK = path.join(katalog, 'rozliczenia-katedr.json');
+export function utworzRozliczenia({ katalog, nick, podpisz, katedra, ksiega, cena, fetch: f = globalThis.fetch, teraz = () => Date.now(), szyna = null,
+    // 🛒 Sklep Pokojów używa tych samych rozliczeń, tylko z własnym plikiem i trasą zapłaty (`/wizytowka/pokoj/<id>/platnosc`)
+    plik = 'rozliczenia-katedr.json', sciezkaPlatnosci = (gra) => `/wizytowka/gra/${gra}/platnosc`, nazwa = 'gry' }) {
+    const PLIK = path.join(katalog, plik);
     let kolejka = Promise.resolve();   // zapisy po kolei (księga + plik) — dwa żądania naraz nie zdublują przelewu
     const poKolei = (fn) => { const p = kolejka.then(fn, fn); kolejka = p.catch(() => {}); return p; };
     const czytaj = async () => { try { return JSON.parse(await fs.readFile(PLIK, 'utf8')); } catch { return { zakupy: [], sprzedaz: [] }; } };
@@ -73,7 +75,7 @@ export function utworzRozliczenia({ katalog, nick, podpisz, katedra, ksiega, cen
             if (z.od === ja) return odmowa('Katedra nie płaci sama sobie.');
             if (Math.abs(teraz() - Date.parse(z.czas)) > SWIEZOSC_MS) return odmowa('Zlecenie przeterminowane (ponad godzinę) — złóż nowe.');
             const c = await cena(z.gra);
-            if (c == null) return odmowa(`Ta Katedra nie sprzedaje gry „${z.gra}”.`);
+            if (c == null) return odmowa(`Ta Katedra nie sprzedaje ${nazwa} „${z.gra}”.`);
             if (z.kwota !== c) return odmowa(`Cena gry to ${c} GRV, a zlecenie mówi ${z.kwota} GRV.`);
             let k;
             try { k = await katedra(z.od); } catch (e) { return odmowa(`Kupującego nie ma w rejestrze otakos.wtf (${e.message}).`); }
@@ -121,7 +123,7 @@ export function utworzRozliczenia({ katalog, nick, podpisz, katedra, ksiega, cen
         let k, r, odp;
         try {
             k = await katedra(z.do);
-            r = await f(`${k.adres}/wizytowka/gra/${z.gra}/platnosc`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ zlecenie: z, podpis }), signal: AbortSignal.timeout(30_000), redirect: 'error' });
+            r = await f(`${k.adres}${sciezkaPlatnosci(z.gra)}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ zlecenie: z, podpis }), signal: AbortSignal.timeout(30_000), redirect: 'error' });
             odp = await r.json().catch(() => ({}));
         } catch (e) { return ustaw({ stan: 'wyslana', blad: `Katedra „${z.do}” nie odpowiedziała (${e.message}) — GRV czekają odłożone, ponów później.` }); }
         if (odp?.odrzucone) {

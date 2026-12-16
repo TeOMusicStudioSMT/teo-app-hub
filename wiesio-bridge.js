@@ -122,6 +122,7 @@ import QRCode from 'qrcode';
 import { utworzFiguryTanca, zamontujTrasyFigur } from './services/FiguryTanca.js';
 import { odchudzBryle, CEL_SCIAN, MAKS_TEKSTURY } from './services/LekkieBryly.js';
 import { utworzRozliczenia } from './services/RozliczeniaKatedr.js';
+import { utworzSklepPokojow, zamontujTrasySklepuPokojow } from './services/SklepPokojow.js';
 import { policzKoherencje } from './services/KoherencjaKatedry.js';
 import { rozmiarModelu } from './services/BledyModeli.js';
 import * as ProjektStada   from './services/ProjektStada.js';
@@ -9557,6 +9558,39 @@ zamontujTrasyGier(app, { rozliczenia: Rozliczenia, paczki: PaczkiGier, nick: asy
     } });
 // 💳 Stripe (services/Stripe.js): klucz tylko ze Skarbca 0.00G (usługa `stripe`, pole `secret_key`), czytany przy każdym
 // użyciu. 🐾🛒 Sklep Mini (services/SklepMini.js): plan zasobów Mini, 3 propozycje dnia od stada, produkcja przyjętej
+// 🛒 Sklep Pokojów (services/SklepPokojow.js, Opcja B): pokoje graczy Światów Katedry za GRV — karta podpisana przez twórcę,
+// katalog u Katedry-wydawcy (`OTAKOS_WYDAWCA_POKOJOW`, prowizja `OTAKOS_PROWIZJA_POKOJOW` %), dwa przelewy (prowizja + cena)
+// tymi samymi Rozliczeniami Katedr, tylko z własnym plikiem i trasą `/wizytowka/pokoj/<id>/platnosc`.
+const SklepPokojow = utworzSklepPokojow({
+    katalog: path.join(ANTIGRAVITY_DIR, 'sklep-pokojow'), szyna: Szyna,
+    nick: async () => (await Wizytowka.profil()).nick || null,
+    podpisz: (t) => Wizytowka.podpiszTekst(t),
+    katedra: (n) => PaczkiGier.katedraZRejestru(n),
+    wydawca: process.env.OTAKOS_WYDAWCA_POKOJOW || 'teo-mas',
+    prowizjaProc: Math.min(50, Math.max(0, Number(process.env.OTAKOS_PROWIZJA_POKOJOW ?? 10) || 0)),
+    saldo: async () => { const w = await wlascicielKsiegi(); return w ? ((await loadGrvLedger()).nodes[w]?.grv ?? 0) : 0; },
+});
+const RozliczeniaPokojow = utworzRozliczenia({
+    katalog: path.join(ANTIGRAVITY_DIR, 'sklep-pokojow'), plik: 'rozliczenia-pokojow.json', nazwa: 'pokoju', szyna: Szyna,
+    sciezkaPlatnosci: (id) => `/wizytowka/pokoj/${id}/platnosc`,
+    nick: async () => (await Wizytowka.profil()).nick || null,
+    podpisz: (t) => Wizytowka.podpiszTekst(t),
+    katedra: (n) => PaczkiGier.katedraZRejestru(n),
+    cena: (id) => SklepPokojow.cena(id),
+    ksiega: {
+        przelej: async (od, doWezla, kwota, notatka) => {
+            const w = await przelejGrv(od, doWezla, kwota);
+            await sealGrv('rozliczenie-pokoju', { od, do: doWezla, kwota, ...notatka });
+            await saveGrvLedger();
+            return w;
+        },
+        wlasciciel: () => wlascicielKsiegi(),
+        zarzadca: () => zarzadcaKsiegi(),
+        saldo: async (w) => (await loadGrvLedger()).nodes[w]?.grv ?? 0,
+    },
+});
+SklepPokojow.ustawRozliczenia(RozliczeniaPokojow);
+zamontujTrasySklepuPokojow(app, { sklep: SklepPokojow, rozliczenia: RozliczeniaPokojow });
 // (TRELLIS → Meshy Image-to-3D → rig + akcje → 3 obrazy wariantów → pakiet), sprzedaż przez Stripe Checkout na tunelu.
 const GRA_SKLEPU = process.env.OTAKOS_SKLEP_GRA || 'teterhia-wieczna-saga';   // Bestiariusz tej gry daje rzadkości Mini
 const Stripe = utworzStripe({ klucz: () => sekretPrzewodu('stripe', 'secret_key'), katalog: ANTIGRAVITY_DIR });
