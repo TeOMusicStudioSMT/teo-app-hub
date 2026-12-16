@@ -124,6 +124,7 @@ import { odchudzBryle, CEL_SCIAN, MAKS_TEKSTURY } from './services/LekkieBryly.j
 import { utworzRozliczenia } from './services/RozliczeniaKatedr.js';
 import { utworzSklepPokojow, zamontujTrasySklepuPokojow } from './services/SklepPokojow.js';
 import { utworzEskapady, zamontujTrasyEskapad } from './services/Eskapady.js';
+import { utworzEskapadyZebry, zamontujTrasyEskapadZebry } from './services/EskapadyZebra.js';
 import { policzKoherencje } from './services/KoherencjaKatedry.js';
 import { rozmiarModelu } from './services/BledyModeli.js';
 import * as ProjektStada   from './services/ProjektStada.js';
@@ -16898,6 +16899,18 @@ const BazaWiedzy = utworzBazeWiedzy({
 });
 zamontujTrasyBazyWiedzy(app, BazaWiedzy, {
     modele: async () => {
+// 🦓🎬 Studio Eskapad AI, R2 (services/EskapadyZebra.js): prowadzący Studia Zebrra komentują eskapadę z events.json
+// (głosy stada), montaż z bloków → 16:9 i 9:16 w katalogu montaży `eskapady-ai`. Straż: prefiks /api/eskapady.
+const EskapadyZebra = utworzEskapadyZebry({
+    eskapady: Eskapady,
+    katalogMontazy: (projekt) => Montazownia.katalogMontazy(ANTIGRAVITY_DIR, projekt),
+    chat: (model, system, user) => piszModelem(model, system, user),
+    modelDla: (id) => ModeleAgentow.modelDla(id),
+    mow: async ({ tekst, glos, jezyk }) => Wywiady.mowa({ tekst: tekstDoMowy(tekst), glos: await GlosyStada.glos(glos).catch(() => null), jezyk }),
+    ffmpeg: ffmpegPath,
+    szyna: Szyna,
+});
+zamontujTrasyEskapadZebry(app, EskapadyZebra);
         const d = await pobierzOllamaTagsCached();
         return ((d?.models ?? []).map((m) => m.name)).filter((n) => !/embed/i.test(n));
     },

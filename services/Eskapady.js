@@ -77,6 +77,7 @@ export function utworzEskapady({ katalog, teraz = () => new Date(), szyna = null
         return p;
     };
     const zapisz = async (p) => { const plik = path.join(dir(p.id), 'paczka.json'); await fs.writeFile(`${plik}.tmp`, JSON.stringify(p, null, 2)); await fs.rename(`${plik}.tmp`, plik); return p; };
+    let kolejkaZmian = Promise.resolve();
     const wiesc = (tresc) => szyna?.nadaj?.({ agent: 'impresario', rodzaj: 'praca', tresc })?.catch?.(() => {});
     /** Gotowa = jest i nagranie, i scenariusz. */
     const domknij = async (p) => {
@@ -136,6 +137,18 @@ export function utworzEskapady({ katalog, teraz = () => new Date(), szyna = null
             return domknij(p);
         },
         paczka: czytaj,
+        /** Ścieżka pliku odcinka (tylko znane nazwy) — dla Zebra Studio i montażu. */
+        plik(id, nazwa) {
+            if (!['nagranie.webm', 'events.json', 'praca'].includes(nazwa)) throw new Error('Nieznany plik eskapady.');
+            return path.join(dir(id), nazwa);
+        },
+        /** Zmiana paczki po kolei (jedna naraz w procesie): `fn(p)` zmienia obiekt, wynik zapisany atomowo. */
+        zmien(id, fn) {
+            const zrob = async () => { const p = await czytaj(id); await fn(p); return zapisz(p); };
+            const w = kolejkaZmian.then(zrob, zrob);
+            kolejkaZmian = w.catch(() => {});
+            return w;
+        },
         async lista() {
             const ids = await fs.readdir(KAT).catch(() => []);
             const w = [];

@@ -1,0 +1,186 @@
+// 🦓🎬 Studio Eskapad AI, R2: komentarz Zebra Studio z events.json + montaż z bloków 16:9 i 9:16.
+// Prawdziwy ffmpeg i dysk; atrapy: model (komentarz) i silnik głosu (ton z ffmpeg).
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import os from 'node:os';
+import path from 'node:path';
+import { promises as fs } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { Readable } from 'node:stream';
+import ffmpegPath from 'ffmpeg-static';
+import express from 'express';
+import { utworzEskapady } from '../services/Eskapady.js';
+import { utworzEskapadyZebry, zamontujTrasyEskapadZebry, momentyBiegu, planMontazu, odczytajKomentarz, liczbyEskapady, sprawdzLiczbyKomentarza } from '../services/EskapadyZebra.js';
+
+const scenariusz = (n = 8) => ({
+    wersja: 1,
+    bieg: { swiat: 'one-jo-puso', pokoj: 'mini-katedra', nazwaPokoju: 'Mini Katedra', silnik: 'lokalny', model: 'gemma4:e4b', cialo: 'ziemiak', jezyk: 'pl', start: '2026-12-16T13:00:00.000Z' },
+    zdarzenia: [
+        { t: 0, typ: 'start' },
+        ...Array.from({ length: n }, (_, i) => [
+            { t: 400 + i * 700, typ: 'ruch', krok: i + 1, ruch: `podejdź: obiekt ${i + 1}`, mysl: i === 2 ? 'Zobaczę, co mówi ołtarz.' : '' },
+            { t: 700 + i * 700, typ: 'wynik', krok: i + 1, ok: i !== 4, postep: i === 2, tekst: i === 4 ? 'Nie ma tu przejścia.' : 'Podchodzisz.' },
+        ]).flat(),
+        { t: 6000, typ: 'wyjscie', tekst: 'Drzwi do Sali Portalu' },
+    ],
+    wynik: { powod: 'wyjscie', kroki: n, odkrycia: 1, dlugoscMs: 6000, opis: 'Towarzysz wyszedł drzwiami.' },
+});
+
+/** Odpowiedź „modelu” z poprawnymi etykietami; `zlaLiczba` w pierwszej próbie = liczba spoza faktów. */
+function atrapaModelu({ zlaLiczba = false } = {}) {
+    const wolania = [];
+    return {
+        wolania,
+        chat: async (model, system, user) => {
+            wolania.push({ model, system, user });
+            const n = (system.match(/^MOMENT \d+:/gm) ?? []).length;
+            const pierwsze = wolania.length === 1;
+            return { tekst: ['INTRO: Witajcie w Mini Katedrze, gra Ziemiak.', ...Array.from({ length: n }, (_, i) => `MOMENT ${i + 1}: ${zlaLiczba && pierwsze && i === 0 ? 'To już 999 rekord!' : `Krok ${i + 1}, idzie śmiało.`}`), 'OUTRO: I wychodzi drzwiami.'].join('\n') };
+        },
+    };
+}
+
+const atrapaGlosu = (kat) => async ({ tekst }) => {
+    const p = path.join(kat, `ton-${Math.random().toString(16).slice(2)}.wav`);
+    execFileSync(ffmpegPath, ['-loglevel', 'error', '-y', '-f', 'lavfi', '-i', `sine=frequency=440:duration=${Math.min(2, 0.6 + tekst.length / 60).toFixed(2)}`, '-ar', '48000', p]);
+    return { audio: await fs.readFile(p), ext: 'wav' };
+};
+
+async function gotowaEskapada(katalog) {
+    const E = utworzEskapady({ katalog });
+    const p = await E.zaloz({ swiat: 'one-jo-puso', pokoj: 'mini-katedra', nazwaPokoju: 'Mini Katedra', silnik: 'lokalny', model: 'gemma4:e4b', cialo: 'ziemiak' });
+    const webm = path.join(katalog, 'nagr.webm');
+    execFileSync(ffmpegPath, ['-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc=s=320x240:r=30:d=6', '-c:v', 'libvpx', '-b:v', '300k', webm]);
+    await E.nagranie(p.id, Readable.from([await fs.readFile(webm)]), { typ: 'video/webm;codecs=vp8' });
+    await E.zdarzenia(p.id, scenariusz());
+    return { E, id: p.id };
+}
+
+const probuj = (plik) => {
+    let err = '';
+    try { execFileSync(ffmpegPath, ['-hide_banner', '-i', plik], { stdio: 'pipe' }); } catch (e) { err = String(e.stderr); }
+    const d = /Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)/.exec(err);
+    const w = /Video:.*?(\d{3,4})x(\d{3,4})/.exec(err);
+    return { sekundy: d ? +d[1] * 3600 + +d[2] * 60 + parseFloat(d[3]) : null, szer: w ? +w[1] : null, wys: w ? +w[2] : null, audio: /Audio:/.test(err) };
+};
+
+test('momenty: ruch spięty z wynikiem, ≤ 8, postęp i porażka zostają, kolejność po czasie', () => {
+    const m = momentyBiegu(scenariusz(12));
+    assert.equal(m.length, 8);
+    assert.ok(m.some((x) => x.postep && x.mysl === 'Zobaczę, co mówi ołtarz.'), 'moment z postępem i myślą');
+    assert.ok(m.some((x) => x.ok === false && x.wynik === 'Nie ma tu przejścia.'), 'porażka zostaje');
+    assert.deepEqual(m.map((x) => x.t), [...m.map((x) => x.t)].sort((a, b) => a - b));
+    assert.equal(m[0].krok, 1); assert.equal(m.at(-1).krok, 12);
+});
+
+test('montaż z bloków: martwy czas wypada, głosy się nie nakładają, koniec nagrania = stopklatka', () => {
+    const k = [{ nr: 1, typ: 'intro', kto: 'zebra', tekst: 'a', kotwica: 0, d: 2 }, { nr: 2, typ: 'moment', kto: 'lew', tekst: 'b', kotwica: 30, d: 3 },
+        { nr: 3, typ: 'moment', kto: 'zebra', tekst: 'c', kotwica: 31, d: 2 }, { nr: 4, typ: 'outro', kto: 'zebra', tekst: 'd', kotwica: 40, d: 4 }];
+    const p = planMontazu(k, 40);
+    assert.equal(p.segmenty.length, 2, 'cięcie między intro a akcją');
+    assert.ok(p.dlugosc < 20, `40 s nagrania → ${p.dlugosc} s filmu`);
+    for (let i = 1; i < p.kwestie.length; i++) assert.ok(p.kwestie[i].od >= p.kwestie[i - 1].do, 'głos nie wchodzi na poprzedni');
+    assert.equal(p.segmenty.at(-1).do, 40);
+    assert.ok(p.segmenty.at(-1).zamrozenie > 0, 'outro dłuższe niż reszta nagrania');
+    const suma = p.segmenty.reduce((s, x) => s + (x.do - x.od) + x.zamrozenie, 0);
+    assert.ok(Math.abs(suma - p.dlugosc) < 0.01, 'obraz = długość filmu');
+});
+
+test('komentarz: etykiety albo imiona, braki i liczby spoza faktów odrzucone', () => {
+    assert.deepEqual(odczytajKomentarz('INTRO: a\nMOMENT 1: b\nciąg dalszy\nOUTRO: c', 1), { intro: 'a', momenty: ['b ciąg dalszy'], outro: 'c' });
+    assert.deepEqual(odczytajKomentarz('Gol Donna: a\nZlat Kadabra: b\nGol Donna: c', 1, ['Gol Donna', 'Zlat Kadabra']).momenty, ['b']);
+    assert.throws(() => odczytajKomentarz('INTRO: a\nOUTRO: c', 2), /MOMENT 1, MOMENT 2/);
+    const ev = scenariusz(3);
+    const m = momentyBiegu(ev);
+    const ok = liczbyEskapady(ev, m);
+    assert.equal(sprawdzLiczbyKomentarza({ intro: 'Model gemma4 i 3 kroki w 6 sekund.', momenty: ['krok 2'], outro: 'x' }, ok), null);
+    assert.match(sprawdzLiczbyKomentarza({ intro: 'To 77 rekord.', momenty: ['x'], outro: 'x' }, ok), /INTRO \(77\)/);
+});
+
+test('cała droga: zlecenie → komentarz (poprawka liczby) → głosy → filmy 16:9 i 9:16 w katalogu montaży; trasy', async () => {
+    const katalog = await fs.mkdtemp(path.join(os.tmpdir(), 'eskapady-zebra-'));
+    try {
+        const { E, id } = await gotowaEskapada(katalog);
+        const model = atrapaModelu({ zlaLiczba: true });
+        const wiesci = [];
+        const montaze = path.join(katalog, 'montaz');
+        const Z = utworzEskapadyZebry({ eskapady: E, katalogMontazy: async () => montaze, chat: model.chat, modelDla: async (k) => `model-${k}`,
+            mow: atrapaGlosu(katalog), ffmpeg: ffmpegPath, szyna: { nadaj: async (x) => { wiesci.push(x); } } });
+        const app = express(); app.use(express.json());
+        zamontujTrasyEskapadZebry(app, Z);
+        const serwer = await new Promise((ok) => { const s = app.listen(0, '127.0.0.1', () => ok(s)); });
+        const adres = `http://127.0.0.1:${serwer.address().port}`;
+        try {
+            const r = await (await fetch(`${adres}/api/eskapady-zebra/${id}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ narrator: 'zebra', wspolprowadzacy: ['lew', 'zebra', 'xx'] }) })).json();
+            assert.equal(r.success, true, r.message);
+            assert.deepEqual(r.paczka.zebra.wspolprowadzacy, ['lew']);
+            assert.equal((await (await fetch(`${adres}/api/eskapady-zebra/${id}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })).json()).success, false, 'druga praca naraz odmówiona');
+            await Z.czekaj();
+            const p = await E.paczka(id);
+            assert.equal(p.zebra.stan, 'gotowe', p.zebra.powod);
+            assert.equal(model.wolania.length, 2, 'pierwszy komentarz miał 999 — jedna poprawka');
+            assert.match(model.wolania[1].user, /999/);
+            assert.equal(model.wolania[0].model, 'model-zebra');
+            assert.equal(p.zebra.glosow, p.zebra.momenty.length + 2);
+            assert.equal(p.zebra.uwaga, null);
+            assert.deepEqual(p.kolejka, { zebra: 'gotowe', montaz: 'gotowe', impresariat: 'czeka' });
+            assert.equal(p.zebra.os.find((k) => k.typ === 'moment').kto, 'zebra', 'moment 1 → prowadzący');
+            assert.equal(p.zebra.os.filter((k) => k.typ === 'moment')[1].kto, 'lew', 'moment 2 → współprowadzący');
+            for (const [f, szer, wys] of [['poziomy', 1920, 1080], ['pionowy', 1080, 1920]]) {
+                const film = p.zebra.filmy[f];
+                assert.equal(path.dirname(film.plik), montaze);
+                assert.match(film.nazwa, new RegExp(`^eskapada_mini-katedra_zebra\\+lew_${f === 'poziomy' ? '16x9' : '9x16'}_pl_[0-9a-f]{6}\\.mp4$`));
+                const o = probuj(film.plik);
+                assert.deepEqual([o.szer, o.wys, o.audio], [szer, wys, true]);
+                assert.ok(Math.abs(o.sekundy - p.zebra.plan.sekundy) < 0.3, `${f}: ${o.sekundy} s vs plan ${p.zebra.plan.sekundy} s`);
+                const pobrane = await fetch(`${adres}/api/eskapady-zebra/${id}/film/${f}`);
+                assert.equal(pobrane.status, 200);
+                assert.equal((await pobrane.arrayBuffer()).byteLength, (await fs.stat(film.plik)).size, 'plik bajt w bajt');
+            }
+            assert.equal((await fetch(`${adres}/api/eskapady-zebra/${id}/film/zly`)).status, 404);
+            assert.equal(wiesci.length, 1);
+
+            // ✎ poprawka Suwerena: tylko głosy i montaż, bez modelu
+            const r2 = await (await fetch(`${adres}/api/eskapady-zebra/${id}/komentarz`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ intro: 'Moje słowo: 12345 i już.' }) })).json();
+            assert.equal(r2.success, true, r2.message);
+            await Z.czekaj();
+            const p2 = await E.paczka(id);
+            assert.equal(p2.zebra.stan, 'gotowe', p2.zebra.powod);
+            assert.equal(p2.zebra.komentarz.intro, 'Moje słowo: 12345 i już.');
+            assert.equal(model.wolania.length, 2, 'poprawka nie woła modelu');
+            const lista = await (await fetch(`${adres}/api/eskapady-zebra`)).json();
+            assert.deepEqual(lista.prowadzacy.map((x) => x.id), ['zebra', 'lew', 'lampart']);
+        } finally { serwer.closeAllConnections(); serwer.close(); }
+    } finally { await fs.rm(katalog, { recursive: true, force: true }); }
+});
+
+test('bez silnika głosu: film z napisami i uczciwa uwaga; eskapada niegotowa = odmowa; zły prowadzący = odmowa', async () => {
+    const katalog = await fs.mkdtemp(path.join(os.tmpdir(), 'eskapady-zebra2-'));
+    try {
+        const { E, id } = await gotowaEskapada(katalog);
+        const Z = utworzEskapadyZebry({ eskapady: E, katalogMontazy: async () => path.join(katalog, 'm'), chat: atrapaModelu().chat, ffmpeg: ffmpegPath });
+        await assert.rejects(Z.zlec(id, { narrator: 'pilkarka' }), /Prowadzący/);
+        const surowa = await E.zaloz({ pokoj: 'karczma' });
+        await assert.rejects(Z.zlec(surowa.id), /nie jest gotowa/);
+        await Z.zlec(id, { jezyk: 'en' });
+        await Z.czekaj();
+        const p = await E.paczka(id);
+        assert.equal(p.zebra.stan, 'gotowe', p.zebra.powod);
+        assert.equal(p.zebra.glosow, 0);
+        assert.match(p.zebra.uwaga, /same napisy/);
+        assert.match(p.zebra.filmy.pionowy.nazwa, /_9x16_en_/);
+        assert.equal(probuj(p.zebra.filmy.pionowy.plik).audio, true, 'cisza jako ścieżka audio');
+    } finally { await fs.rm(katalog, { recursive: true, force: true }); }
+});
+
+test('duch: robi bez pracy w pamięci (restart mostu) = błąd z powodem', async () => {
+    const katalog = await fs.mkdtemp(path.join(os.tmpdir(), 'eskapady-zebra3-'));
+    try {
+        const { E, id } = await gotowaEskapada(katalog);
+        await E.zmien(id, (q) => { q.zebra = { stan: 'robi', etap: 'glosy' }; });
+        const Z = utworzEskapadyZebry({ eskapady: E, katalogMontazy: async () => katalog, ffmpeg: ffmpegPath });
+        const p = await Z.paczka(id);
+        assert.equal(p.zebra.stan, 'blad');
+        assert.match(p.zebra.powod, /restartowany/);
+    } finally { await fs.rm(katalog, { recursive: true, force: true }); }
+});

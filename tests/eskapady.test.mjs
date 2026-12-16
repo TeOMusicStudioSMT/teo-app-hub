@@ -98,6 +98,7 @@ test('oczyscZdarzenia: tnie długie teksty i nieznane pola, zna typy', () => {
 
 test('Straż: eskapady tylko przy maszynie', () => {
     assert.equal(SCIEZKI_TYLKO_LOKALNE.some((x) => '/api/eskapady/esk-1/nagranie'.startsWith(x)), true);
+    assert.equal(SCIEZKI_TYLKO_LOKALNE.some((x) => '/api/eskapady-zebra/esk-1/film/pionowy'.startsWith(x)), true, 'R2: komentarz i filmy też');
 });
 
 test('duch: odcinek bez nagrania po 6 h = porzucona (z powodem), nagranie już nie wejdzie; świeży i gotowy nietknięte', async () => {
