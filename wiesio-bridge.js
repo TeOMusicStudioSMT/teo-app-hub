@@ -17095,7 +17095,11 @@ const StadoSwiatow = utworzStadoSwiatow({ katalog: path.join(ANTIGRAVITY_DIR, 's
 zamontujTrasyStada(app, StadoSwiatow);
 // ✨ Ołtarz Słowa (services/SlowoSculty.js): słowo → przepis .sculta z warsztatu → GLB (Sculta jako OSOBNY program — GPL,
 // nic z niej nie importujemy). Trasy PRZED trasami pokojów (GET /:swiat/:pokoj przesłoniłby /slowo/:plik).
-const SCULTA_WARSZTAT = path.join(AI_DIR, 'sculta-warsztat');
+// ⚠️ 2026-12-16: warsztat leży OBOK Katedry (ToO APP/_OtakOs_AI/sculta-warsztat), nie w jej _OtakOs_AI — sama ścieżka
+// z AI_DIR dawała „nie ma programu Sculty” i Ołtarz na żywym moście milczał. Pierwszy istniejący wygrywa.
+const SCULTA_WARSZTAT = process.env.OTAKOS_SCULTA_WARSZTAT
+    || [path.join(AI_DIR, 'sculta-warsztat'), path.resolve(process.cwd(), '..', '_OtakOs_AI', 'sculta-warsztat')].find((k) => fsSync.existsSync(k))
+    || path.join(AI_DIR, 'sculta-warsztat');
 const SlowoSculty = utworzSlowoSculty({
     przepisy: process.env.OTAKOS_SLOWA_SCULTY || path.join(SCULTA_WARSZTAT, 'slowa'),
     program: process.env.OTAKOS_SCULTA || path.join(SCULTA_WARSZTAT, 'node_modules', 'sculta-3d', 'bin', 'sculta.mjs'),
