@@ -32,6 +32,11 @@ export const SERVICE_CATALOG = {
     apilayer_gateway: { label: 'APILayer Gateway',      fields: ['apilayer_free_key'],  security: 'HIGH',     glyph: '🌐' },
     anthropic:        { label: 'Klaudiusz (Anthropic)', fields: ['api_key'],            security: 'CRITICAL', glyph: '🧠' },
     gemini:           { label: 'Gemini (Google)',       fields: ['api_key'],            security: 'HIGH',     glyph: '✦' },
+    // 🤖☁️ Silniki chmury (2026-12-16): z tych kafelków bierze klucz Towarzysz RooM Companion (services/SilnikiTowarzysza.js)
+    groq:             { label: 'Groq (szybka chmura)',  fields: ['api_key'],            security: 'HIGH',     glyph: '⚡',
+                        opis: 'console.groq.com → API Keys → Create API Key (zaczyna się od gsk_). Gra RooM Companion bierze go stąd sama.' },
+    openai:           { label: 'GPT (OpenAI)',          fields: ['api_key'],            security: 'HIGH',     glyph: '🤖',
+                        opis: 'platform.openai.com → API keys → Create new secret key (sk-…). Płatne za tokeny, osobno od ChatGPT Plus.' },
     // ── Przewody Voice/Audio modułu „Twoje Biznesy" (GlosMcpService) ──
     // Wpisane tu, żeby panel mógł UCZCIWIE odpowiedzieć „klucza nie ma",
     // zamiast zgadywać po zmiennych środowiskowych.

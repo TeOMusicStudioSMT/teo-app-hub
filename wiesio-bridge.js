@@ -160,6 +160,7 @@ import ImpresarioService     from './services/ImpresarioService.js';
 import TostService           from './services/TostService.js';
 import LaundryService        from './services/LaundryService.js';
 import VaultService          from './services/VaultService.js';
+import { utworzSilnikiTowarzysza, zamontujTrasySilnikowTowarzysza, SILNIKI_CHMURY } from './services/SilnikiTowarzysza.js';
 import QuantumForgeService from './services/QuantumForgeService.js';
 import ProfileScoutService   from './services/ProfileScoutService.js';
 import {
@@ -4269,6 +4270,21 @@ app.post('/api/tryb/ollama/:trasa', async (req, res) => {
         Readable.fromWeb(r.body).pipe(res);
     } catch (e) { res.status(502).json({ error: `Ollama/chmura: ${e.message}` }); }
 });
+// 🤖☁️ Silniki chmury Towarzysza RooM Companion (Suweren 2026-12-16): klucz ze Skarbca 0.00G (kafelki Gemini / Groq / GPT)
+// → zmienna środowiskowa → plik Kibla udostępniony mostowi. Klucz nie wraca do gry; trasy tylko lokalne (StrazMostu).
+async function kluczSilnikaTowarzysza(silnik) {
+    const d = SILNIKI_CHMURY[silnik];
+    if (!d) return null;
+    const zeSkarbca = await VaultService.getInstance().getSecret(d.skarbiec, 'api_key').catch(() => null);
+    if (zeSkarbca) return { klucz: String(zeSkarbca).trim(), zrodlo: 'skarbiec' };
+    if (process.env[d.env]) return { klucz: process.env[d.env], zrodlo: 'env' };
+    if (silnik === 'gemini') { const k = await getGeminiKey(); return k ? { klucz: k, zrodlo: 'kibel' } : null; }
+    try { const k = (await fs.readFile(path.join(ANTIGRAVITY_DIR, d.kibel), 'utf8')).trim().match(/\S+/)?.[0]; if (k) return { klucz: k, zrodlo: 'kibel' }; } catch { /* brak pliku */ }
+    return null;
+}
+const SilnikiTowarzysza = utworzSilnikiTowarzysza({ klucz: kluczSilnikaTowarzysza });
+zamontujTrasySilnikowTowarzysza(app, SilnikiTowarzysza);
+
 app.get('/api/kibel/most', (_req, res) => odpKluczy(res, KluczeMostu.stan().then((klucze) => ({ klucze }))));
 app.post('/api/kibel/most', (req, res) => odpKluczy(res, KluczeMostu.ustaw(req.body?.dostawca, req.body?.klucz).then(async (w) => ({ ...w, klucze: await KluczeMostu.stan() }))));
 app.delete('/api/kibel/most/:dostawca', (req, res) => odpKluczy(res, KluczeMostu.usun(req.params.dostawca).then(async (w) => ({ ...w, klucze: await KluczeMostu.stan() }))));
