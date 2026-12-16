@@ -73,6 +73,7 @@ export const SCIEZKI_TYLKO_LOKALNE = [
     '/api/warsztat-stada',   // 🛠️ Warsztat Stada: propozycje stada (model, puppeteer), przepis świata — przy maszynie; z telefonu decyzje idą przez Izbę zgód
     '/api/brief',   // ☀️ Poranny brief: przegląd całej Katedry (publikacje, sklep, błędy) — przy maszynie
     '/api/obsada',   // 🎭 Stała Obsada Katedry: obrazy aktorów, karty FLUX (GPU) — przy maszynie
+    '/api/eskapady',   // 🎬 Studio Eskapad AI: nagrania biegów Towarzysza do kolejki Zebra/montaż/Impresariat — przy maszynie
     // Stado należy do Katedry: telefon (StoL) PATRZY — nie publikuje migawki, nie paruje
     // innych urządzeń i nie odłącza ich. Jego jedyne zdalne wejście to /api/stado/paruj.
     '/api/stado/publikuj', '/api/stado/parowanie', '/api/stado/odlacz',

@@ -123,6 +123,7 @@ import { utworzFiguryTanca, zamontujTrasyFigur } from './services/FiguryTanca.js
 import { odchudzBryle, CEL_SCIAN, MAKS_TEKSTURY } from './services/LekkieBryly.js';
 import { utworzRozliczenia } from './services/RozliczeniaKatedr.js';
 import { utworzSklepPokojow, zamontujTrasySklepuPokojow } from './services/SklepPokojow.js';
+import { utworzEskapady, zamontujTrasyEskapad } from './services/Eskapady.js';
 import { policzKoherencje } from './services/KoherencjaKatedry.js';
 import { rozmiarModelu } from './services/BledyModeli.js';
 import * as ProjektStada   from './services/ProjektStada.js';
@@ -9591,6 +9592,10 @@ const RozliczeniaPokojow = utworzRozliczenia({
 });
 SklepPokojow.ustawRozliczenia(RozliczeniaPokojow);
 zamontujTrasySklepuPokojow(app, { sklep: SklepPokojow, rozliczenia: RozliczeniaPokojow });
+// 🎬 Studio Eskapad AI, R1 (services/Eskapady.js): nagranie biegu Towarzysza w jednym pokoju + events.json → kolejka
+// _OtakOs_Wymiar/eskapady/<id>/ dla Zebra Studio (komentarz, R2), auto-montażu i Impresariatu (R3). Tylko przy maszynie.
+const Eskapady = utworzEskapady({ katalog: ANTIGRAVITY_DIR, szyna: Szyna });
+zamontujTrasyEskapad(app, Eskapady);
 // (TRELLIS → Meshy Image-to-3D → rig + akcje → 3 obrazy wariantów → pakiet), sprzedaż przez Stripe Checkout na tunelu.
 const GRA_SKLEPU = process.env.OTAKOS_SKLEP_GRA || 'teterhia-wieczna-saga';   // Bestiariusz tej gry daje rzadkości Mini
 const Stripe = utworzStripe({ klucz: () => sekretPrzewodu('stripe', 'secret_key'), katalog: ANTIGRAVITY_DIR });
