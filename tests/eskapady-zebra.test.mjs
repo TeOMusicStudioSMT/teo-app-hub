@@ -205,3 +205,61 @@ test('klocek oprawy: rozmiar formatu, czas, cisza, złe wejście = odmowa', () =
     assert.throws(() => argumentyKlocka({ format: 'kwadrat', rodzaj: 'start', wyjscie: 'k.mp4' }), /format/);
     assert.throws(() => argumentyKlocka({ format: 'poziomy', rodzaj: 'srodek', wyjscie: 'k.mp4' }), /klocek/);
 });
+
+test('pełne nagranie (K2b): cały bieg 16:9 z oprawą → publikacja stada z faktów → etap z Izby; duch; trasy', async () => {
+    const katalog = await fs.mkdtemp(path.join(os.tmpdir(), 'eskapady-zebra4-'));
+    try {
+        const { E, id } = await gotowaEskapada(katalog);
+        const montaze = path.join(katalog, 'montaz');
+        const zgloszone = [];
+        const publikacje = new Map();
+        const Z = utworzEskapadyZebry({ eskapady: E, katalogMontazy: async () => montaze, ffmpeg: ffmpegPath, katalogKlockow: path.join(katalog, 'brak'),
+            publikuj: async (z) => { zgloszone.push(z); const p = { id: 'yt_test1', etap: 'do_akceptacji', tytul: 'Eskapada w Mini Katedrze' }; publikacje.set(p.id, p); return p; },
+            stanPublikacji: async (pid) => publikacje.get(pid) ?? null });
+        await assert.rejects(Z.doYouTube(id), /Najpierw zrób pełne nagranie/);
+        const app = express(); app.use(express.json());
+        zamontujTrasyEskapadZebry(app, Z);
+        const serwer = await new Promise((ok) => { const s = app.listen(0, '127.0.0.1', () => ok(s)); });
+        const adres = `http://127.0.0.1:${serwer.address().port}`;
+        try {
+            const r = await (await fetch(`${adres}/api/eskapady-zebra/${id}/pelne`, { method: 'POST' })).json();
+            assert.equal(r.success, true, r.message);
+            assert.equal(r.paczka.pelne.stan, 'robi');
+            await Z.czekaj();
+            const p = await E.paczka(id);
+            assert.equal(p.pelne.stan, 'gotowe', p.pelne.powod);
+            assert.equal(path.dirname(p.pelne.plik), montaze);
+            assert.match(p.pelne.nazwa, /^eskapada_mini-katedra_pelne_16x9_pl_[0-9a-f]{6}\.mp4$/);
+            assert.equal(p.pelne.dzwiekGry, false, 'nagranie testowe nie ma dźwięku — uczciwie zapisane');
+            assert.deepEqual(p.pelne.oprawa, { start: 'generowany', end: 'generowany' });
+            const o = probuj(p.pelne.plik);
+            assert.deepEqual([o.szer, o.wys, o.audio], [1920, 1080, true]);
+            assert.ok(Math.abs(o.sekundy - (6 + OPRAWA_S.start + OPRAWA_S.end)) < 0.4, `${o.sekundy} s`);
+            const film = await fetch(`${adres}/api/eskapady-zebra/${id}/pelne/film`);
+            assert.equal(film.status, 200);
+            assert.equal((await film.arrayBuffer()).byteLength, (await fs.stat(p.pelne.plik)).size);
+
+            const y = await (await fetch(`${adres}/api/eskapady-zebra/${id}/pelne/youtube`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })).json();
+            assert.equal(y.success, true, y.message);
+            assert.equal(zgloszone.length, 1);
+            assert.equal(zgloszone[0].plik, p.pelne.plik);
+            assert.deepEqual(zgloszone[0].zrodlo, { projekt: 'eskapady-ai', eskapadaId: id, rodzaj: 'pelne' });
+            assert.match(zgloszone[0].kontekst, /Pokój: Mini Katedra/);
+            assert.match(zgloszone[0].kontekst, /kroków 8 · odkryć 1/);
+            assert.equal(y.paczka.pelne.publikacja.etap, 'do_akceptacji');
+            publikacje.get('yt_test1').etap = 'opublikowana';
+            publikacje.get('yt_test1').url = 'https://youtu.be/abc';
+            const lista = await (await fetch(`${adres}/api/eskapady-zebra`)).json();
+            const z = lista.eskapady.find((x) => x.id === id);
+            assert.equal(z.pelne.publikacja.etap, 'opublikowana', 'etap świeży z publikacji');
+            assert.equal(z.pelne.publikacja.url, 'https://youtu.be/abc');
+        } finally { serwer.closeAllConnections(); serwer.close(); }
+
+        await E.zmien(id, (q) => { q.pelne = { stan: 'robi' }; });
+        const duch = await Z.paczka(id);
+        assert.equal(duch.pelne.stan, 'blad');
+        assert.match(duch.pelne.powod, /restartowany/);
+        const bez = utworzEskapadyZebry({ eskapady: E, katalogMontazy: async () => montaze, ffmpeg: ffmpegPath });
+        await assert.rejects(bez.doYouTube(id), /publikacji YouTube/);
+    } finally { await fs.rm(katalog, { recursive: true, force: true }); }
+});

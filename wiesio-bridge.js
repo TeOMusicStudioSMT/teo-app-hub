@@ -16907,6 +16907,9 @@ const EskapadyZebra = utworzEskapadyZebry({
     chat: (model, system, user) => piszModelem(model, system, user),
     modelDla: (id) => ModeleAgentow.modelDla(id),
     mow: async ({ tekst, glos, jezyk }) => Wywiady.mowa({ tekst: tekstDoMowy(tekst), glos: await GlosyStada.glos(glos).catch(() => null), jezyk }),
+    // 📺 K2b: pełne nagranie → publikacja stada (✓ w Izbie → Impresariat, niepubliczny)
+    publikuj: (z) => PublikacjeYT.przygotuj(z),
+    stanPublikacji: async (pid) => (await PublikacjeYT.wszystkie()).find((x) => x.id === pid) ?? null,
     ffmpeg: ffmpegPath,
     szyna: Szyna,
 });

@@ -303,6 +303,34 @@ export function argumentyKlocka({ format, rodzaj, linie = [], czcionka = null, w
         '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', '-c:a', 'aac', '-b:a', '160k', '-ar', '48000', '-movflags', '+faststart', wyjscie];
 }
 
+/**
+ * 🎞️ PEŁNE NAGRANIE (Krok 2, K2b): cały bieg bez cięć → baza 30 kl/s; dźwięk gry, gdy nagranie go ma, inaczej cisza.
+ * Długość z events.json (`dlugoscS`) — WebM z MediaRecordera nie niesie jej w nagłówku.
+ */
+export function argumentyPelnego({ wejscie, dlugoscS, maAudio = false, wyjscie }) {
+    const D = Math.max(0.5, Number(dlugoscS) || 0).toFixed(3);
+    const wej = ['-i', wejscie, ...(maAudio ? [] : ['-f', 'lavfi', '-t', D, '-i', 'anullsrc=channel_layout=stereo:sample_rate=48000'])];
+    const audio = maAudio ? '[0:a]aresample=48000,aformat=channel_layouts=stereo,apad[a]' : '[1:a]anull[a]';
+    return ['-hide_banner', '-loglevel', 'error', '-y', ...wej, '-filter_complex', `[0:v]fps=${FPS},scale=trunc(iw/2)*2:trunc(ih/2)*2,setsar=1,tpad=stop_mode=clone:stop_duration=2,format=yuv420p[v];${audio}`,
+        '-map', '[v]', '-map', '[a]', '-t', D, '-r', String(FPS), '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', '-c:a', 'aac', '-b:a', '160k', '-ar', '48000', '-movflags', '+faststart', wyjscie];
+}
+
+/** Fakty dla Kronikarza: opis pełnego nagrania — tylko z paczki, nic spoza niej. */
+export function kontekstPelnego(p) {
+    const w = p.wynik ?? {};
+    const KON = { koniec: 'bieg skończony', wyjscie: 'Towarzysz wyszedł drzwiami', stop: 'bieg zatrzymany', limit: 'limit kroków' };
+    return [
+        'Format: ESKAPADA AI — pełne nagranie (bez cięć) jednego pokoju gry RooM Companion; Towarzysz AI (model językowy) gra sam.',
+        `Pokój: ${p.nazwaPokoju || p.pokoj}`,
+        p.model || p.silnik ? `Model Towarzysza: ${p.model || p.silnik}` : null,
+        p.cialo ? `Ciało Towarzysza: ${p.cialo}` : null,
+        w.powod ? `Wynik: ${KON[w.powod] ?? w.powod} · kroków ${w.kroki ?? 0} · odkryć ${w.odkrycia ?? 0}` : null,
+        w.dlugoscMs ? `Długość nagrania: ${Math.round(w.dlugoscMs / 1000)} s` : null,
+        w.opis ? `Opis biegu z gry: ${w.opis}` : null,
+        p.zebra?.komentarz ? `Skrót z komentarzem Studia Zebrra (osobny film) — intro: ${p.zebra.komentarz.intro}` : null,
+    ].filter(Boolean).join('\n');
+}
+
 /** Sklejenie wstęp → film → zakończenie z wyrównaniem (klocki Suwerena bywają innego rozmiaru i bez dźwięku). */
 export function argumentyOprawy({ klipy, format, wyjscie }) {
     const F = FORMATY[format];
@@ -345,7 +373,7 @@ export function utworzEskapadyZebry(o) {
     }));
 
     /** Oprawa RooM jednego formatu → `short-<format>.mp4` w pracy; zwraca długość i skąd wzięto klocki. */
-    async function oprawRoom({ format, praca, jezyk, pokoj, sekundyFilmu }) {
+    async function oprawRoom({ format, praca, jezyk, pokoj, sekundyFilmu, film = `film-${format}.mp4`, wyjscie = `short-${format}.mp4` }) {
         const wlasne = cfg.katalogKlockow ? await zestawKlockow(cfg.katalogKlockow, 'RooM').catch(() => null) : null;
         const pion = format === 'pionowy';
         const czesci = { start: [], end: [] }, zrodla = {};
@@ -367,9 +395,9 @@ export function utworzEskapadyZebry(o) {
             czesci[rodzaj].push({ plik: path.join(praca, wy), sekundy: OPRAWA_S[rodzaj], maAudio: true });
             zrodla[rodzaj] = 'generowany';
         }
-        const klipy = [...czesci.start, { plik: path.join(praca, `film-${format}.mp4`), sekundy: sekundyFilmu, maAudio: true }, ...czesci.end];
-        await ffmpeg(argumentyOprawy({ klipy, format, wyjscie: `short-${format}.mp4` }), praca);
-        return { plik: `short-${format}.mp4`, sekundy: Math.round(klipy.reduce((a, k) => a + k.sekundy, 0) * 10) / 10, zrodla };
+        const klipy = [...czesci.start, { plik: path.join(praca, film), sekundy: sekundyFilmu, maAudio: true }, ...czesci.end];
+        await ffmpeg(argumentyOprawy({ klipy, format, wyjscie }), praca);
+        return { plik: wyjscie, sekundy: Math.round(klipy.reduce((a, k) => a + k.sekundy, 0) * 10) / 10, zrodla };
     }
 
     /** Paczka z prawdą o duchu: `robi` bez pracy w pamięci (most restartowany) = błąd z powodem. */
@@ -377,6 +405,9 @@ export function utworzEskapadyZebry(o) {
         const p = await E.paczka(id);
         if (p.zebra?.stan === 'robi' && !wRobocie.has(id)) {
             return E.zmien(id, (q) => { Object.assign(q.zebra, { stan: 'blad', powod: 'Przerwane — most był restartowany. „↻ Ponów” zrobi komentarz od nowa.' }); q.kolejka.zebra = 'blad'; });
+        }
+        if (p.pelne?.stan === 'robi' && !wRobocie.has(id)) {
+            return E.zmien(id, (q) => { Object.assign(q.pelne, { stan: 'blad', powod: 'Przerwane — most był restartowany. Zrób pełne nagranie jeszcze raz.' }); });
         }
         return p;
     }
@@ -518,10 +549,83 @@ export function utworzEskapadyZebry(o) {
         return q;
     }
 
+    /** Pełne nagranie: cały bieg 16:9 (układ z rozmytym tłem, tytuł) + oprawa RooM → katalog montaży `eskapady-ai`. */
+    async function zrobPelne(id) {
+        try {
+            const p = await E.paczka(id);
+            const jezyk = p.zebra?.jezyk ?? (p.jezyk === 'en' ? 'en' : 'pl');
+            const praca = path.join(E.plik(id, 'praca'), 'pelne');
+            await fs.rm(praca, { recursive: true, force: true });
+            await fs.mkdir(praca, { recursive: true });
+            const dlugoscS = Math.max(0.5, (p.wynik?.dlugoscMs ?? 0) / 1000);
+            const wejscie = E.plik(id, 'nagranie.webm');
+            const { maAudio } = await opiszKlip(wejscie);
+            await ffmpeg(argumentyPelnego({ wejscie, dlugoscS, maAudio, wyjscie: 'baza-pelna.mp4' }), praca);
+            const zrodloCz = cfg.czcionki.find((c) => c && fsSync.existsSync(c));
+            if (!zrodloCz) throw new Error('Nie znalazłem czcionki z polskimi znakami (OTAKOS_POWITANIE_CZCIONKA).');
+            await fs.copyFile(zrodloCz, path.join(praca, 'czcionka.ttf'));
+            const tytul = czystyNapis(`${jezyk === 'en' ? 'AI Escapade · full run' : 'Eskapada AI · pełne nagranie'} · ${p.nazwaPokoju || p.pokoj}`);
+            const tytulPliki = [];
+            for (const [i, l] of zawin(tytul, 60, 2).entries()) { const n = `pelne-t-${i}.txt`; await fs.writeFile(path.join(praca, n), l, 'utf8'); tytulPliki.push(n); }
+            await ffmpeg(argumentyFormatu({ format: 'poziomy', tytulPliki, czcionka: 'czcionka.ttf', wejscie: 'baza-pelna.mp4', wyjscie: 'pelne-poziomy.mp4' }), praca);
+            const op = cfg.oprawa ? await oprawRoom({ format: 'poziomy', praca, jezyk, pokoj: p.nazwaPokoju || p.pokoj, sekundyFilmu: dlugoscS, film: 'pelne-poziomy.mp4', wyjscie: 'pelne-oprawione.mp4' }) : null;
+            const kat = await cfg.katalogMontazy(PROJEKT);
+            await fs.mkdir(kat, { recursive: true });
+            const nazwa = `eskapada_${bezpNazwa(p.pokoj, 28)}_pelne_${FORMATY.poziomy.nazwa}_${jezyk}_${id.slice(-6)}.mp4`;
+            const cel = path.join(kat, nazwa);
+            await fs.copyFile(path.join(praca, op ? op.plik : 'pelne-poziomy.mp4'), cel);
+            await E.zmien(id, (q) => {
+                q.pelne = { stan: 'gotowe', plik: cel, nazwa, jezyk, szer: FORMATY.poziomy.szer, wys: FORMATY.poziomy.wys, sekundy: op ? op.sekundy : Math.round(dlugoscS * 10) / 10,
+                    dzwiekGry: maAudio, ...(op ? { oprawa: op.zrodla } : {}), publikacja: null, powod: null, gotowe: czas() };
+            });
+            nadaj(`pełne nagranie eskapady „${p.nazwaPokoju || p.pokoj}” gotowe (16:9${maAudio ? '' : ', bez dźwięku gry'})`);
+        } catch (e) {
+            await E.zmien(id, (q) => { q.pelne = { ...(q.pelne ?? {}), stan: 'blad', powod: String(e.message || e).slice(0, 600) }; }).catch(() => {});
+        }
+    }
+
+    async function pelne(id) {
+        const p = await paczka(id);
+        if (wRobocie.has(id)) throw new Error('Ta eskapada właśnie się robi.');
+        if (p.stan !== 'gotowa') throw new Error(`Eskapada nie jest gotowa (stan: ${p.stan}) — potrzebne nagranie i events.json.`);
+        const q = await E.zmien(id, (x) => { x.pelne = { stan: 'robi', zlecono: czas(), powod: null, publikacja: null }; });
+        zakolejkuj(id, () => zrobPelne(id));
+        return q;
+    }
+
+    /**
+     * 📺 Pełne nagranie do YouTube: publikacja stada (Kronikarz pisze tytuł i opis z faktów paczki) → ✓ Suwerena
+     * w Izbie → Impresariat wysyła jako NIEPUBLICZNY (to pełny film do wypożyczenia, nie do przeglądania kanału).
+     */
+    async function doYouTube(id, { kanalId = null } = {}) {
+        if (!cfg.publikuj) throw new Error('Most nie podał publikacji YouTube (PublikacjeYouTube).');
+        const p = await paczka(id);
+        if (p.pelne?.stan !== 'gotowe' || !p.pelne.plik || !fsSync.existsSync(p.pelne.plik)) throw new Error('Najpierw zrób pełne nagranie.');
+        const pub = await cfg.publikuj({
+            plik: p.pelne.plik, jezyk: p.pelne.jezyk, kanalId: kanalId || undefined,
+            nazwa: `${p.pelne.jezyk === 'en' ? 'AI Escapade — full run' : 'Eskapada AI — pełne nagranie'}: ${p.nazwaPokoju || p.pokoj}`,
+            zrodlo: { projekt: PROJEKT, eskapadaId: id, rodzaj: 'pelne' }, kontekst: kontekstPelnego(p),
+        });
+        return E.zmien(id, (q) => { q.pelne.publikacja = { id: pub.id, etap: pub.etap, tytul: pub.tytul ?? null, blad: pub.blad ?? null, zgloszono: czas() }; });
+    }
+
+    /** Świeży etap publikacji (Izba, wysyłka, link) — bez zapisu, tylko do odpowiedzi. */
+    async function zPublikacja(p) {
+        const pid = p.pelne?.publikacja?.id;
+        if (!pid || !cfg.stanPublikacji) return p;
+        const s = await Promise.resolve(cfg.stanPublikacji(pid)).catch(() => null);
+        if (!s) return p;
+        return { ...p, pelne: { ...p.pelne, publikacja: { ...p.pelne.publikacja, etap: s.etap, tytul: s.tytul ?? p.pelne.publikacja.tytul, url: s.url ?? null, blad: s.blad ?? null } } };
+    }
+
     async function lista() {
         const out = [];
-        for (const p of await E.lista()) out.push(p.zebra?.stan === 'robi' ? await paczka(p.id) : p);
+        for (const p of await E.lista()) out.push(await zPublikacja(p.zebra?.stan === 'robi' || p.pelne?.stan === 'robi' ? await paczka(p.id) : p));
         return out;
+    }
+
+    function plikPelnego(p) {
+        return p.pelne?.plik && fsSync.existsSync(p.pelne.plik) ? p.pelne.plik : null;
     }
 
     function plikFilmu(p, format) {
@@ -529,7 +633,7 @@ export function utworzEskapadyZebry(o) {
         return f?.plik && fsSync.existsSync(f.plik) ? f.plik : null;
     }
 
-    return { zlec, popraw, paczka, lista, plikFilmu, wRobocie, czekaj: () => kolejka };
+    return { zlec, popraw, pelne, doYouTube, paczka, lista, plikFilmu, plikPelnego, wRobocie, czekaj: () => kolejka };
 }
 
 export function zamontujTrasyEskapadZebry(app, Z) {
@@ -540,9 +644,14 @@ export function zamontujTrasyEskapadZebry(app, Z) {
     }))()));
     app.post('/api/eskapady-zebra/:id', (req, res) => odp(res, Z.zlec(req.params.id, req.body ?? {}).then((paczka) => ({ paczka }))));
     app.put('/api/eskapady-zebra/:id/komentarz', (req, res) => odp(res, Z.popraw(req.params.id, req.body ?? {}).then((paczka) => ({ paczka }))));
+    app.post('/api/eskapady-zebra/:id/pelne', (req, res) => odp(res, Z.pelne(req.params.id).then((paczka) => ({ paczka }))));
+    app.post('/api/eskapady-zebra/:id/pelne/youtube', (req, res) => odp(res, Z.doYouTube(req.params.id, req.body ?? {}).then((paczka) => ({ paczka }))));
+    app.get('/api/eskapady-zebra/:id/pelne/film', async (req, res) => {
+        try { const f = Z.plikPelnego(await Z.paczka(req.params.id)); return f ? res.sendFile(f) : res.status(404).end(); } catch { return res.status(404).end(); }
+    });
     app.get('/api/eskapady-zebra/:id/film/:format', async (req, res) => {
         try { const p = await Z.paczka(req.params.id); const f = Z.plikFilmu(p, req.params.format); return f ? res.sendFile(f) : res.status(404).end(); } catch { return res.status(404).end(); }
     });
 }
 
-export default { argumentyKlocka, argumentyOprawy, tekstyOprawy, utworzEskapadyZebry, zamontujTrasyEskapadZebry, momentyBiegu, planMontazu, odczytajKomentarz, promptKomentarza, kwestieKomentarza };
+export default { argumentyPelnego, kontekstPelnego, argumentyKlocka, argumentyOprawy, tekstyOprawy, utworzEskapadyZebry, zamontujTrasyEskapadZebry, momentyBiegu, planMontazu, odczytajKomentarz, promptKomentarza, kwestieKomentarza };
