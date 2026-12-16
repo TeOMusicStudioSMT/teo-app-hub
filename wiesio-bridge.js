@@ -122,6 +122,9 @@ import QRCode from 'qrcode';
 import { utworzFiguryTanca, zamontujTrasyFigur } from './services/FiguryTanca.js';
 import { odchudzBryle, CEL_SCIAN, MAKS_TEKSTURY } from './services/LekkieBryly.js';
 import { utworzRozliczenia } from './services/RozliczeniaKatedr.js';
+import { utworzSklepPokojow, zamontujTrasySklepuPokojow } from './services/SklepPokojow.js';
+import { utworzEskapady, zamontujTrasyEskapad } from './services/Eskapady.js';
+import { utworzEskapadyZebry, zamontujTrasyEskapadZebry } from './services/EskapadyZebra.js';
 import { policzKoherencje } from './services/KoherencjaKatedry.js';
 import { rozmiarModelu } from './services/BledyModeli.js';
 import * as ProjektStada   from './services/ProjektStada.js';
@@ -9557,6 +9560,43 @@ zamontujTrasyGier(app, { rozliczenia: Rozliczenia, paczki: PaczkiGier, nick: asy
     } });
 // 💳 Stripe (services/Stripe.js): klucz tylko ze Skarbca 0.00G (usługa `stripe`, pole `secret_key`), czytany przy każdym
 // użyciu. 🐾🛒 Sklep Mini (services/SklepMini.js): plan zasobów Mini, 3 propozycje dnia od stada, produkcja przyjętej
+// 🛒 Sklep Pokojów (services/SklepPokojow.js, Opcja B): pokoje graczy Światów Katedry za GRV — karta podpisana przez twórcę,
+// katalog u Katedry-wydawcy (`OTAKOS_WYDAWCA_POKOJOW`, prowizja `OTAKOS_PROWIZJA_POKOJOW` %), dwa przelewy (prowizja + cena)
+// tymi samymi Rozliczeniami Katedr, tylko z własnym plikiem i trasą `/wizytowka/pokoj/<id>/platnosc`.
+const SklepPokojow = utworzSklepPokojow({
+    katalog: path.join(ANTIGRAVITY_DIR, 'sklep-pokojow'), szyna: Szyna,
+    nick: async () => (await Wizytowka.profil()).nick || null,
+    podpisz: (t) => Wizytowka.podpiszTekst(t),
+    katedra: (n) => PaczkiGier.katedraZRejestru(n),
+    wydawca: process.env.OTAKOS_WYDAWCA_POKOJOW || 'teo-mas',
+    prowizjaProc: Math.min(50, Math.max(0, Number(process.env.OTAKOS_PROWIZJA_POKOJOW ?? 10) || 0)),
+    saldo: async () => { const w = await wlascicielKsiegi(); return w ? ((await loadGrvLedger()).nodes[w]?.grv ?? 0) : 0; },
+});
+const RozliczeniaPokojow = utworzRozliczenia({
+    katalog: path.join(ANTIGRAVITY_DIR, 'sklep-pokojow'), plik: 'rozliczenia-pokojow.json', nazwa: 'pokoju', szyna: Szyna,
+    sciezkaPlatnosci: (id) => `/wizytowka/pokoj/${id}/platnosc`,
+    nick: async () => (await Wizytowka.profil()).nick || null,
+    podpisz: (t) => Wizytowka.podpiszTekst(t),
+    katedra: (n) => PaczkiGier.katedraZRejestru(n),
+    cena: (id) => SklepPokojow.cena(id),
+    ksiega: {
+        przelej: async (od, doWezla, kwota, notatka) => {
+            const w = await przelejGrv(od, doWezla, kwota);
+            await sealGrv('rozliczenie-pokoju', { od, do: doWezla, kwota, ...notatka });
+            await saveGrvLedger();
+            return w;
+        },
+        wlasciciel: () => wlascicielKsiegi(),
+        zarzadca: () => zarzadcaKsiegi(),
+        saldo: async (w) => (await loadGrvLedger()).nodes[w]?.grv ?? 0,
+    },
+});
+SklepPokojow.ustawRozliczenia(RozliczeniaPokojow);
+zamontujTrasySklepuPokojow(app, { sklep: SklepPokojow, rozliczenia: RozliczeniaPokojow });
+// 🎬 Studio Eskapad AI, R1 (services/Eskapady.js): nagranie biegu Towarzysza w jednym pokoju + events.json → kolejka
+// _OtakOs_Wymiar/eskapady/<id>/ dla Zebra Studio (komentarz, R2), auto-montażu i Impresariatu (R3). Tylko przy maszynie.
+const Eskapady = utworzEskapady({ katalog: ANTIGRAVITY_DIR, szyna: Szyna });
+zamontujTrasyEskapad(app, Eskapady);
 // (TRELLIS → Meshy Image-to-3D → rig + akcje → 3 obrazy wariantów → pakiet), sprzedaż przez Stripe Checkout na tunelu.
 const GRA_SKLEPU = process.env.OTAKOS_SKLEP_GRA || 'teterhia-wieczna-saga';   // Bestiariusz tej gry daje rzadkości Mini
 const Stripe = utworzStripe({ klucz: () => sekretPrzewodu('stripe', 'secret_key'), katalog: ANTIGRAVITY_DIR });
@@ -16859,6 +16899,18 @@ const BazaWiedzy = utworzBazeWiedzy({
 });
 zamontujTrasyBazyWiedzy(app, BazaWiedzy, {
     modele: async () => {
+// 🦓🎬 Studio Eskapad AI, R2 (services/EskapadyZebra.js): prowadzący Studia Zebrra komentują eskapadę z events.json
+// (głosy stada), montaż z bloków → 16:9 i 9:16 w katalogu montaży `eskapady-ai`. Straż: prefiks /api/eskapady.
+const EskapadyZebra = utworzEskapadyZebry({
+    eskapady: Eskapady,
+    katalogMontazy: (projekt) => Montazownia.katalogMontazy(ANTIGRAVITY_DIR, projekt),
+    chat: (model, system, user) => piszModelem(model, system, user),
+    modelDla: (id) => ModeleAgentow.modelDla(id),
+    mow: async ({ tekst, glos, jezyk }) => Wywiady.mowa({ tekst: tekstDoMowy(tekst), glos: await GlosyStada.glos(glos).catch(() => null), jezyk }),
+    ffmpeg: ffmpegPath,
+    szyna: Szyna,
+});
+zamontujTrasyEskapadZebry(app, EskapadyZebra);
         const d = await pobierzOllamaTagsCached();
         return ((d?.models ?? []).map((m) => m.name)).filter((n) => !/embed/i.test(n));
     },
@@ -17095,7 +17147,11 @@ const StadoSwiatow = utworzStadoSwiatow({ katalog: path.join(ANTIGRAVITY_DIR, 's
 zamontujTrasyStada(app, StadoSwiatow);
 // ✨ Ołtarz Słowa (services/SlowoSculty.js): słowo → przepis .sculta z warsztatu → GLB (Sculta jako OSOBNY program — GPL,
 // nic z niej nie importujemy). Trasy PRZED trasami pokojów (GET /:swiat/:pokoj przesłoniłby /slowo/:plik).
-const SCULTA_WARSZTAT = path.join(AI_DIR, 'sculta-warsztat');
+// ⚠️ 2026-12-16: warsztat leży OBOK Katedry (ToO APP/_OtakOs_AI/sculta-warsztat), nie w jej _OtakOs_AI — sama ścieżka
+// z AI_DIR dawała „nie ma programu Sculty” i Ołtarz na żywym moście milczał. Pierwszy istniejący wygrywa.
+const SCULTA_WARSZTAT = process.env.OTAKOS_SCULTA_WARSZTAT
+    || [path.join(AI_DIR, 'sculta-warsztat'), path.resolve(process.cwd(), '..', '_OtakOs_AI', 'sculta-warsztat')].find((k) => fsSync.existsSync(k))
+    || path.join(AI_DIR, 'sculta-warsztat');
 const SlowoSculty = utworzSlowoSculty({
     przepisy: process.env.OTAKOS_SLOWA_SCULTY || path.join(SCULTA_WARSZTAT, 'slowa'),
     program: process.env.OTAKOS_SCULTA || path.join(SCULTA_WARSZTAT, 'node_modules', 'sculta-3d', 'bin', 'sculta.mjs'),

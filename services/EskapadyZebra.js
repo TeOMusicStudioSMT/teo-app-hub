@@ -1,0 +1,460 @@
+/**
+ * 🦓🎬 Studio Eskapad AI, etap R2 (Suweren 2026-12-16): Zebra Studio komentuje eskapadę i składa ją z bloków.
+ *
+ * Wejście: paczka R1 w stanie `gotowa` (services/Eskapady.js: nagranie.webm + events.json z biegu Towarzysza w jednym
+ * pokoju). Łańcuch, jedna eskapada naraz (model i karta):
+ *   1. MOMENTY — z events.json wybieramy najciekawsze chwile (ruch + jego wynik, postęp, pauzy z powodem), ≤ 8.
+ *   2. KOMENTARZ — prowadzący Studia Zebrra (Gol Donna 🦓, Zlat Kadabra 🦁, Jai Lampart 🐆; `NARRATORZY` z Gola Dnia)
+ *      piszą INTRO / MOMENT n / OUTRO TYLKO z faktów biegu; każda liczba musi być w faktach (`liczbyPozaFaktami`),
+ *      inaczej jedna poprawka z błędem w prośbie, potem błąd wprost.
+ *   3. GŁOSY — każda kwestia głosem prowadzącego (Głosy Stada → `Wywiady.mowa`, `glosKwestii` z pamięcią). Brak
+ *      silnika głosu = film z samymi napisami i `uwaga` (nie udajemy lektora).
+ *   4. MONTAŻ Z BLOKÓW — `planMontazu`: każda kwestia dostaje blok nagrania wokół swojej chwili, martwe odcinki
+ *      (Towarzysz czeka na model) wypadają, sąsiednie bloki się sklejają, a gdy głos wychodzi poza koniec nagrania —
+ *      ostatnia klatka stoi. ffmpeg: baza (bloki + głosy) → 16:9 1920×1080 (YouTube / X) i 9:16 1080×1920
+ *      (TikTok / Shorts / Reels), rozmyte tło, tytuł, imię mówiącego i napis kwestii.
+ *   Filmy lądują w katalogu montaży projektu `eskapady-ai` (widzi go Montażownia i 📱 Formaty), a paczka dostaje
+ *   `zebra` (stan, komentarz, filmy) i `kolejka.zebra|montaz = 'gotowe'`. R3 (Impresariat) bierze stąd filmy.
+ */
+import fs from 'node:fs/promises';
+import fsSync from 'node:fs';
+import path from 'node:path';
+import { execFile } from 'node:child_process';
+import { NARRATORZY, PROWADZACY } from './GolDnia.js';
+import { liczbyPozaFaktami, bezpNazwa, glosKwestii } from './OdcinkiStudia.js';
+import { CZCIONKI, zawin } from './PowitanieDnia.js';
+import { czystyNapis } from './Formaty.js';
+
+export const PROJEKT = 'eskapady-ai';
+export const MAX_MOMENTOW = 8;
+export const MAX_WSPOL = 2;
+export const FORMATY = {
+    poziomy: { szer: 1920, wys: 1080, nazwa: '16x9', opis: 'YouTube / X' },
+    pionowy: { szer: 1080, wys: 1920, nazwa: '9x16', opis: 'TikTok / Shorts / Reels' },
+};
+const FPS = 30;
+
+const sek = (ms) => Math.round((Number(ms) || 0) / 100) / 10;
+const liczbyZTekstu = (t) => [...String(t ?? '').matchAll(/\d+(?:[.,]\d+)?/g)].flatMap((m) => [m[0].replace(',', '.'), ...m[0].split(/[.,]/)]);
+
+/**
+ * Momenty biegu: ruch Towarzysza spięty z wynikiem tego samego kroku, plus pauzy z powodem. Gdy więcej niż `max` —
+ * zostają te z postępem i nieudane, pierwszy i ostatni, a resztę wybieramy równo po czasie. Kolejność = czas.
+ */
+export function momentyBiegu(ev, { max = MAX_MOMENTOW } = {}) {
+    const zd = Array.isArray(ev?.zdarzenia) ? ev.zdarzenia : [];
+    const wszystkie = [];
+    for (const z of zd) {
+        if (z.typ === 'ruch') wszystkie.push({ t: z.t, krok: z.krok ?? null, ruch: z.ruch ?? '', mysl: z.mysl ?? '', cel: z.cel ?? '', wynik: '', ok: null, postep: false, rodzaj: 'ruch' });
+        else if (z.typ === 'wynik') {
+            const m = [...wszystkie].reverse().find((x) => x.rodzaj === 'ruch' && x.krok === z.krok && !x.wynik);
+            if (m) Object.assign(m, { wynik: z.tekst ?? '', ok: z.ok ?? null, postep: !!z.postep });
+        } else if (z.typ === 'odkrycie') wszystkie.push({ t: z.t, krok: z.krok ?? null, ruch: '', mysl: '', cel: z.cel ?? '', wynik: z.tekst ?? '', ok: true, postep: true, rodzaj: 'odkrycie' });
+        else if (z.typ === 'pauza' && z.powod) wszystkie.push({ t: z.t, krok: null, ruch: '', mysl: '', cel: '', wynik: z.powod, ok: false, postep: false, rodzaj: 'pauza' });
+    }
+    if (wszystkie.length <= max) return wszystkie;
+    const wazne = new Set([0, wszystkie.length - 1]);
+    wszystkie.forEach((m, i) => { if (m.postep || m.ok === false) wazne.add(i); });
+    let wybrane = [...wazne].sort((a, b) => a - b);
+    if (wybrane.length > max) {
+        // za dużo ważnych: pierwszy, ostatni i równo po drodze
+        const srodek = wybrane.slice(1, -1);
+        const ile = max - 2;
+        wybrane = [wybrane[0], ...Array.from({ length: ile }, (_, i) => srodek[Math.floor((i + 0.5) * srodek.length / ile)]), wybrane.at(-1)];
+    } else {
+        const reszta = wszystkie.map((_, i) => i).filter((i) => !wazne.has(i));
+        const ile = max - wybrane.length;
+        for (let i = 0; i < ile; i++) wybrane.push(reszta[Math.floor((i + 0.5) * reszta.length / ile)]);
+    }
+    return [...new Set(wybrane)].sort((a, b) => a - b).map((i) => wszystkie[i]);
+}
+
+/** Liczby, które wolno wypowiedzieć: z wyniku biegu, kroków, numerów momentów i słów samego Towarzysza. */
+export function liczbyEskapady(ev, momenty) {
+    const w = ev?.wynik ?? {};
+    const out = [w.kroki ?? 0, w.odkrycia ?? 0, sek(w.dlugoscMs), Math.round((w.dlugoscMs ?? 0) / 1000), momenty.length, 1];
+    momenty.forEach((m, i) => out.push(i + 1, m.krok ?? 0, sek(m.t), Math.round(m.t / 1000), ...liczbyZTekstu(`${m.ruch} ${m.mysl} ${m.cel} ${m.wynik}`)));
+    const b = ev?.bieg ?? {};
+    out.push(...liczbyZTekstu(`${b.nazwaPokoju} ${b.model} ${b.cialo} ${w.opis}`));
+    return out;
+}
+
+const OPIS_KONCA = { koniec: 'bieg skończony', wyjscie: 'wyszedł z pokoju drzwiami', stop: 'zatrzymany ręcznie', limit: 'skończył się limit kroków' };
+const OPIS_KONCA_EN = { koniec: 'the run ended', wyjscie: 'left the room through a door', stop: 'stopped by hand', limit: 'hit the step limit' };
+
+/** Kto mówi: prowadzący intro i outro, momenty na zmianę z współprowadzącymi. */
+export function ktoMowi(typ, i, z) {
+    const sklad = [z.narrator, ...(z.wspolprowadzacy ?? [])];
+    if (typ !== 'moment') return z.narrator;
+    return sklad[i % sklad.length];
+}
+
+export function promptKomentarza({ ev, momenty, narrator, wspolprowadzacy = [], jezyk = 'pl' }) {
+    const en = jezyk === 'en';
+    const z = { narrator, wspolprowadzacy };
+    const sklad = [narrator, ...wspolprowadzacy].map((k) => NARRATORZY[k]).filter(Boolean);
+    const b = ev?.bieg ?? {}, w = ev?.wynik ?? {};
+    const fakty = [
+        `POKÓJ: „${b.nazwaPokoju || b.pokoj || '?'}” (świat ${b.swiat || '?'})`,
+        `TOWARZYSZ AI: ciało „${b.cialo || 'domyślne'}”, model ${b.model || b.silnik || '?'} (${b.silnik === 'lokalny' ? 'lokalny, na Katedrze Suwerena' : b.silnik || '?'})`,
+        `WYNIK: ${(en ? OPIS_KONCA_EN : OPIS_KONCA)[w.powod] ?? w.powod ?? '?'}; kroków ${w.kroki ?? 0}, odkryć ${w.odkrycia ?? 0}, czas ${sek(w.dlugoscMs)} s${w.opis ? `; ${w.opis}` : ''}`,
+        ...momenty.map((m, i) => `MOMENT ${i + 1} (${sek(m.t)} s${m.krok ? `, krok ${m.krok}` : ''}): ${m.rodzaj === 'pauza' ? `pauza — ${m.wynik}`
+            : `${m.ruch ? `ruch „${m.ruch}”` : 'odkrycie'}${m.mysl ? `; myśl Towarzysza: „${m.mysl}”` : ''}${m.wynik ? `; wynik: ${m.wynik}` : ''}${m.ok === false ? ' (nie wyszło)' : m.postep ? ' (postęp)' : ''}`}`),
+    ].join('\n');
+    const role = momenty.length && wspolprowadzacy.length ? momenty.map((_, i) => `MOMENT ${i + 1} → ${NARRATORZY[ktoMowi('moment', i, z)]?.imie}`).join('; ') : '';
+    const system = [
+        `Jesteś ${sklad.length > 1 ? 'składem prowadzących' : 'prowadzącym'} Studia Zebrra (kanał Katedry OtakOS). Dziś format ESKAPADA AI: komentujecie na żywo, jak Towarzysz AI — model językowy grający sam — przechodzi jeden pokój gry RooM Companion. Widz widzi nagranie biegu.`,
+        ...sklad.map((n) => `- ${n.imie}: ${en ? n.temperamentEn : n.temperament}`),
+        'ŻELAZNE ZASADY:',
+        '1. Mówisz TYLKO o faktach z listy. Nie wymyślasz przedmiotów, postaci, publiczności ani rekordów. Myśli Towarzysza możesz cytować i komentować.',
+        '2. Każda liczba, którą wypowiesz, musi być w faktach. Żadnych innych liczb, dat ani rankingów.',
+        '3. Krótko: każda linia 1–2 zdania (do 220 znaków), mówione na głos jak komentarz sportowy. Bez emoji i markdown.',
+        `4. Język: ${en ? 'English' : 'polski'}.`,
+        'FORMAT (każda linia od etykiety, nic poza tym). Etykieta to NAZWA CZĘŚCI, nie imię mówiącego:',
+        'INTRO: … (pokój i kto gra)',
+        ...momenty.map((_, i) => `MOMENT ${i + 1}: … (co się dzieje w tej chwili)`),
+        'OUTRO: … (jak się skończyło)',
+        role ? `Kto mówi: INTRO i OUTRO — ${NARRATORZY[narrator]?.imie}; ${role}. Pisz linię głosem tej osoby.` : '',
+    ].filter(Boolean).join('\n');
+    return { system, user: `FAKTY BIEGU:\n${fakty}` };
+}
+
+/** Odczyt komentarza: INTRO / MOMENT n / OUTRO — wszystkie obowiązkowe; linie podpisane imionami = po kolei, gdy liczba się zgadza. */
+export function odczytajKomentarz(tekst, ileMomentow, imiona = []) {
+    let t = String(tekst ?? '').replace(/\r/g, '');
+    if (imiona.length && !/^[\s*#>-]*(INTRO|OUTRO|MOMENT)\s*\d*\s*[:：]/im.test(t)) {
+        const nazwy = imiona.map((x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
+        const wzor = new RegExp(`^[\\s*#>-]*(?:${nazwy})\\s*[:：]\\s*(.+)$`, 'i');
+        const linie = t.split('\n').map((l) => wzor.exec(l.replace(/\*\*/g, '').trim())?.[1]?.trim()).filter(Boolean);
+        if (linie.length === 2 + ileMomentow) t = [`INTRO: ${linie[0]}`, ...linie.slice(1, -1).map((l, i) => `MOMENT ${i + 1}: ${l}`), `OUTRO: ${linie.at(-1)}`].join('\n');
+    }
+    const k = { intro: '', momenty: Array.from({ length: ileMomentow }, () => ''), outro: '' };
+    let biez = null;
+    for (const surowa of t.split('\n')) {
+        const l = surowa.replace(/^[\s*#>-]+/, '').replace(/\*\*/g, '').trim();
+        if (!l) continue;
+        const m = /^(INTRO|OUTRO|MOMENT)\s*(\d+)?\s*[:：]\s*(.*)$/i.exec(l);
+        if (m) {
+            const et = m[1].toUpperCase();
+            if (et !== 'MOMENT') { biez = { k: et.toLowerCase() }; k[biez.k] = m[3].trim(); continue; }
+            const n = Number(m[2]);
+            if (!(n >= 1 && n <= ileMomentow)) { biez = null; continue; }
+            biez = { n: n - 1 }; k.momenty[n - 1] = m[3].trim();
+        } else if (biez) {
+            if ('n' in biez) k.momenty[biez.n] = `${k.momenty[biez.n]} ${l}`.trim(); else k[biez.k] = `${k[biez.k]} ${l}`.trim();
+        }
+    }
+    const braki = [];
+    if (!k.intro) braki.push('INTRO');
+    k.momenty.forEach((x, i) => { if (!x) braki.push(`MOMENT ${i + 1}`); });
+    if (!k.outro) braki.push('OUTRO');
+    if (braki.length) throw new Error(`Komentarz bez linii: ${braki.join(', ')}.`);
+    const tnij = (x) => x.slice(0, 400);
+    return { intro: tnij(k.intro), momenty: k.momenty.map(tnij), outro: tnij(k.outro) };
+}
+
+export function sprawdzLiczbyKomentarza(k, dozwolone) {
+    const linie = [['INTRO', k.intro], ...k.momenty.map((x, i) => [`MOMENT ${i + 1}`, x]), ['OUTRO', k.outro]];
+    const zle = linie.map(([et, t]) => [et, liczbyPozaFaktami(t, dozwolone)]).filter(([, z]) => z.length);
+    return zle.length ? `liczby spoza faktów: ${zle.map(([et, z]) => `${et} (${z.join(', ')})`).join('; ')}` : null;
+}
+
+/** Kwestie po kolei z kotwicą w czasie nagrania (sekundy): intro na początku, moment w swojej chwili, outro na końcu. */
+export function kwestieKomentarza(z, dlugoscS) {
+    const k = z.komentarz;
+    if (!k) return [];
+    const out = [{ nr: 1, typ: 'intro', kto: z.narrator, tekst: k.intro, kotwica: 0 }];
+    k.momenty.forEach((tekst, i) => out.push({ nr: out.length + 1, typ: 'moment', kto: ktoMowi('moment', i, z), tekst, kotwica: Math.min(dlugoscS, (z.momenty?.[i]?.t ?? 0) / 1000) }));
+    out.push({ nr: out.length + 1, typ: 'outro', kto: z.narrator, tekst: k.outro, kotwica: dlugoscS });
+    return out;
+}
+
+/** Czas czytania bez głosu (napis): ~15 znaków na sekundę, co najmniej 2,5 s. */
+export const czasCzytania = (tekst) => Math.max(2.5, Math.round(String(tekst ?? '').length / 15 * 10) / 10);
+
+/**
+ * 🧱 Montaż z bloków (czyste). `kwestie[i].d` = sekundy głosu (albo czytania). Każda kwestia dostaje blok nagrania od
+ * `PRZED` s przed swoją chwilą do końca swojego głosu + `PO`; blok bliżej niż `SKLEJ` s od poprzedniego — doklejony
+ * (bez cięcia), dalej — cięcie (martwy czas wypada). Głos nie wchodzi na poprzedni (odstęp `ODDECH`). Gdy nagranie się
+ * kończy, a głos jeszcze trwa — ostatnia klatka stoi (`zamrozenie`).
+ * → { segmenty [{od, do, zamrozenie}], kwestie [{nr, kto, tekst, od, do}] (czas wyjścia), dlugosc }
+ */
+export function planMontazu(kwestie, dlugoscS, { PRZED = 1.2, PO = 0.6, SKLEJ = 3, MIN = 3, ODDECH = 0.3 } = {}) {
+    const rec = Math.max(0.1, Number(dlugoscS) || 0.1);
+    const segmenty = [];
+    const wyj = [];
+    let kursor = 0, outT = 0, koniecGlosu = -Infinity;
+    for (const k of kwestie) {
+        const a = Math.min(rec, Math.max(0, Number(k.kotwica) || 0));
+        let s = segmenty.length ? Math.max(a - PRZED, kursor) : 0;
+        const sklej = segmenty.length && s - kursor <= SKLEJ;
+        if (sklej) s = kursor;
+        if (s >= rec) s = Math.max(0, rec - 0.05);
+        const startBloku = sklej ? outT : outT;
+        const glosOd = Math.max(startBloku + Math.max(0, a - s), koniecGlosu + ODDECH);
+        const d = Math.max(0.5, Number(k.d) || czasCzytania(k.tekst));
+        const koniec = Math.max(glosOd + d + PO, startBloku + MIN);
+        const L = koniec - startBloku;
+        const wez = Math.max(0, Math.min(L, rec - s));
+        const zamroz = Math.round((L - wez) * 1000) / 1000;
+        const ost = segmenty.at(-1);
+        if (sklej && ost && !ost.zamrozenie && Math.abs(ost.do - s) < 1e-6) { ost.do = s + wez; ost.zamrozenie = zamroz; } else segmenty.push({ od: s, do: s + wez, zamrozenie: zamroz });
+        kursor = s + wez; outT = koniec; koniecGlosu = glosOd + d;
+        wyj.push({ nr: k.nr, kto: k.kto, typ: k.typ, tekst: k.tekst, od: Math.round(glosOd * 1000) / 1000, do: Math.round((glosOd + d) * 1000) / 1000 });
+    }
+    // blok z samym zamrożeniem (start za końcem nagrania): co najmniej 1 klatka obrazu
+    for (const s of segmenty) if (s.do - s.od < 1 / FPS) { s.od = Math.max(0, Math.min(s.od, rec - 1 / FPS)); s.do = s.od + 1 / FPS; }
+    const r = (x) => Math.round(x * 1000) / 1000;
+    return { segmenty: segmenty.map((s) => ({ od: r(s.od), do: r(s.do), zamrozenie: r(s.zamrozenie) })), kwestie: wyj, dlugosc: r(outT) };
+}
+
+/** Argumenty ffmpeg bazy: bloki nagrania + głosy w swoich chwilach (wejścia głosów po kolei od 1). */
+export function argumentyBazy({ wejscie, plan, glosy = [], wyjscie }) {
+    const seg = plan.segmenty.map((s, i) => `[0:v]trim=start=${s.od.toFixed(3)}:end=${s.do.toFixed(3)},setpts=PTS-STARTPTS,fps=${FPS},scale=trunc(iw/2)*2:trunc(ih/2)*2,setsar=1`
+        + `${s.zamrozenie > 0 ? `,tpad=stop_mode=clone:stop_duration=${s.zamrozenie.toFixed(3)}` : ''}[v${i}]`);
+    let filtr = `${seg.join(';')};${plan.segmenty.map((_, i) => `[v${i}]`).join('')}concat=n=${plan.segmenty.length}:v=1:a=0,format=yuv420p[v]`;
+    const D = plan.dlugosc.toFixed(3);
+    const wej = ['-i', wejscie];
+    if (glosy.length) {
+        glosy.forEach((g, j) => { wej.push('-i', g.plik); filtr += `;[${j + 1}:a]aresample=48000,aformat=channel_layouts=stereo,adelay=${Math.round(g.od * 1000)}:all=1[a${j}]`; });
+        filtr += `;${glosy.map((_, j) => `[a${j}]`).join('')}amix=inputs=${glosy.length}:normalize=0:dropout_transition=0,apad,atrim=duration=${D}[a]`;
+    } else {
+        wej.push('-f', 'lavfi', '-t', D, '-i', 'anullsrc=channel_layout=stereo:sample_rate=48000');
+        filtr += `;[1:a]atrim=duration=${D}[a]`;
+    }
+    return ['-hide_banner', '-loglevel', 'error', '-y', ...wej, '-filter_complex', filtr, '-map', '[v]', '-map', '[a]', '-t', D, '-r', String(FPS),
+        '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', '-c:a', 'aac', '-b:a', '160k', '-ar', '48000', '-movflags', '+faststart', wyjscie];
+}
+
+/**
+ * Układ z rozmytym tłem: obraz gry (4:3) cały w środku, tło = ten sam obraz rozmyty. Rozmycie liczone na klatce
+ * pomniejszonej 4× (zmierzone 2026-12-16: 20 s 1080p — 18,6 s z boxblur na pełnej klatce, 9,5 s tak).
+ */
+export const filtrRozmyty = (W, H) => `split=2[tlo0][przod0];[tlo0]scale=${W / 4}:${H / 4}:force_original_aspect_ratio=increase,crop=${W / 4}:${H / 4},boxblur=7:2,eq=brightness=-0.12,scale=${W}:${H}[tlo];`
+    + `[przod0]scale=${W}:${H}:force_original_aspect_ratio=decrease[przod];[tlo][przod]overlay=(W-w)/2:(H-h)/2,setsar=1`;
+
+/**
+ * Argumenty formatu: baza → układ + tytuł + imię mówiącego + napis kwestii (pliki tekstowe względne do cwd = praca).
+ * `napisy` [{od, do, kolor, imiePlik, pliki[]}]
+ */
+export function argumentyFormatu({ format, tytulPliki = [], napisy = [], czcionka = null, wejscie = 'baza.mp4', wyjscie }) {
+    const F = FORMATY[format];
+    if (!F) throw new Error(`Nieznany format: ${format}`);
+    const pion = format === 'pionowy';
+    const uklad = filtrRozmyty(F.szer, F.wys);
+    const rozmiar = pion ? 54 : 44, linia = pion ? 74 : 58, imieR = pion ? 44 : 36;
+    const tekst = (plik, y, r, kolor, wlacz = null, x = '(w-text_w)/2') => `,drawtext=fontfile=${czcionka}:textfile=${plik}:expansion=none:fontsize=${r}:fontcolor=${kolor}:x=${x}:y=${y}`
+        + `:box=1:boxcolor=black@0.55:boxborderw=14:shadowcolor=black@0.8:shadowx=2:shadowy=2${wlacz ? `:enable='between(t,${wlacz[0].toFixed(2)},${wlacz[1].toFixed(2)})'` : ''}`;
+    let warstwy = '';
+    if (czcionka) {
+        tytulPliki.forEach((p, i) => { warstwy += tekst(p, (pion ? 170 : 34) + i * (pion ? 80 : 60), pion ? 60 : 46, '0xffd166'); });
+        for (const n of napisy) {
+            const dol = pion ? 1330 : F.wys - 70 - n.pliki.length * linia;
+            if (n.imiePlik) warstwy += tekst(n.imiePlik, dol - imieR - 34, imieR, n.kolor ?? 'white', [n.od, n.do]);
+            n.pliki.forEach((p, i) => { warstwy += tekst(p, dol + i * linia, rozmiar, 'white', [n.od, n.do]); });
+        }
+    }
+    return ['-hide_banner', '-loglevel', 'error', '-y', '-i', wejscie, '-filter_complex', `[0:v]${uklad}${warstwy},format=yuv420p[v]`, '-map', '[v]', '-map', '0:a',
+        '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '21', '-profile:v', 'high', '-c:a', 'copy', '-movflags', '+faststart', wyjscie];
+}
+
+const kolorProwadzacego = (k) => {
+    const c = NARRATORZY[k]?.kolor;
+    return /^#[0-9a-f]{6}$/i.test(c ?? '') ? `0x${c.slice(1)}` : 'white';
+};
+
+/**
+ * @param {{ eskapady: any, katalogMontazy: (projekt: string) => Promise<string>,
+ *   chat?: (model: string|null, system: string, user: string) => Promise<{ tekst: string }>, modelDla?: (id: string) => Promise<string|null>,
+ *   mow?: (o: { tekst: string, glos: string, jezyk: string }) => Promise<{ audio: Buffer, ext: string }>,
+ *   ffmpeg?: string, szyna?: any, teraz?: () => number, czcionki?: string[] }} o
+ */
+export function utworzEskapadyZebry(o) {
+    const cfg = { ffmpeg: 'ffmpeg', teraz: () => Date.now(), modelDla: async () => null, czcionki: CZCIONKI, ...o };
+    const E = cfg.eskapady;
+    const wRobocie = new Set();
+    let kolejka = Promise.resolve();
+    const czas = () => new Date(cfg.teraz()).toISOString();
+    const nadaj = (tresc) => cfg.szyna?.nadaj?.({ agent: 'Gol Donna', rodzaj: 'praca', tresc: `🦓🎬 ${tresc}` })?.catch?.(() => {});
+
+    const ffmpeg = (args, cwd) => new Promise((ok, zle) => execFile(cfg.ffmpeg, args, { cwd, windowsHide: true, timeout: 30 * 60_000, maxBuffer: 16 * 1024 * 1024 },
+        (e, _o, err) => (e ? zle(new Error(`ffmpeg: ${String(err || e.message).trim().split('\n').slice(-3).join(' | ').slice(0, 500)}`)) : ok())));
+    /** Długość pliku z nagłówka (ffmpeg -i); WebM z MediaRecordera jej nie ma — dla nagrania bierzemy czas z events.json. */
+    const sekundy = (plik) => new Promise((ok) => execFile(cfg.ffmpeg, ['-hide_banner', '-i', plik], { windowsHide: true, timeout: 60_000 }, (_e, _o, err) => {
+        const m = /Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)/.exec(String(err));
+        ok(m ? +m[1] * 3600 + +m[2] * 60 + parseFloat(m[3]) : null);
+    }));
+
+    /** Paczka z prawdą o duchu: `robi` bez pracy w pamięci (most restartowany) = błąd z powodem. */
+    async function paczka(id) {
+        const p = await E.paczka(id);
+        if (p.zebra?.stan === 'robi' && !wRobocie.has(id)) {
+            return E.zmien(id, (q) => { Object.assign(q.zebra, { stan: 'blad', powod: 'Przerwane — most był restartowany. „↻ Ponów” zrobi komentarz od nowa.' }); q.kolejka.zebra = 'blad'; });
+        }
+        return p;
+    }
+
+    async function napiszKomentarz(z, ev) {
+        const model = (await cfg.modelDla(z.narrator).catch(() => null)) ?? (await cfg.modelDla('zebra').catch(() => null));
+        const { system, user } = promptKomentarza({ ev, momenty: z.momenty, narrator: z.narrator, wspolprowadzacy: z.wspolprowadzacy, jezyk: z.jezyk });
+        const dozwolone = liczbyEskapady(ev, z.momenty);
+        const imiona = [z.narrator, ...z.wspolprowadzacy].flatMap((k) => [NARRATORZY[k]?.imie, NARRATORZY[k]?.imieEn]).filter(Boolean);
+        const wzor = ['INTRO: …', ...z.momenty.map((_, i) => `MOMENT ${i + 1}: …`), 'OUTRO: …'].join('\n');
+        let blad = null;
+        for (let proba = 0; proba < 2; proba++) {
+            const r = await cfg.chat(model, system, proba ? `${user}\n\nPOPRZEDNIA WERSJA ODRZUCONA: ${blad}. Napisz całość od nowa, trzymając się faktów. Linie zaczynaj DOKŁADNIE od tych etykiet:\n${wzor}` : user);
+            try {
+                const k = odczytajKomentarz(r.tekst, z.momenty.length, imiona);
+                const zle = sprawdzLiczbyKomentarza(k, dozwolone);
+                if (zle) throw new Error(zle);
+                return { k, model, proby: proba + 1 };
+            } catch (e) { blad = e.message; }
+        }
+        throw new Error(`Komentarz odrzucony dwa razy — ${blad}`);
+    }
+
+    /** Głosy kwestii; brak silnika albo błąd = napis z czasem czytania (uczciwie w `uwaga`). */
+    async function glosy(id, z, kwestie) {
+        const praca = E.plik(id, 'praca');
+        const out = [];
+        let bledy = 0, ostatni = null;
+        for (const k of kwestie) {
+            let plik = null, d = null;
+            if (cfg.mow) {
+                try { plik = await glosKwestii({ praca, kwestia: k, glos: k.kto, jezyk: z.jezyk, mow: cfg.mow }); d = await sekundy(plik); } catch (e) { bledy++; ostatni = e.message; plik = null; }
+                if (plik && !(d > 0)) { bledy++; ostatni = 'plik głosu bez długości'; plik = null; }
+            }
+            out.push({ ...k, plik, d: plik ? d : czasCzytania(k.tekst) });
+        }
+        const uwaga = !cfg.mow ? 'Katedra nie ma silnika głosu — film ma same napisy.' : bledy ? `${bledy} z ${kwestie.length} kwestii bez głosu (napis): ${String(ostatni).slice(0, 200)}` : null;
+        return { kwestie: out, uwaga };
+    }
+
+    async function montaz(id, p, z, kwestieZGlosem) {
+        const praca = path.join(E.plik(id, 'praca'), 'montaz');
+        await fs.rm(praca, { recursive: true, force: true });
+        await fs.mkdir(praca, { recursive: true });
+        const dlugoscS = Math.max(0.5, (p.wynik?.dlugoscMs ?? 0) / 1000);
+        const plan = planMontazu(kwestieZGlosem, dlugoscS);
+        const glosyNaOsi = plan.kwestie.map((k, i) => ({ od: k.od, plik: kwestieZGlosem[i].plik })).filter((g) => g.plik);
+        await ffmpeg(argumentyBazy({ wejscie: E.plik(id, 'nagranie.webm'), plan, glosy: glosyNaOsi, wyjscie: 'baza.mp4' }), praca);
+        const zrodloCz = cfg.czcionki.find((c) => c && fsSync.existsSync(c));
+        if (!zrodloCz) throw new Error('Nie znalazłem czcionki z polskimi znakami (OTAKOS_POWITANIE_CZCIONKA).');
+        await fs.copyFile(zrodloCz, path.join(praca, 'czcionka.ttf'));
+        const kat = await cfg.katalogMontazy(PROJEKT);
+        await fs.mkdir(kat, { recursive: true });
+        const kto = [z.narrator, ...z.wspolprowadzacy].join('+');
+        const filmy = {};
+        for (const [format, F] of Object.entries(FORMATY)) {
+            const pion = format === 'pionowy';
+            const tytul = czystyNapis(`${z.jezyk === 'en' ? 'AI Escapade' : 'Eskapada AI'} · ${p.nazwaPokoju || p.pokoj}`);
+            const tytulPliki = [];
+            for (const [i, l] of zawin(tytul, pion ? 26 : 60, 2).entries()) { const n = `${format}-t-${i}.txt`; await fs.writeFile(path.join(praca, n), l, 'utf8'); tytulPliki.push(n); }
+            const napisy = [];
+            for (const k of plan.kwestie) {
+                const pliki = [];
+                for (const [i, l] of zawin(czystyNapis(k.tekst), pion ? 30 : 64, pion ? 5 : 3).entries()) { const n = `${format}-n${k.nr}-${i}.txt`; await fs.writeFile(path.join(praca, n), l, 'utf8'); pliki.push(n); }
+                const imiePlik = `${format}-i${k.nr}.txt`;
+                await fs.writeFile(path.join(praca, imiePlik), czystyNapis(NARRATORZY[k.kto]?.imie ?? k.kto), 'utf8');
+                napisy.push({ od: k.od, do: k.do, kolor: kolorProwadzacego(k.kto), imiePlik, pliki });
+            }
+            const nazwa = `eskapada_${bezpNazwa(p.pokoj, 28)}_${kto}_${F.nazwa}_${z.jezyk}_${id.slice(-6)}.mp4`;
+            await ffmpeg(argumentyFormatu({ format, tytulPliki, napisy, czcionka: 'czcionka.ttf', wyjscie: `film-${format}.mp4` }), praca);
+            const cel = path.join(kat, nazwa);
+            await fs.copyFile(path.join(praca, `film-${format}.mp4`), cel);
+            filmy[format] = { plik: cel, nazwa, szer: F.szer, wys: F.wys, sekundy: plan.dlugosc, opis: F.opis };
+        }
+        return { filmy, plan: { bloki: plan.segmenty.length, sekundy: plan.dlugosc, nagranieS: Math.round(dlugoscS * 10) / 10 }, kwestie: plan.kwestie };
+    }
+
+    async function przebieg(id, { odKomentarza = true } = {}) {
+        const etap = (e) => E.zmien(id, (q) => { q.zebra.etap = e; });
+        try {
+            let p = await E.paczka(id);
+            const z = p.zebra;
+            const ev = JSON.parse(await fs.readFile(E.plik(id, 'events.json'), 'utf8'));
+            if (odKomentarza) {
+                if (!cfg.chat) throw new Error('Most nie ma modelu do komentarza.');
+                await etap('komentarz');
+                const { k, model, proby } = await napiszKomentarz(z, ev);
+                p = await E.zmien(id, (q) => Object.assign(q.zebra, { komentarz: k, model, proby, napisano: czas() }));
+            }
+            const dlugoscS = Math.max(0.5, (p.wynik?.dlugoscMs ?? 0) / 1000);
+            await etap('glosy');
+            const g = await glosy(id, p.zebra, kwestieKomentarza(p.zebra, dlugoscS));
+            await etap('montaz');
+            const m = await montaz(id, p, p.zebra, g.kwestie);
+            await E.zmien(id, (q) => {
+                Object.assign(q.zebra, { stan: 'gotowe', etap: null, powod: null, uwaga: g.uwaga, glosow: g.kwestie.filter((x) => x.plik).length, filmy: m.filmy, plan: m.plan, os: m.kwestie, gotowe: czas() });
+                q.kolejka.zebra = 'gotowe'; q.kolejka.montaz = 'gotowe';
+            });
+            nadaj(`eskapada „${p.nazwaPokoju || p.pokoj}” skomentowana i zmontowana (16:9 i 9:16, ${m.plan.sekundy} s) — czeka na Impresariat`);
+        } catch (e) {
+            await E.zmien(id, (q) => { Object.assign(q.zebra, { stan: 'blad', powod: String(e.message || e).slice(0, 600) }); q.kolejka.zebra = 'blad'; }).catch(() => {});
+        }
+    }
+
+    function zakolejkuj(id, fn) {
+        wRobocie.add(id);
+        kolejka = kolejka.then(fn).catch(() => {}).finally(() => wRobocie.delete(id));
+        return kolejka;
+    }
+
+    async function zlec(id, { narrator = 'zebra', wspolprowadzacy = [], jezyk = null } = {}) {
+        const p = await paczka(id);
+        if (wRobocie.has(id)) throw new Error('Ta eskapada właśnie się robi.');
+        if (p.stan !== 'gotowa') throw new Error(`Eskapada nie jest gotowa (stan: ${p.stan}) — potrzebne nagranie i events.json.`);
+        if (!PROWADZACY.includes(narrator)) throw new Error(`Prowadzący: ${PROWADZACY.join(', ')}.`);
+        const wsp = (Array.isArray(wspolprowadzacy) ? wspolprowadzacy : []).filter((k, i, a) => PROWADZACY.includes(k) && k !== narrator && a.indexOf(k) === i).slice(0, MAX_WSPOL);
+        const ev = JSON.parse(await fs.readFile(E.plik(id, 'events.json'), 'utf8'));
+        const momenty = momentyBiegu(ev);
+        const j = ['pl', 'en'].includes(jezyk) ? jezyk : (p.jezyk === 'en' ? 'en' : 'pl');
+        const q = await E.zmien(id, (x) => {
+            x.zebra = { stan: 'robi', etap: 'czeka', narrator, wspolprowadzacy: wsp, jezyk: j, momenty, komentarz: null, filmy: null, powod: null, uwaga: null, zlecono: czas() };
+            x.kolejka.zebra = 'robi'; x.kolejka.montaz = 'czeka';
+        });
+        zakolejkuj(id, () => przebieg(id));
+        return q;
+    }
+
+    /** ✎ Poprawka Suwerena: jego słowo jest faktem (bez sprawdzania liczb); głosy i montaż od nowa. */
+    async function popraw(id, komentarz) {
+        const p = await paczka(id);
+        if (wRobocie.has(id)) throw new Error('Ta eskapada właśnie się robi.');
+        if (!p.zebra?.komentarz) throw new Error('Eskapada nie ma jeszcze komentarza.');
+        const t = (x, dom) => (typeof x === 'string' && x.trim() ? x.trim().slice(0, 400) : dom);
+        const k = p.zebra.komentarz;
+        const n = { intro: t(komentarz?.intro, k.intro), momenty: k.momenty.map((m, i) => t(komentarz?.momenty?.[i], m)), outro: t(komentarz?.outro, k.outro) };
+        const q = await E.zmien(id, (x) => { Object.assign(x.zebra, { komentarz: n, poprawiono: czas(), stan: 'robi', etap: 'czeka', powod: null, filmy: null }); x.kolejka.zebra = 'robi'; x.kolejka.montaz = 'czeka'; });
+        zakolejkuj(id, () => przebieg(id, { odKomentarza: false }));
+        return q;
+    }
+
+    async function lista() {
+        const out = [];
+        for (const p of await E.lista()) out.push(p.zebra?.stan === 'robi' ? await paczka(p.id) : p);
+        return out;
+    }
+
+    function plikFilmu(p, format) {
+        const f = p.zebra?.filmy?.[format];
+        return f?.plik && fsSync.existsSync(f.plik) ? f.plik : null;
+    }
+
+    return { zlec, popraw, paczka, lista, plikFilmu, wRobocie, czekaj: () => kolejka };
+}
+
+export function zamontujTrasyEskapadZebry(app, Z) {
+    const odp = (res, p) => p.then((w) => res.json({ success: true, ...w })).catch((e) => res.status(/^Nie ma eskapady/.test(e.message) ? 404 : 400).json({ success: false, message: e.message }));
+    app.get('/api/eskapady-zebra', (_req, res) => odp(res, (async () => ({
+        prowadzacy: PROWADZACY.map((k) => ({ id: k, imie: NARRATORZY[k].imie, emoji: NARRATORZY[k].emoji })),
+        formaty: FORMATY, eskapady: await Z.lista(),
+    }))()));
+    app.post('/api/eskapady-zebra/:id', (req, res) => odp(res, Z.zlec(req.params.id, req.body ?? {}).then((paczka) => ({ paczka }))));
+    app.put('/api/eskapady-zebra/:id/komentarz', (req, res) => odp(res, Z.popraw(req.params.id, req.body ?? {}).then((paczka) => ({ paczka }))));
+    app.get('/api/eskapady-zebra/:id/film/:format', async (req, res) => {
+        try { const p = await Z.paczka(req.params.id); const f = Z.plikFilmu(p, req.params.format); return f ? res.sendFile(f) : res.status(404).end(); } catch { return res.status(404).end(); }
+    });
+}
+
+export default { utworzEskapadyZebry, zamontujTrasyEskapadZebry, momentyBiegu, planMontazu, odczytajKomentarz, promptKomentarza, kwestieKomentarza };

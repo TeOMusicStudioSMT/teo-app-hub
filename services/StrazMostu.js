@@ -73,6 +73,7 @@ export const SCIEZKI_TYLKO_LOKALNE = [
     '/api/warsztat-stada',   // 🛠️ Warsztat Stada: propozycje stada (model, puppeteer), przepis świata — przy maszynie; z telefonu decyzje idą przez Izbę zgód
     '/api/brief',   // ☀️ Poranny brief: przegląd całej Katedry (publikacje, sklep, błędy) — przy maszynie
     '/api/obsada',   // 🎭 Stała Obsada Katedry: obrazy aktorów, karty FLUX (GPU) — przy maszynie
+    '/api/eskapady',   // 🎬 Studio Eskapad AI: nagrania biegów Towarzysza do kolejki Zebra/montaż/Impresariat — przy maszynie
     // Stado należy do Katedry: telefon (StoL) PATRZY — nie publikuje migawki, nie paruje
     // innych urządzeń i nie odłącza ich. Jego jedyne zdalne wejście to /api/stado/paruj.
     '/api/stado/publikuj', '/api/stado/parowanie', '/api/stado/odlacz',
@@ -119,6 +120,7 @@ export const SCIEZKI_TYLKO_LOKALNE = [
     '/api/usta',   // 👄 Usta aktorów: instalacja środowiska i wag — tylko przy Katedrze
     '/api/skladnica', // 📦 Składnica: wspólne assety (zapis, import z dysku, kosz) — tylko przy Katedrze
     '/api/swiaty-katedry',   // 🌍 Pokoje Światów Katedry: zapis manifestów w folderze gry, historia, cofnięcie — tylko przy maszynie
+    '/api/sklep-pokojow',   // 🛒 Sklep Pokojów: wystawienie i ZAKUP za GRV (przelewy między Katedrami) — tylko przy maszynie
     '/api/gielda-mocy',   // ⚡ Giełda mocy: oferta tej Katedry ustawia się tylko przy niej
     '/api/vault/status', '/api/vault/set', '/api/vault/sekret/', '/api/vault/resetuj',   // 🔐 Skarbiec 0.00G — tylko przy Katedrze
     '/api/stripe', '/api/sklep-mini', '/api/jukebox', '/api/books', '/api/elevenlabs', '/api/zywe-wpisy', '/api/galezie-ksiag', '/api/zywe-ksiegi', '/api/manuskrypt', '/api/stol-produktowy', '/api/sklep-linki', '/api/printful',   // 💳🐾 płatności Stripe i Sklep Mini (zgody na kredyty Meshy, wystawianie) — tylko przy Katedrze
@@ -152,6 +154,8 @@ export const SCIEZKI_WIZYTOWKI = { dokladne: new Set(['/api/wizytowka', '/wizyto
 export const PREFIKS_GIER = '/wizytowka/gra/';
 export const SCIEZKA_PLATNOSCI = /^\/wizytowka\/gra\/[a-z0-9-]{2,48}\/platnosc$/;
 export const SCIEZKA_PLACU = /^\/wizytowka\/plac\/[a-z0-9-]{2,48}(\/wyjdz)?$/;
+/** 🛒 Sklep Pokojów (services/SklepPokojow.js): katalog wydawcy (GET), zgłoszenie karty, zapłata i odbiór pokoju (POST, podpisy z rejestru). */
+export const SCIEZKA_POKOJOW = /^\/wizytowka\/pokoj(e|e\/zgloszenie|\/po-[0-9a-f]{12}\/(platnosc|odbior))$/;
 /** 💃🥊 Ring taneczny (services/RingTaneczny.js): lista pokoi (GET), meldunki pojedynku (POST) — w pamięci mostu, bez modeli. */
 /** 🐾🛒 Sklep Mini (services/SklepMini.js): zakup = sesja Stripe zakładana przez most (cena z rzadkości liczy most). */
 export const SCIEZKA_ZAKUPU = /^\/wizytowka\/sklep\/pk-[0-9a-f]{8}\/kup$/;
@@ -203,6 +207,7 @@ export function czyWizytowka(req) {
     if ((req.method === 'POST' || req.method === 'OPTIONS') && SCIEZKA_PLATNOSCI.test(String(req.path || ''))) return true;
     if ((req.method === 'POST' || req.method === 'OPTIONS') && SCIEZKA_ZAKUPU.test(String(req.path || ''))) return true;
     if ((req.method === 'POST' || req.method === 'OPTIONS') && SCIEZKA_WYPOZYCZENIA.test(String(req.path || ''))) return true;
+    if (SCIEZKA_POKOJOW.test(String(req.path || '')) && (req.method === 'OPTIONS' || (req.method === 'GET' ? req.path === '/wizytowka/pokoje' : req.method === 'POST' && req.path !== '/wizytowka/pokoje'))) return true;
     if (['GET', 'HEAD', 'POST', 'OPTIONS'].includes(req.method) && SCIEZKA_JUKEBOX.test(String(req.path || ''))) return true;
     // 📻🎁 Boxy Muzyki — spis i mp3 albumów Suwerena: tylko odczyt, żadnego zapisu przez tę ścieżkę.
     if (['GET', 'HEAD', 'OPTIONS'].includes(req.method) && SCIEZKA_BOXU.test(String(req.path || ''))) return true;
