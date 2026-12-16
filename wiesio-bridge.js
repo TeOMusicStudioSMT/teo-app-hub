@@ -16910,6 +16910,8 @@ const EskapadyZebra = utworzEskapadyZebry({
     // 📺 K2b: pełne nagranie → publikacja stada (✓ w Izbie → Impresariat, niepubliczny)
     publikuj: (z) => PublikacjeYT.przygotuj(z),
     stanPublikacji: async (pid) => (await PublikacjeYT.wszystkie()).find((x) => x.id === pid) ?? null,
+    // 🎟️ K2c: eskapada jako pozycja Wypożyczalni teostory.studio (Sala Kinowa + darmowy zwiastun)
+    wypozyczalnia: Wypozyczalnia,
     ffmpeg: ffmpegPath,
     szyna: Szyna,
 });

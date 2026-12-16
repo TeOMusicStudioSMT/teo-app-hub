@@ -10,6 +10,7 @@ import { Readable } from 'node:stream';
 import ffmpegPath from 'ffmpeg-static';
 import express from 'express';
 import { utworzEskapady } from '../services/Eskapady.js';
+import { utworzWypozyczalnie, zamontujTrasyWypozyczalni } from '../services/WypozyczalniaKsiag.js';
 import { utworzEskapadyZebry, zamontujTrasyEskapadZebry, argumentyKlocka, OPRAWA_S, momentyBiegu, planMontazu, odczytajKomentarz, liczbyEskapady, sprawdzLiczbyKomentarza } from '../services/EskapadyZebra.js';
 
 const scenariusz = (n = 8) => ({
@@ -261,5 +262,51 @@ test('pełne nagranie (K2b): cały bieg 16:9 z oprawą → publikacja stada z fa
         assert.match(duch.pelne.powod, /restartowany/);
         const bez = utworzEskapadyZebry({ eskapady: E, katalogMontazy: async () => montaze, ffmpeg: ffmpegPath });
         await assert.rejects(bez.doYouTube(id), /publikacji YouTube/);
+    } finally { await fs.rm(katalog, { recursive: true, force: true }); }
+});
+
+test('teostory (K2c): eskapada w Wypożyczalni — kadry, Sala Kinowa za wypożyczeniem, zwiastun za darmo', async () => {
+    const katalog = await fs.mkdtemp(path.join(os.tmpdir(), 'eskapady-zebra5-'));
+    try {
+        const { E, id } = await gotowaEskapada(katalog);
+        const W = utworzWypozyczalnie({ katalog: path.join(katalog, 'teostory') });
+        const pub = { id: 'yt_k2c', etap: 'do_akceptacji', tytul: 'Pełna eskapada' };
+        const Z = utworzEskapadyZebry({ eskapady: E, katalogMontazy: async () => path.join(katalog, 'm'), chat: atrapaModelu().chat, ffmpeg: ffmpegPath,
+            katalogKlockow: path.join(katalog, 'brak'), wypozyczalnia: W, publikuj: async () => pub, stanPublikacji: async () => pub });
+        await Z.zlec(id, {});
+        await Z.czekaj();
+        await assert.rejects(Z.naTeostory(id), /nie jest jeszcze na YouTube/);
+        await Z.pelne(id);
+        await Z.czekaj();
+        await Z.doYouTube(id);
+        await assert.rejects(Z.naTeostory(id), /nie jest jeszcze na YouTube/, 'link dopiero po wysyłce');
+        Object.assign(pub, { etap: 'opublikowana', url: 'https://youtu.be/AbCdEfGh123' });
+        const p = await Z.naTeostory(id);
+        assert.equal(p.teostory.id, 'eskapada-mini-katedra-' + id.slice(-6));
+        assert.equal(p.teostory.cenaEur, 0.99);
+        assert.equal(p.teostory.kadrow, p.zebra.momenty.length + 2, 'kadr na każdą stronę');
+        const wpis = (await W.katalogPubliczny()).find((k) => k.id === p.teostory.id);
+        assert.equal(wpis.rodzaj, 'eskapada');
+        assert.equal(wpis.zwiastun, true);
+        assert.equal(wpis.tier, 'rental_48h');
+        assert.match(wpis.tytul, /Eskapada AI · Mini Katedra/);
+        const ksiega = await W.ksiegaPelna(p.teostory.id);
+        const b = ksiega.ksiega ?? ksiega;
+        assert.equal(b.opodysk.film.youtube, 'https://youtu.be/AbCdEfGh123');
+        assert.equal(b.pages.length, p.zebra.momenty.length + 2);
+        assert.ok(b.pages.every((s) => /^\/wizytowka\/teostory\/.+\/obraz\/obraz-\d+\.jpg$/.test(s.imageUrl)), 'kadry przeniesione do plików');
+
+        const app = express(); app.use(express.json());
+        zamontujTrasyWypozyczalni(app, W);
+        const serwer = await new Promise((ok) => { const s = app.listen(0, '127.0.0.1', () => ok(s)); });
+        const adres = `http://127.0.0.1:${serwer.address().port}`;
+        try {
+            const zw = await fetch(`${adres}/wizytowka/teostory/${p.teostory.id}/media/zwiastun.mp4`);
+            assert.equal(zw.status, 200, 'zwiastun bez płatności');
+            assert.equal((await zw.arrayBuffer()).byteLength, (await fs.stat(p.zebra.filmy.pionowy.plik)).size);
+            assert.equal((await fetch(`${adres}/wizytowka/teostory/${p.teostory.id}/czytaj`)).status, 402, 'pełny bieg za wypożyczeniem');
+            await W.wycofaj(p.teostory.id);
+            assert.equal((await fetch(`${adres}/wizytowka/teostory/${p.teostory.id}/media/zwiastun.mp4`)).status, 404, 'wycofana = bez zwiastuna');
+        } finally { serwer.closeAllConnections(); serwer.close(); }
     } finally { await fs.rm(katalog, { recursive: true, force: true }); }
 });

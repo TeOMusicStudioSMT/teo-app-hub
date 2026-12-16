@@ -331,6 +331,40 @@ export function kontekstPelnego(p) {
     ].filter(Boolean).join('\n');
 }
 
+/**
+ * 🎟️ Eskapada jako pozycja Wypożyczalni teostory.studio (Krok 2, K2c). Strony = komentarz Studia Zebrra
+ * (intro, momenty, outro) z kadrem z nagrania w chwili momentu; pełny bieg = film YouTube (niepubliczny) grany
+ * w Sali Kinowej za wypożyczeniem; Short = darmowy zwiastun (MEDIA_WOLNE Wypożyczalni).
+ * `kadry` [dataURL] w kolejności stron (wołający wycina je ffmpegiem).
+ */
+export function ksiegaEskapady(p, { youtube, kadry = [], sekundy = null }) {
+    const z = p.zebra ?? {};
+    const k = z.komentarz;
+    if (!k) throw new Error('Eskapada nie ma komentarza Studia Zebrra.');
+    const en = (z.jezyk ?? p.jezyk) === 'en';
+    const pokoj = p.nazwaPokoju || p.pokoj;
+    const prowadzi = [z.narrator, ...(z.wspolprowadzacy ?? [])].filter(Boolean).map((x) => NARRATORZY[x]?.imie ?? x);
+    const strony = [
+        { chapterTitle: 'Intro', imageCaption: pokoj, narrativeText: k.intro },
+        ...k.momenty.map((m, i) => ({ chapterTitle: `${en ? 'Moment' : 'Moment'} ${i + 1}`, imageCaption: z.momenty?.[i]?.ruch || pokoj, narrativeText: m })),
+        { chapterTitle: 'Outro', imageCaption: pokoj, narrativeText: k.outro },
+    ].map((s, i) => ({ ...s, ...(kadry[i] ? { imageUrl: kadry[i] } : {}) }));
+    return {
+        id: `eskapada-${bezpNazwa(p.pokoj, 28)}-${String(p.id).slice(-6)}`,
+        title: `${en ? 'AI Escapade' : 'Eskapada AI'} · ${pokoj}`,
+        subtitle: `RooM Companion · ${p.model || p.silnik || 'Towarzysz AI'}`,
+        author: `Studio Zebrra${prowadzi.length ? ` · ${prowadzi.join(' & ')}` : ''}`,
+        narrator: prowadzi[0] ?? null,
+        language: en ? 'en' : 'pl',
+        sourceType: 'eskapada',
+        description: en
+            ? `An AI companion plays ${pokoj} on its own — the full, uncut run in the Cinema Hall. Free trailer: the Short with Studio Zebrra commentary.`
+            : `Towarzysz AI sam przechodzi pokój „${pokoj}” — pełny bieg bez cięć w Sali Kinowej. Za darmo: zwiastun, czyli Short z komentarzem Studia Zebrra.`,
+        pages: strony,
+        opodysk: { tytul: `${en ? 'AI Escapade' : 'Eskapada AI'} · ${pokoj}`, media: [], film: { youtube, sekundy } },
+    };
+}
+
 /** Sklejenie wstęp → film → zakończenie z wyrównaniem (klocki Suwerena bywają innego rozmiaru i bez dźwięku). */
 export function argumentyOprawy({ klipy, format, wyjscie }) {
     const F = FORMATY[format];
@@ -609,6 +643,42 @@ export function utworzEskapadyZebry(o) {
         return E.zmien(id, (q) => { q.pelne.publikacja = { id: pub.id, etap: pub.etap, tytul: pub.tytul ?? null, blad: pub.blad ?? null, zgloszono: czas() }; });
     }
 
+    /** Kadr z nagrania (jpg 1280 px) jako dataURL; nie wyszedł = null (strona bez obrazu, nie błąd). */
+    async function kadr(id, sekunda, praca, nr) {
+        const wy = path.join(praca, `kadr-${nr}.jpg`);
+        try {
+            await ffmpeg(['-hide_banner', '-loglevel', 'error', '-y', '-ss', Math.max(0, sekunda).toFixed(2), '-i', E.plik(id, 'nagranie.webm'), '-frames:v', '1', '-vf', 'scale=1280:-2', '-q:v', '4', wy], praca);
+            return `data:image/jpeg;base64,${(await fs.readFile(wy)).toString('base64')}`;
+        } catch { return null; }
+    }
+
+    /**
+     * 🎟️ Wystaw na teostory.studio: pełne nagranie MUSI już być na YouTube (link z publikacji po ✓), Short idzie
+     * jako darmowy zwiastun. Wypożyczenie 48 h, cena domyślnie 0,99 €.
+     */
+    async function naTeostory(id, { cenaEur = 0.99, zwiastun = 'pionowy' } = {}) {
+        if (!cfg.wypozyczalnia) throw new Error('Most nie podał Wypożyczalni teostory.studio.');
+        const p = await zPublikacja(await paczka(id));
+        if (wRobocie.has(id)) throw new Error('Ta eskapada właśnie się robi.');
+        if (p.zebra?.stan !== 'gotowe') throw new Error('Najpierw komentarz i montaż Studia Zebrra (Short).');
+        const url = p.pelne?.publikacja?.url;
+        if (!url) throw new Error('Pełne nagranie nie jest jeszcze na YouTube — zgłoś je i zatwierdź w Izbie; link przyjdzie po wysyłce.');
+        const short = plikFilmu(p, zwiastun === 'poziomy' ? 'poziomy' : 'pionowy') ?? plikFilmu(p, 'poziomy');
+        if (!short) throw new Error('Nie ma pliku Shorta na dysku — zmontuj od nowa.');
+        const praca = path.join(E.plik(id, 'praca'), 'teostory');
+        await fs.rm(praca, { recursive: true, force: true });
+        await fs.mkdir(praca, { recursive: true });
+        const dl = Math.max(0.5, (p.wynik?.dlugoscMs ?? 0) / 1000);
+        const chwile = [Math.min(1, dl / 2), ...(p.zebra.momenty ?? []).map((m) => (m.t ?? 0) / 1000), Math.max(0, dl - 0.5)];
+        const kadry = [];
+        for (const [i, t] of chwile.entries()) kadry.push(await kadr(id, t, praca, i));
+        const book = ksiegaEskapady(p, { youtube: url, kadry, sekundy: p.pelne?.sekundy ?? null });
+        const wpis = await cfg.wypozyczalnia.publikuj({ book, rentalTier: 'rental_48h', cenaEur, media: { 'zwiastun.mp4': short }, wystaw: true });
+        if (!wpis.wystawiona) await cfg.wypozyczalnia.wystaw(wpis.id);
+        nadaj(`eskapada „${p.nazwaPokoju || p.pokoj}” wystawiona na teostory.studio (${wpis.cenaEur} € / 48 h, zwiastun za darmo)`);
+        return E.zmien(id, (q) => { q.teostory = { id: wpis.id, cenaEur: wpis.cenaEur, kadrow: kadry.filter(Boolean).length, wystawiono: czas() }; });
+    }
+
     /** Świeży etap publikacji (Izba, wysyłka, link) — bez zapisu, tylko do odpowiedzi. */
     async function zPublikacja(p) {
         const pid = p.pelne?.publikacja?.id;
@@ -633,7 +703,7 @@ export function utworzEskapadyZebry(o) {
         return f?.plik && fsSync.existsSync(f.plik) ? f.plik : null;
     }
 
-    return { zlec, popraw, pelne, doYouTube, paczka, lista, plikFilmu, plikPelnego, wRobocie, czekaj: () => kolejka };
+    return { zlec, popraw, pelne, doYouTube, naTeostory, paczka, lista, plikFilmu, plikPelnego, wRobocie, czekaj: () => kolejka };
 }
 
 export function zamontujTrasyEskapadZebry(app, Z) {
@@ -646,6 +716,7 @@ export function zamontujTrasyEskapadZebry(app, Z) {
     app.put('/api/eskapady-zebra/:id/komentarz', (req, res) => odp(res, Z.popraw(req.params.id, req.body ?? {}).then((paczka) => ({ paczka }))));
     app.post('/api/eskapady-zebra/:id/pelne', (req, res) => odp(res, Z.pelne(req.params.id).then((paczka) => ({ paczka }))));
     app.post('/api/eskapady-zebra/:id/pelne/youtube', (req, res) => odp(res, Z.doYouTube(req.params.id, req.body ?? {}).then((paczka) => ({ paczka }))));
+    app.post('/api/eskapady-zebra/:id/teostory', (req, res) => odp(res, Z.naTeostory(req.params.id, req.body ?? {}).then((paczka) => ({ paczka }))));
     app.get('/api/eskapady-zebra/:id/pelne/film', async (req, res) => {
         try { const f = Z.plikPelnego(await Z.paczka(req.params.id)); return f ? res.sendFile(f) : res.status(404).end(); } catch { return res.status(404).end(); }
     });
@@ -654,4 +725,4 @@ export function zamontujTrasyEskapadZebry(app, Z) {
     });
 }
 
-export default { argumentyPelnego, kontekstPelnego, argumentyKlocka, argumentyOprawy, tekstyOprawy, utworzEskapadyZebry, zamontujTrasyEskapadZebry, momentyBiegu, planMontazu, odczytajKomentarz, promptKomentarza, kwestieKomentarza };
+export default { ksiegaEskapady, argumentyPelnego, kontekstPelnego, argumentyKlocka, argumentyOprawy, tekstyOprawy, utworzEskapadyZebry, zamontujTrasyEskapadZebry, momentyBiegu, planMontazu, odczytajKomentarz, promptKomentarza, kwestieKomentarza };

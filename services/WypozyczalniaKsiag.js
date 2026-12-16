@@ -43,7 +43,9 @@ export function dozwolonyPowrot(u, originy = ORIGINY) {
 /** 🎭 Pliki Opodysku dołączone do księgi (utwór, Canvas, pergamin, manuskrypt, teledysk) — te same nazwy co w trasie `/media/:plik`. */
 // `film.mp4` to PEŁNOMETRAŻOWY spektakl z Tablicy Reżysera (odcinki + muzyka), osobny od `teledysk.mp4`
 // — teledysk jest do utworu, film jest do opowieści. Jedno nie zastępuje drugiego.
-export const MEDIA_KSIEGI = ['piesn.mp3', 'tlo.mp3', 'canvas-fuzja.mp4', 'pergamin.pdf', 'manuskrypt.pdf', 'teledysk.mp4', 'film.mp4'];
+export const MEDIA_KSIEGI = ['piesn.mp3', 'tlo.mp3', 'canvas-fuzja.mp4', 'pergamin.pdf', 'manuskrypt.pdf', 'teledysk.mp4', 'film.mp4', 'zwiastun.mp4'];
+/** 🎬 Media BEZ bramki wypożyczenia (Krok 2, K2c): zwiastun = Short eskapady, za darmo dla każdego — tylko z wystawionej księgi. */
+export const MEDIA_WOLNE = ['zwiastun.mp4'];
 
 /** 🟢 Adres open.spotify.com (utwór, album, playlista) → {url, embed} do odznaki „LIVE ON SPOTIFY” i ramki odtwarzacza; inny adres = null. */
 export function spotifyZAdresu(adres) {
@@ -73,6 +75,9 @@ export function sprawdzKsiege(book, { tier = 'rental_48h', cenaEur = DOMYSLNA_CE
     return {
         ...(spotify ? { spotify } : {}),
         ...(media.length ? { opodysk: { media } } : {}),
+        // 🎬 Eskapada AI (Studio Eskapad, K2c): pełny bieg w Sali Kinowej za wypożyczeniem, Short jako darmowy zwiastun
+        ...(book.sourceType === 'eskapada' ? { rodzaj: 'eskapada' } : {}),
+        ...(media.includes('zwiastun.mp4') ? { zwiastun: true } : {}),
         tytul, podtytul: tekst(book.subtitle, 200), autor: tekst(book.author, 120), stron: strony.length, tier,
         cenaEur: tier === 'demo' ? 0 : cena, bajtow,
         opis: tekst(book.description, 280) || tekst(strony.find((s) => s?.narrativeText)?.narrativeText, 280),
@@ -635,6 +640,11 @@ export function zamontujTrasyWypozyczalni(app, W, { limitNaMinute = 10, federacj
     app.get('/wizytowka/teostory/:id/media/:plik', async (req, res) => {
         cors(res);
         try {
+            if (MEDIA_WOLNE.includes(req.params.plik)) {   // 🎬 zwiastun: bez płatności, ale tylko z wystawionej księgi
+                const wystawiona = (await W.katalogPubliczny()).some((k) => k.id === req.params.id);
+                const p = wystawiona ? W.plikMedia(req.params.id, req.params.plik) : null;
+                return p ? res.sendFile(p) : res.status(404).end();
+            }
             await W.czytaj(req.params.id, { sesja: req.query.sesja ? String(req.query.sesja) : null, suweren: req.query.suweren ? String(req.query.suweren).slice(0, 64) : null, sesje: String(req.query.sesje ?? '').split(',').map((x) => x.trim()).filter(Boolean).slice(0, 8) });
             const p = W.plikMedia(req.params.id, req.params.plik);
             return p ? res.sendFile(p) : res.status(404).end();
