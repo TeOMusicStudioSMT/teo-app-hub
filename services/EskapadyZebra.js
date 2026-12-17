@@ -216,6 +216,11 @@ export function planMontazu(kwestie, dlugoscS, { PRZED = 1.2, PO = 0.6, SKLEJ = 
  * 967×760 → 1920×868 → 1920×1080) — `concat` i dalsze warstwy chcą jednego rozmiaru. Każda klatka trafia więc do
  * kadru pierwszej klatki (nagłówek pliku): zmniejszona z zachowaniem proporcji i dopełniona czernią.
  * Bez rozmiaru — jak dawniej (wymiary tylko parzyste).
+ *
+ * ⚠️ Sam kadr NIE WYSTARCZY w bazie: przy zmianie rozmiaru ffmpeg domyślnie BUDUJE GRAF OD NOWA, a to zeruje
+ * cięcia (`trim`) i `concat` — Zimowa Nawa po poprawce kadru wisiała w nieskończoność (wideo stanęło na 51 s,
+ * dźwięk doszedł do końca, 2,8 GB w pamięci). Dlatego baza z rozmiarem dostaje `-reinit_filter 0` przed
+ * nagraniem: graf zostaje, a `scale` sam dopasowuje każdą klatkę. Na prawdziwym pliku: 22 s, kod 0.
  */
 export function filtrKadru(rozmiar) {
     const W = Math.round((rozmiar?.szer ?? 0) / 2) * 2, H = Math.round((rozmiar?.wys ?? 0) / 2) * 2;
@@ -230,7 +235,7 @@ export function argumentyBazy({ wejscie, plan, glosy = [], wyjscie, rozmiar = nu
         + `${s.zamrozenie > 0 ? `,tpad=stop_mode=clone:stop_duration=${s.zamrozenie.toFixed(3)}` : ''}[v${i}]`);
     let filtr = `${seg.join(';')};${plan.segmenty.map((_, i) => `[v${i}]`).join('')}concat=n=${plan.segmenty.length}:v=1:a=0,format=yuv420p[v]`;
     const D = plan.dlugosc.toFixed(3);
-    const wej = ['-i', wejscie];
+    const wej = [...(kadr.includes('pad=') ? ['-reinit_filter', '0'] : []), '-i', wejscie];
     if (glosy.length) {
         glosy.forEach((g, j) => { wej.push('-i', g.plik); filtr += `;[${j + 1}:a]aresample=48000,aformat=channel_layouts=stereo,adelay=${Math.round(g.od * 1000)}:all=1[a${j}]`; });
         filtr += `;${glosy.map((_, j) => `[a${j}]`).join('')}amix=inputs=${glosy.length}:normalize=0:dropout_transition=0,apad,atrim=duration=${D}[a]`;

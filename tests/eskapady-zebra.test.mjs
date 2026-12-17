@@ -211,7 +211,12 @@ test('kadr zmienia rozmiar w trakcie nagrania (Winter Nave): baza i pełne mają
         assert.equal(filtrKadru(null), 'scale=trunc(iw/2)*2:trunc(ih/2)*2,setsar=1');
         assert.match(filtrKadru({ szer: 967, wys: 760 }), /scale=968:760:force_original_aspect_ratio=decrease,pad=968:760/);
         const rozmiar = { szer: 320, wys: 240 };
-        execFileSync(ffmpegPath, argumentyBazy({ wejscie: webm, plan, wyjscie: path.join(kat, 'baza.mp4'), rozmiar }), { stdio: 'pipe' });
+        // ⚠️ bez `-reinit_filter 0` ffmpeg przebudowuje graf przy zmianie rozmiaru i na długim nagraniu wisi (Zimowa Nawa) —
+        // mały plik testowy tego nie odtwarza, więc pilnujemy samego argumentu i limitu czasu
+        const arg = argumentyBazy({ wejscie: webm, plan, wyjscie: path.join(kat, 'baza.mp4'), rozmiar });
+        assert.deepEqual(arg.slice(arg.indexOf('-i') - 2, arg.indexOf('-i') + 2), ['-reinit_filter', '0', '-i', webm]);
+        assert.ok(!argumentyBazy({ wejscie: webm, plan, wyjscie: 'x.mp4' }).includes('-reinit_filter'), 'bez rozmiaru jak dawniej');
+        execFileSync(ffmpegPath, arg, { stdio: 'pipe', timeout: 60000 });
         const b = probuj(path.join(kat, 'baza.mp4'));
         assert.deepEqual([b.szer, b.wys], [320, 240]);
         assert.ok(Math.abs(b.sekundy - 3.2) < 0.15, `baza ${b.sekundy} s`);
