@@ -48,6 +48,9 @@ export function wyciagnijJson(tekst) {
     try { return JSON.parse(t.slice(a, b + 1)); } catch { return null; }
 }
 
+/** Manifest do podglądu: ten sam pokój, ale w świecie startowym gry (wyjście i tak prowadzi do Mini Katedry) — czyste. */
+export const manifestPodgladu = (m) => ({ ...m, swiat: 'one-jo-puso' });
+
 /** Prompt pokoju dnia — czyste (test). */
 export function promptPokoju({ katalog, tytulyPuli = [], dzien }) {
     return [
@@ -137,7 +140,8 @@ export function utworzBudowniczego(cfg) {
             if (cfg.zrzut) {
                 try {
                     const znak = `${id}-pokoj`;
-                    const w = await cfg.zrzut({ zapytanie: `probaJson=${encodeURIComponent(JSON.stringify(g.manifest))}&znak=${znak}`, plik: path.join(ZRZUTY, `${znak}.png`), warunek: `(() => { const g = window.__gra; return !!g && g.znak === ${JSON.stringify(znak)} && (g.stan === 'blad' || (g.stan === 'gra' && !!g.bryly && g.bryly.gotowe + g.bryly.bledy.length === g.bryly.wszystkie)); })()` });
+                    // podgląd w świecie, który na pewno istnieje: `projekty-ai` powstaje dopiero z pierwszym ✓ (gra: swiat.json 404)
+                    const w = await cfg.zrzut({ zapytanie: `probaJson=${encodeURIComponent(JSON.stringify(manifestPodgladu(g.manifest)))}&znak=${znak}`, plik: path.join(ZRZUTY, `${znak}.png`), warunek: `(() => { const g = window.__gra; return !!g && g.znak === ${JSON.stringify(znak)} && (g.stan === 'blad' || (g.stan === 'gra' && !!g.bryly && g.bryly.gotowe + g.bryly.bledy.length === g.bryly.wszystkie)); })()` });
                     prop.zrzut = typeof w === 'string' ? w : w?.plik ?? null;
                 } catch (e) { prop.uwagaZrzutu = `bez podglądu: ${e.message.slice(0, 200)}`; }
             }
