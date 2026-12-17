@@ -20,6 +20,7 @@ import fs from 'node:fs/promises';
 import fsSync from 'node:fs';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { NARRATORZY, PROWADZACY } from './GolDnia.js';
 import { liczbyPozaFaktami, bezpNazwa, glosKwestii } from './OdcinkiStudia.js';
 import { CZCIONKI, zawin } from './PowitanieDnia.js';
@@ -209,9 +210,23 @@ export function planMontazu(kwestie, dlugoscS, { PRZED = 1.2, PO = 0.6, SKLEJ = 
     return { segmenty: segmenty.map((s) => ({ od: r(s.od), do: r(s.do), zamrozenie: r(s.zamrozenie) })), kwestie: wyj, dlugosc: r(outT) };
 }
 
+/**
+ * 📐 Stały kadr nagrania (Suweren 2026-12-17, Winter Nave: „Error reinitializing filters! Failed to inject frame…”).
+ * MediaRecorder zmienia rozmiar klatki, gdy okno gry zmieni rozmiar w trakcie biegu (Zimowa Nawa: 1920×868 →
+ * 967×760 → 1920×868 → 1920×1080) — `concat` i dalsze warstwy chcą jednego rozmiaru. Każda klatka trafia więc do
+ * kadru pierwszej klatki (nagłówek pliku): zmniejszona z zachowaniem proporcji i dopełniona czernią.
+ * Bez rozmiaru — jak dawniej (wymiary tylko parzyste).
+ */
+export function filtrKadru(rozmiar) {
+    const W = Math.round((rozmiar?.szer ?? 0) / 2) * 2, H = Math.round((rozmiar?.wys ?? 0) / 2) * 2;
+    if (!(W >= 2 && H >= 2)) return 'scale=trunc(iw/2)*2:trunc(ih/2)*2,setsar=1';
+    return `scale=${W}:${H}:force_original_aspect_ratio=decrease,pad=${W}:${H}:(ow-iw)/2:(oh-ih)/2,setsar=1`;
+}
+
 /** Argumenty ffmpeg bazy: bloki nagrania + głosy w swoich chwilach (wejścia głosów po kolei od 1). */
-export function argumentyBazy({ wejscie, plan, glosy = [], wyjscie }) {
-    const seg = plan.segmenty.map((s, i) => `[0:v]trim=start=${s.od.toFixed(3)}:end=${s.do.toFixed(3)},setpts=PTS-STARTPTS,fps=${FPS},scale=trunc(iw/2)*2:trunc(ih/2)*2,setsar=1`
+export function argumentyBazy({ wejscie, plan, glosy = [], wyjscie, rozmiar = null }) {
+    const kadr = filtrKadru(rozmiar);
+    const seg = plan.segmenty.map((s, i) => `[0:v]trim=start=${s.od.toFixed(3)}:end=${s.do.toFixed(3)},setpts=PTS-STARTPTS,fps=${FPS},${kadr}`
         + `${s.zamrozenie > 0 ? `,tpad=stop_mode=clone:stop_duration=${s.zamrozenie.toFixed(3)}` : ''}[v${i}]`);
     let filtr = `${seg.join(';')};${plan.segmenty.map((_, i) => `[v${i}]`).join('')}concat=n=${plan.segmenty.length}:v=1:a=0,format=yuv420p[v]`;
     const D = plan.dlugosc.toFixed(3);
@@ -307,11 +322,11 @@ export function argumentyKlocka({ format, rodzaj, linie = [], czcionka = null, w
  * 🎞️ PEŁNE NAGRANIE (Krok 2, K2b): cały bieg bez cięć → baza 30 kl/s; dźwięk gry, gdy nagranie go ma, inaczej cisza.
  * Długość z events.json (`dlugoscS`) — WebM z MediaRecordera nie niesie jej w nagłówku.
  */
-export function argumentyPelnego({ wejscie, dlugoscS, maAudio = false, wyjscie }) {
+export function argumentyPelnego({ wejscie, dlugoscS, maAudio = false, wyjscie, rozmiar = null }) {
     const D = Math.max(0.5, Number(dlugoscS) || 0).toFixed(3);
     const wej = ['-i', wejscie, ...(maAudio ? [] : ['-f', 'lavfi', '-t', D, '-i', 'anullsrc=channel_layout=stereo:sample_rate=48000'])];
     const audio = maAudio ? '[0:a]aresample=48000,aformat=channel_layouts=stereo,apad[a]' : '[1:a]anull[a]';
-    return ['-hide_banner', '-loglevel', 'error', '-y', ...wej, '-filter_complex', `[0:v]fps=${FPS},scale=trunc(iw/2)*2:trunc(ih/2)*2,setsar=1,tpad=stop_mode=clone:stop_duration=2,format=yuv420p[v];${audio}`,
+    return ['-hide_banner', '-loglevel', 'error', '-y', ...wej, '-filter_complex', `[0:v]fps=${FPS},${filtrKadru(rozmiar)},tpad=stop_mode=clone:stop_duration=2,format=yuv420p[v];${audio}`,
         '-map', '[v]', '-map', '[a]', '-t', D, '-r', String(FPS), '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', '-c:a', 'aac', '-b:a', '160k', '-ar', '48000', '-movflags', '+faststart', wyjscie];
 }
 
@@ -363,7 +378,57 @@ export function kontekstPelnego(p) {
  * w Sali Kinowej za wypożyczeniem; Short = darmowy zwiastun (MEDIA_WOLNE Wypożyczalni).
  * `kadry` [dataURL] w kolejności stron (wołający wycina je ffmpegiem).
  */
-export function ksiegaEskapady(p, { youtube, kadry = [], sekundy = null }) {
+/**
+ * 📖 Księga eskapady. Strona = kwestia komentarza: `speaker` / `speakerLabel` = prowadzący, który ją mówi (ten sam
+ * przydział co w Shorcie — `kwestieKomentarza`). Głos strony = TO SAMO nagranie z montażu (Suweren 2026-12-17: „ten
+ * sam lokalny głos narratora”) — dokłada je `naTeostory` po publikacji (`dodajAudioStrony`).
+ */
+/**
+ * 🎞️ Nakładka Sali Kinowej (Suweren 2026-12-17): nagranie łapie samo płótno 3D, bez warstw HTML gry — więc to, co
+ * Towarzysz MYŚLAŁ (💭 `ruch.mysl`), co PRZECZYTAŁ i USŁYSZAŁ (karty z `wynik.tekst`) oraz komentarz Zebry (w chwili
+ * swojego momentu) jadą obok filmu i portal rysuje je nad odtwarzaczem według czasu filmu. Czasy w sekundach FILMU:
+ * `przesuniecie` = wstęp oprawy przed biegiem. Tylko fakty z events.json i komentarza — nic nie dopisujemy.
+ */
+export function nakladkaEskapady(p, ev, przesuniecie = 0) {
+    const z = Array.isArray(ev?.zdarzenia) ? [...ev.zdarzenia].filter((x) => Number.isFinite(x?.t)).sort((a, b) => a.t - b.t) : [];
+    const o = Math.max(0, Number(przesuniecie) || 0);
+    const sek = (ms) => Math.round((o + ms / 1000) * 10) / 10;
+    const tnij = (t, n = 300) => String(t ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
+    const dlS = Math.max(0.5, (p.wynik?.dlugoscMs ?? z.at(-1)?.t ?? 0) / 1000);
+    const nastepny = (i, typy) => z.slice(i + 1).find((x) => typy.includes(x.typ))?.t ?? null;
+    const mysli = [], karty = [];
+    z.forEach((x, i) => {
+        if (x.typ === 'ruch' && tnij(x.mysl)) {
+            const dalej = nastepny(i, ['ruch']);
+            const d = Math.min(9, Math.max(2.5, dalej != null ? (dalej - x.t) / 1000 : 6));
+            mysli.push({ t: sek(x.t), d: Math.round(d * 10) / 10, tekst: tnij(x.mysl), ruch: tnij(x.ruch, 80) || null });
+        }
+        if (x.typ === 'wynik' && tnij(x.tekst)) {
+            const tekst = tnij(x.tekst);
+            karty.push({ t: sek(x.t), d: Math.min(10, Math.max(3.5, tekst.length / 14)), tekst, ok: x.ok !== false, postep: !!x.postep });
+        }
+    });
+    const imie = (kto) => ((p.zebra?.jezyk ?? p.jezyk) === 'en' ? NARRATORZY[kto]?.imieEn : NARRATORZY[kto]?.imie) ?? NARRATORZY[kto]?.imie ?? kto;
+    const komentarz = p.zebra?.komentarz ? kwestieKomentarza(p.zebra, dlS).map((k) => ({
+        t: Math.round((o + Math.max(0, Math.min(dlS - 1, k.kotwica))) * 10) / 10, d: czasCzytania(k.tekst), kto: k.kto, imie: imie(k.kto), tekst: tnij(k.tekst, 420),
+    })) : [];
+    return { wersja: 1, przesuniecie: o, mysli: mysli.slice(0, 600), karty: karty.slice(0, 600), komentarz };
+}
+
+/** Wstęp oprawy przed biegiem w pełnym nagraniu: zapisany przy montażu; starsze — z oprawy generowanej (2,5 s). */
+export function przesunieciePelnego(p) {
+    const x = Number(p.pelne?.przesuniecie);
+    if (Number.isFinite(x) && x >= 0) return x;
+    if (p.pelne?.oprawa?.start === 'generowany') return OPRAWA_S.start;
+    const dl = (p.wynik?.dlugoscMs ?? 0) / 1000, cale = Number(p.pelne?.sekundy);
+    if (p.pelne?.oprawa?.end === 'generowany' && cale > dl) return Math.max(0, Math.round((cale - dl - OPRAWA_S.end) * 10) / 10);
+    return 0;
+}
+
+/** 🖼️ Portrety prowadzących (wycięte z kadrów FLUX Gola Dnia, 256 px) — `<kto>.jpg`; brak = portal pokazuje emoji. */
+export const KATALOG_PORTRETOW = path.join(path.dirname(fileURLToPath(import.meta.url)), 'zebra-portrety');
+
+export function ksiegaEskapady(p, { youtube, kadry = [], sekundy = null, portrety = {} }) {
     const z = p.zebra ?? {};
     const k = z.komentarz;
     if (!k) throw new Error('Eskapada nie ma komentarza Studia Zebrra.');
@@ -375,6 +440,16 @@ export function ksiegaEskapady(p, { youtube, kadry = [], sekundy = null }) {
         ...k.momenty.map((m, i) => ({ chapterTitle: `${en ? 'Moment' : 'Moment'} ${i + 1}`, imageCaption: z.momenty?.[i]?.ruch || pokoj, narrativeText: m })),
         { chapterTitle: 'Outro', imageCaption: pokoj, narrativeText: k.outro },
     ].map((s, i) => ({ ...s, ...(kadry[i] ? { imageUrl: kadry[i] } : {}) }));
+    const kwestie = kwestieKomentarza(z, 0);
+    const imie = (kto) => (en ? NARRATORZY[kto]?.imieEn : NARRATORZY[kto]?.imie) ?? NARRATORZY[kto]?.imie ?? kto;
+    strony.forEach((s, i) => {
+        const kto = kwestie[i]?.kto;
+        if (kto && NARRATORZY[kto]) Object.assign(s, { speaker: kto, speakerLabel: imie(kto) });
+    });
+    const obsada = [...new Set(strony.map((s) => s.speaker).filter(Boolean))].map((kto) => ({
+        id: kto, name: imie(kto), role: 'Studio Zebrra', emoji: NARRATORZY[kto].emoji ?? null, color: NARRATORZY[kto].kolor ?? null,
+        ...(portrety[kto] ? { avatarCutoutUrl: portrety[kto] } : {}),
+    }));
     return {
         id: `eskapada-${bezpNazwa(p.pokoj, 28)}-${String(p.id).slice(-6)}`,
         title: `${en ? 'AI Escapade' : 'Eskapada AI'} · ${pokoj}`,
@@ -383,11 +458,14 @@ export function ksiegaEskapady(p, { youtube, kadry = [], sekundy = null }) {
         narrator: prowadzi[0] ?? null,
         language: en ? 'en' : 'pl',
         sourceType: 'eskapada',
+        characters: obsada,
         description: en
             ? `An AI companion plays ${pokoj} on its own — the full, uncut run in the Cinema Hall. Free trailer: the Short with Studio Zebrra commentary.`
             : `Towarzysz AI sam przechodzi pokój „${pokoj}” — pełny bieg bez cięć w Sali Kinowej. Za darmo: zwiastun, czyli Short z komentarzem Studia Zebrra.`,
         pages: strony,
-        opodysk: { tytul: `${en ? 'AI Escapade' : 'Eskapada AI'} · ${pokoj}`, media: [], film: { youtube, sekundy } },
+        opodysk: { tytul: `${en ? 'AI Escapade' : 'Eskapada AI'} · ${pokoj}`, media: [], film: { youtube, sekundy },
+            // 🎮 „Zagraj w ten pokój” w Księdze: gra pod /apki/swiaty-katedry/ Katedry autora, tryb ksiega-solo (tylko ten pokój, jako człowiek)
+            ...(/^[a-z0-9-]{1,60}$/.test(String(p.swiat ?? '')) && /^[a-z0-9-]{1,60}$/.test(String(p.pokoj ?? '')) ? { gra: { swiat: p.swiat, pokoj: p.pokoj, tryb: 'ksiega-solo' } } : {}) },
     };
 }
 
@@ -429,7 +507,9 @@ export function utworzEskapadyZebry(o) {
     /** Klocek Suwerena: długość i czy ma dźwięk (ffmpeg -i, bez ffprobe). */
     const opiszKlip = (plik) => new Promise((ok) => execFile(cfg.ffmpeg, ['-hide_banner', '-i', plik], { windowsHide: true, timeout: 60_000 }, (_e, _o, err) => {
         const m = /Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)/.exec(String(err));
-        ok({ sekundy: m ? +m[1] * 3600 + +m[2] * 60 + parseFloat(m[3]) : null, maAudio: /Stream #.*Audio:/.test(String(err)) });
+        const v = /Stream #.*Video:.*?\b(\d{2,5})x(\d{2,5})\b/.exec(String(err));
+        ok({ sekundy: m ? +m[1] * 3600 + +m[2] * 60 + parseFloat(m[3]) : null, maAudio: /Stream #.*Audio:/.test(String(err)),
+            rozmiar: v ? { szer: +v[1], wys: +v[2] } : null });
     }));
 
     /** Oprawa RooM jednego formatu → `short-<format>.mp4` w pracy; zwraca długość i skąd wzięto klocki. */
@@ -457,7 +537,8 @@ export function utworzEskapadyZebry(o) {
         }
         const klipy = [...czesci.start, { plik: path.join(praca, film), sekundy: sekundyFilmu, maAudio: true }, ...czesci.end];
         await ffmpeg(argumentyOprawy({ klipy, format, wyjscie }), praca);
-        return { plik: wyjscie, sekundy: Math.round(klipy.reduce((a, k) => a + k.sekundy, 0) * 10) / 10, zrodla };
+        return { plik: wyjscie, sekundy: Math.round(klipy.reduce((a, k) => a + k.sekundy, 0) * 10) / 10, zrodla,
+            przesuniecie: Math.round(czesci.start.reduce((a, k) => a + k.sekundy, 0) * 1000) / 1000 };
     }
 
     /** Paczka z prawdą o duchu: `robi` bez pracy w pamięci (most restartowany) = błąd z powodem. */
@@ -515,7 +596,8 @@ export function utworzEskapadyZebry(o) {
         const dlugoscS = Math.max(0.5, (p.wynik?.dlugoscMs ?? 0) / 1000);
         const plan = planMontazu(kwestieZGlosem, dlugoscS);
         const glosyNaOsi = plan.kwestie.map((k, i) => ({ od: k.od, plik: kwestieZGlosem[i].plik })).filter((g) => g.plik);
-        await ffmpeg(argumentyBazy({ wejscie: E.plik(id, 'nagranie.webm'), plan, glosy: glosyNaOsi, wyjscie: 'baza.mp4' }), praca);
+        const { rozmiar } = await opiszKlip(E.plik(id, 'nagranie.webm'));
+        await ffmpeg(argumentyBazy({ wejscie: E.plik(id, 'nagranie.webm'), plan, glosy: glosyNaOsi, wyjscie: 'baza.mp4', rozmiar }), praca);
         const zrodloCz = cfg.czcionki.find((c) => c && fsSync.existsSync(c));
         if (!zrodloCz) throw new Error('Nie znalazłem czcionki z polskimi znakami (OTAKOS_POWITANIE_CZCIONKA).');
         await fs.copyFile(zrodloCz, path.join(praca, 'czcionka.ttf'));
@@ -619,8 +701,8 @@ export function utworzEskapadyZebry(o) {
             await fs.mkdir(praca, { recursive: true });
             const dlugoscS = Math.max(0.5, (p.wynik?.dlugoscMs ?? 0) / 1000);
             const wejscie = E.plik(id, 'nagranie.webm');
-            const { maAudio } = await opiszKlip(wejscie);
-            await ffmpeg(argumentyPelnego({ wejscie, dlugoscS, maAudio, wyjscie: 'baza-pelna.mp4' }), praca);
+            const { maAudio, rozmiar } = await opiszKlip(wejscie);
+            await ffmpeg(argumentyPelnego({ wejscie, dlugoscS, maAudio, wyjscie: 'baza-pelna.mp4', rozmiar }), praca);
             const zrodloCz = cfg.czcionki.find((c) => c && fsSync.existsSync(c));
             if (!zrodloCz) throw new Error('Nie znalazłem czcionki z polskimi znakami (OTAKOS_POWITANIE_CZCIONKA).');
             await fs.copyFile(zrodloCz, path.join(praca, 'czcionka.ttf'));
@@ -636,7 +718,7 @@ export function utworzEskapadyZebry(o) {
             await fs.copyFile(path.join(praca, op ? op.plik : 'pelne-poziomy.mp4'), cel);
             await E.zmien(id, (q) => {
                 q.pelne = { stan: 'gotowe', plik: cel, nazwa, jezyk, szer: FORMATY.poziomy.szer, wys: FORMATY.poziomy.wys, sekundy: op ? op.sekundy : Math.round(dlugoscS * 10) / 10,
-                    dzwiekGry: maAudio, ...(op ? { oprawa: op.zrodla } : {}), publikacja: null, powod: null, gotowe: czas() };
+                    dzwiekGry: maAudio, ...(op ? { oprawa: op.zrodla } : {}), przesuniecie: op ? op.przesuniecie : 0, publikacja: null, powod: null, gotowe: czas() };
             });
             nadaj(`pełne nagranie eskapady „${p.nazwaPokoju || p.pokoj}” gotowe (16:9${maAudio ? '' : ', bez dźwięku gry'})`);
         } catch (e) {
@@ -673,6 +755,24 @@ export function utworzEskapadyZebry(o) {
         return E.zmien(id, (q) => { q.pelne.publikacja = { id: pub.id, etap: pub.etap, tytul: pub.tytul ?? null, blad: pub.blad ?? null, zgloszono: czas() }; });
     }
 
+    /**
+     * 🎙️ Głosy stron Księgi = nagrania kwestii z montażu Shorta (`glosKwestii` bez silnika czyta tylko pamięć —
+     * nic nie nagrywa od nowa) → mp3 w `praca/teostory/glos-N.mp3`. Brak nagrania albo błąd = null dla tej strony.
+     */
+    async function glosyKsiegi(id, p, praca) {
+        const z = p.zebra ?? {};
+        const out = [];
+        for (const [i, k] of kwestieKomentarza(z, 0).entries()) {
+            try {
+                const zrodlo = await glosKwestii({ praca: E.plik(id, 'praca'), kwestia: k, glos: k.kto, jezyk: z.jezyk, mow: null });
+                const wy = path.join(praca, `glos-${i + 1}.mp3`);
+                await ffmpeg(['-hide_banner', '-loglevel', 'error', '-y', '-i', zrodlo, '-vn', '-ac', '1', '-ar', '44100', '-c:a', 'libmp3lame', '-b:a', '128k', wy], praca);
+                out.push(wy);
+            } catch { out.push(null); }
+        }
+        return out;
+    }
+
     /** Kadr z nagrania (jpg 1280 px) jako dataURL; nie wyszedł = null (strona bez obrazu, nie błąd). */
     async function kadr(id, sekunda, praca, nr) {
         const wy = path.join(praca, `kadr-${nr}.jpg`);
@@ -702,11 +802,20 @@ export function utworzEskapadyZebry(o) {
         const chwile = [Math.min(1, dl / 2), ...(p.zebra.momenty ?? []).map((m) => (m.t ?? 0) / 1000), Math.max(0, dl - 0.5)];
         const kadry = [];
         for (const [i, t] of chwile.entries()) kadry.push(await kadr(id, t, praca, i));
-        const book = ksiegaEskapady(p, { youtube: url, kadry, sekundy: p.pelne?.sekundy ?? null });
+        const glosy = await glosyKsiegi(id, p, praca);
+        const portrety = {};
+        for (const kto of new Set(kwestieKomentarza(p.zebra, 0).map((k) => k.kto))) {
+            const b = await fs.readFile(path.join(cfg.portrety ?? KATALOG_PORTRETOW, `${kto}.jpg`)).catch(() => null);
+            if (b) portrety[kto] = `data:image/jpeg;base64,${b.toString('base64')}`;
+        }
+        const book = ksiegaEskapady(p, { youtube: url, kadry, sekundy: p.pelne?.sekundy ?? null, portrety });
+        const ev = JSON.parse(await fs.readFile(E.plik(id, 'events.json'), 'utf8').catch(() => '{}'));
+        book.opodysk.nakladka = nakladkaEskapady(p, ev, przesunieciePelnego(p));
         const wpis = await cfg.wypozyczalnia.publikuj({ book, rentalTier: 'rental_48h', cenaEur, media: { 'zwiastun.mp4': short }, wystaw: true });
+        for (const [strona, plik] of glosy.entries()) if (plik) await cfg.wypozyczalnia.dodajAudioStrony(wpis.id, { strona, plik });
         if (!wpis.wystawiona) await cfg.wypozyczalnia.wystaw(wpis.id);
         nadaj(`eskapada „${p.nazwaPokoju || p.pokoj}” wystawiona na teostory.studio (${wpis.cenaEur} € / 48 h, zwiastun za darmo)`);
-        return E.zmien(id, (q) => { q.teostory = { id: wpis.id, cenaEur: wpis.cenaEur, kadrow: kadry.filter(Boolean).length, wystawiono: czas() }; });
+        return E.zmien(id, (q) => { q.teostory = { id: wpis.id, cenaEur: wpis.cenaEur, kadrow: kadry.filter(Boolean).length, glosow: glosy.filter(Boolean).length, wystawiono: czas() }; });
     }
 
     /** Świeży etap publikacji (Izba, wysyłka, link) — bez zapisu, tylko do odpowiedzi. */

@@ -11,7 +11,7 @@ import ffmpegPath from 'ffmpeg-static';
 import express from 'express';
 import { utworzEskapady } from '../services/Eskapady.js';
 import { utworzWypozyczalnie, zamontujTrasyWypozyczalni } from '../services/WypozyczalniaKsiag.js';
-import { utworzEskapadyZebry, zamontujTrasyEskapadZebry, argumentyKlocka, OPRAWA_S, momentyBiegu, planMontazu, odczytajKomentarz, liczbyEskapady, sprawdzLiczbyKomentarza, idPlaylisty, tytulOdcinka, numeracjaOdcinka } from '../services/EskapadyZebra.js';
+import { utworzEskapadyZebry, zamontujTrasyEskapadZebry, argumentyKlocka, OPRAWA_S, momentyBiegu, planMontazu, odczytajKomentarz, liczbyEskapady, sprawdzLiczbyKomentarza, idPlaylisty, tytulOdcinka, numeracjaOdcinka, argumentyBazy, argumentyPelnego, filtrKadru } from '../services/EskapadyZebra.js';
 
 const scenariusz = (n = 8) => ({
     wersja: 1,
@@ -198,6 +198,29 @@ test('duch: robi bez pracy w pamięci (restart mostu) = błąd z powodem', async
     } finally { await fs.rm(katalog, { recursive: true, force: true }); }
 });
 
+test('kadr zmienia rozmiar w trakcie nagrania (Winter Nave): baza i pełne mają stały kadr, bez rozmiaru — błąd jak dawniej', async () => {
+    const kat = await fs.mkdtemp(path.join(os.tmpdir(), 'esk-kadr-'));
+    try {
+        const czesc = (s, n) => { const p = path.join(kat, n); execFileSync(ffmpegPath, ['-loglevel', 'error', '-y', '-f', 'lavfi', '-i', `testsrc=s=${s}:r=30:d=1.5`, '-c:v', 'libvpx', '-b:v', '200k', p]); return p; };
+        const lista = path.join(kat, 'lista.txt');
+        await fs.writeFile(lista, [czesc('320x240', 'a.webm'), czesc('161x120', 'b.webm'), czesc('320x180', 'c.webm')].map((p) => `file '${p.replace(/\\/g, '/')}'`).join('\n'));
+        const webm = path.join(kat, 'nagranie.webm');
+        execFileSync(ffmpegPath, ['-loglevel', 'error', '-y', '-f', 'concat', '-safe', '0', '-i', lista, '-c', 'copy', webm]);
+        const plan = { segmenty: [{ od: 1, do: 2, zamrozenie: 0 }, { od: 2.5, do: 4.2, zamrozenie: 0.5 }], dlugosc: 3.2 };
+        assert.throws(() => execFileSync(ffmpegPath, argumentyBazy({ wejscie: webm, plan, wyjscie: path.join(kat, 'zla.mp4') }), { stdio: 'pipe' }), 'bez rozmiaru concat pada — test odtwarza błąd');
+        assert.equal(filtrKadru(null), 'scale=trunc(iw/2)*2:trunc(ih/2)*2,setsar=1');
+        assert.match(filtrKadru({ szer: 967, wys: 760 }), /scale=968:760:force_original_aspect_ratio=decrease,pad=968:760/);
+        const rozmiar = { szer: 320, wys: 240 };
+        execFileSync(ffmpegPath, argumentyBazy({ wejscie: webm, plan, wyjscie: path.join(kat, 'baza.mp4'), rozmiar }), { stdio: 'pipe' });
+        const b = probuj(path.join(kat, 'baza.mp4'));
+        assert.deepEqual([b.szer, b.wys], [320, 240]);
+        assert.ok(Math.abs(b.sekundy - 3.2) < 0.15, `baza ${b.sekundy} s`);
+        execFileSync(ffmpegPath, argumentyPelnego({ wejscie: webm, dlugoscS: 4.5, wyjscie: path.join(kat, 'pelne.mp4'), rozmiar }), { stdio: 'pipe' });
+        const c = probuj(path.join(kat, 'pelne.mp4'));
+        assert.deepEqual([c.szer, c.wys], [320, 240]);
+    } finally { await fs.rm(kat, { recursive: true, force: true }); }
+});
+
 test('klocek oprawy: rozmiar formatu, czas, cisza, złe wejście = odmowa', () => {
     const a = argumentyKlocka({ format: 'pionowy', rodzaj: 'end', linie: [{ plik: 'a.txt', rola: 'pokoj' }], czcionka: 'c.ttf', wyjscie: 'k.mp4' });
     assert.ok(a.some((x) => x.includes('s=1080x1920') && x.includes(`d=${OPRAWA_S.end}`)));
@@ -271,7 +294,7 @@ test('teostory (K2c): eskapada w Wypożyczalni — kadry, Sala Kinowa za wypoży
         const { E, id } = await gotowaEskapada(katalog);
         const W = utworzWypozyczalnie({ katalog: path.join(katalog, 'teostory') });
         const pub = { id: 'yt_k2c', etap: 'do_akceptacji', tytul: 'Pełna eskapada' };
-        const Z = utworzEskapadyZebry({ eskapady: E, katalogMontazy: async () => path.join(katalog, 'm'), chat: atrapaModelu().chat, ffmpeg: ffmpegPath,
+        const Z = utworzEskapadyZebry({ eskapady: E, katalogMontazy: async () => path.join(katalog, 'm'), chat: atrapaModelu().chat, ffmpeg: ffmpegPath, mow: atrapaGlosu(katalog),
             katalogKlockow: path.join(katalog, 'brak'), wypozyczalnia: W, publikuj: async () => pub, stanPublikacji: async () => pub });
         await Z.zlec(id, {});
         await Z.czekaj();
@@ -295,6 +318,25 @@ test('teostory (K2c): eskapada w Wypożyczalni — kadry, Sala Kinowa za wypoży
         assert.equal(b.opodysk.film.youtube, 'https://youtu.be/AbCdEfGh123');
         assert.equal(b.pages.length, p.zebra.momenty.length + 2);
         assert.ok(b.pages.every((s) => /^\/wizytowka\/teostory\/.+\/obraz\/obraz-\d+\.jpg$/.test(s.imageUrl)), 'kadry przeniesione do plików');
+        // 🎙️ głos z montażu i prowadzący każdej strony
+        assert.equal(p.teostory.glosow, b.pages.length, 'każda strona z nagraniem Shorta');
+        assert.ok(b.pages.every((s) => /^\/wizytowka\/teostory\/.+\/audio\/audio-\d+\.mp3$/.test(s.audioUrl)), 'mp3 w Wypożyczalni');
+        assert.ok(b.pages.every((s) => s.speaker && s.speakerLabel), 'mówca na każdej stronie');
+        assert.equal(b.pages[0].speaker, p.zebra.narrator);
+        assert.deepEqual(b.characters.map((c) => c.id), [...new Set(b.pages.map((s) => s.speaker))]);
+        assert.ok(b.characters.filter((c) => ['zebra', 'lew', 'lampart', 'byk'].includes(c.id)).every((c) => /^\/wizytowka\/teostory\/.+\/obraz\//.test(c.avatarCutoutUrl)), 'portret prowadzącego jako plik księgi');
+        assert.ok(b.characters.some((c) => c.avatarCutoutUrl), 'co najmniej jeden portret');
+        // 🎞️ nakładka Sali Kinowej: myśli, karty, komentarz — czasy filmu (wstęp oprawy 2,5 s)
+        assert.deepEqual(b.opodysk.gra, { swiat: 'one-jo-puso', pokoj: 'mini-katedra', tryb: 'ksiega-solo' });
+        const nk = b.opodysk.nakladka;
+        assert.equal(nk.przesuniecie, 2.5);
+        assert.deepEqual(nk.mysli.map((m) => m.tekst), ['Zobaczę, co mówi ołtarz.']);
+        assert.equal(nk.mysli[0].t, 2.5 + 1.8);
+        assert.equal(nk.karty.length, 8);
+        assert.equal(nk.karty.find((k) => !k.ok).tekst, 'Nie ma tu przejścia.');
+        assert.equal(nk.komentarz.length, b.pages.length);
+        assert.equal(nk.komentarz[0].t, 2.5);
+        assert.ok(nk.komentarz.every((k) => k.imie && k.tekst));
 
         const app = express(); app.use(express.json());
         zamontujTrasyWypozyczalni(app, W);
