@@ -32,6 +32,18 @@ const calkowita = (v, max) => (Number.isInteger(v) && v >= 0 && v <= max ? v : n
 
 export const kodBlueprintu = (b, ziarno) => `g${WERSJA_GENERATORA}.${b.motyw}.${b.mechaniki.join('+')}.${ziarno >>> 0}`;
 
+/** Czyste (test): blueprint + ziarno → {blueprint, bledy}. Wspólne dla gry (finał biegu) i Budowniczego. */
+export function oczyscBlueprint(b, ziarnoSurowe) {
+    const bp = { tytul: napis(b?.tytul, LIMITY.tytul), opis: napis(b?.opis, LIMITY.opis), motyw: String(b?.motyw ?? ''), mechaniki: Array.isArray(b?.mechaniki) ? b.mechaniki.map(String) : [] };
+    const ziarno = Number.isInteger(ziarnoSurowe) && ziarnoSurowe >= 0 && ziarnoSurowe <= 0xffffffff ? ziarnoSurowe : null;
+    const zle = [];
+    if (bp.tytul.length < 3) zle.push('blueprint.tytul: 3–60 znaków');
+    if (!/^[a-z]{2,24}$/.test(bp.motyw)) zle.push('blueprint.motyw: id wyglądu');
+    if (bp.mechaniki.length < 1 || bp.mechaniki.length > 2 || new Set(bp.mechaniki).size !== bp.mechaniki.length || bp.mechaniki.some((m) => !MECHANIKI.includes(m))) zle.push(`blueprint.mechaniki: 1–2 różne z ${MECHANIKI.join(', ')}`);
+    if (ziarno === null) zle.push('ziarno: liczba całkowita 0…4294967295 (z gry)');
+    return { blueprint: zle.length ? null : bp, bledy: zle };
+}
+
 /** Czyste (test): ciało POST z gry → {wpis, blueprint, ziarno} albo wyjątek 400 z listą błędów. */
 export function oczyscZgloszenie(c) {
     if (!c || typeof c !== 'object' || Array.isArray(c)) throw blad(400, 'zgłoszenie ma być obiektem JSON');
@@ -56,15 +68,9 @@ export function oczyscZgloszenie(c) {
     let blueprint = null;
     const ziarno = Number.isInteger(c.ziarno) && c.ziarno >= 0 && c.ziarno <= 0xffffffff ? c.ziarno : null;
     if (c.blueprint != null) {
-        const b = c.blueprint;
-        const bp = { tytul: napis(b?.tytul, LIMITY.tytul), opis: napis(b?.opis, LIMITY.opis), motyw: String(b?.motyw ?? ''), mechaniki: Array.isArray(b?.mechaniki) ? b.mechaniki.map(String) : [] };
-        const zle = [];
-        if (bp.tytul.length < 3) zle.push('blueprint.tytul: 3–60 znaków');
-        if (!/^[a-z]{2,24}$/.test(bp.motyw)) zle.push('blueprint.motyw: id wyglądu');
-        if (bp.mechaniki.length < 1 || bp.mechaniki.length > 2 || new Set(bp.mechaniki).size !== bp.mechaniki.length || bp.mechaniki.some((m) => !MECHANIKI.includes(m))) zle.push(`blueprint.mechaniki: 1–2 różne z ${MECHANIKI.join(', ')}`);
-        if (ziarno === null) zle.push('ziarno: liczba całkowita 0…4294967295 (z gry)');
-        bledy.push(...zle);
-        if (!zle.length) blueprint = bp;
+        const w = oczyscBlueprint(c.blueprint, c.ziarno);
+        bledy.push(...w.bledy);
+        blueprint = w.blueprint;
     }
     if (bledy.length) throw blad(400, 'zgłoszenie do Księgi nie przeszło sprawdzenia', { bledy });
     return { fakty, wpis, swiat, pokoj, eskapada, jezyk, blueprint, ziarno, uwagaBlueprintu: blueprint ? null : napis(c.uwagaBlueprintu, 300) || null };
@@ -107,6 +113,19 @@ export function utworzKsiegeAI(cfg) {
                 await zapisz(pWpisow, 'wpisy', [wpis, ...await czytaj(pWpisow, 'wpisy')].slice(0, LIMITY.wpisow));
                 await wiesc(`📜 ${z.fakty.model} wpisał się do Księgi (${z.fakty.kroki} kroków)${projekt ? ` i zostawił projekt „${projekt.tytul}”` : ''}.`);
                 return { wpis, projekt };
+            });
+        },
+
+        /** 🏗️ Projekt bez wpisu (Budowniczy Pokojów): blueprint + ziarno → projekt „czeka” z autorem. */
+        dodajProjekt({ blueprint, ziarno, model, autor }) {
+            const w = oczyscBlueprint(blueprint, ziarno);
+            if (!w.blueprint) throw blad(400, 'projekt nie przeszedł sprawdzenia', { bledy: w.bledy });
+            return poKolei(async () => {
+                const czas = teraz().toISOString();
+                const projekt = { id: noweId('p'), czas, wpis: null, autor: napis(autor, 60) || null, ...w.blueprint, ziarno: ziarno >>> 0, kod: kodBlueprintu(w.blueprint, ziarno), model: napis(model, 160) || '—', stan: 'czeka', pokoj: null, zbudowano: null };
+                await zapisz(pProjektow, 'projekty', [projekt, ...await czytaj(pProjektow, 'projekty')].slice(0, LIMITY.projektow));
+                await wiesc(`🏗️ ${projekt.autor ?? 'Budowniczy'} zostawił projekt „${projekt.tytul}”.`);
+                return { projekt };
             });
         },
 

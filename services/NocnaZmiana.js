@@ -99,6 +99,10 @@ export const POLA = {
     agent:         { etykieta: 'TeOgochi',        wybor: 'teogochi' },
     baza:          { etykieta: 'model bazowy HF (id albo ścieżka wag)', typ: 'tekst' },
     prog:          { etykieta: 'próg oceny Sędziego (domyślnie 7)', typ: 'liczba' },
+    swiat:         { etykieta: 'świat RooM (np. one-jo-puso)', typ: 'tekst' },
+    pokoj:         { etykieta: 'pokój startowy (np. mini-katedra)', typ: 'tekst' },
+    limit:         { etykieta: 'limit kroków biegu (10–250, domyślnie 120)', typ: 'liczba' },
+    jezyk:         { etykieta: 'język odcinka', wybor: 'opcje', opcje: ['pl', 'en'] },
 };
 
 /** Ile razy zadanie może się powtórzyć (każde powtórzenie po pełnym przejściu przez bramy). */
@@ -133,6 +137,12 @@ export const ROBOTY = {
     'gra-produkcja':   { opis: 'Studio Gier: realizuj plan GDD gry (Kodeks, zadanie po zadaniu)', metoda: 'POST', sciezka: '/api/gdd/:projektKodeksa/realizuj', pola: ['projektKodeksa', 'model'], wymagane: ['projektKodeksa'], czekajNa: 'sondaz' },
     // 🔭 Zwiadowca HF (2026-09-29): zwiad nowych modeli na HuggingFace — rano kandydaci czekają na akceptację Suwerena.
     'zwiadowca-hf':    { opis: 'Zwiadowca: poszukaj nowych modeli na HuggingFace (raport dla Dyrygenta, bez pobierania)', metoda: 'POST', sciezka: '/api/zwiadowca/szukaj', pola: ['zapytania'], czekajNa: 'sondaz' },
+    // 🌙 RooM Companion: Towarzysz gra sam w świeżej przeglądarce (nagrywa), Zebra montuje odcinki; Księga dostaje wpis i projekt pokoju.
+    'nocny-bieg':      { opis: 'Nocny Bieg RooM: Towarzysz gra i nagrywa, Zebra montuje odcinki', metoda: 'POST', sciezka: '/api/nocny-bieg', pola: ['swiat', 'pokoj', 'silnik', 'model', 'limit', 'jezyk'], polaInaczej: { silnik: { etykieta: 'silnik Towarzysza', wybor: 'opcje', opcje: ['lokalny', 'gemini', 'groq', 'gpt'] } }, czekajNa: 'sondaz' },
+    // 🏗️ Budowniczy Pokojów: raz na dzień / tydzień liczy sam most — drugi raz = „nic” (nie błąd); wynik czeka w 📥 Izbie zgód
+    'budowniczy-pokoj':   { opis: 'Budowniczy: pokój dnia do puli RooM (generator gry → Izba zgód)', metoda: 'POST', sciezka: '/api/budowniczy/pokoj', pola: [] },
+    'budowniczy-dodatek': { opis: 'Budowniczy: dodatek dnia do istniejącego pokoju (Stado Światów → Izba zgód)', metoda: 'POST', sciezka: '/api/budowniczy/dodatek', pola: ['swiat', 'pokoj'] },
+    'budowniczy-postac':  { opis: 'Budowniczy: postać tygodnia — zaczepiacz albo przewodnik questa (Izba zgód)', metoda: 'POST', sciezka: '/api/budowniczy/postac', pola: ['swiat', 'pokoj'] },
     'projekt-stada-rundy': { opis: 'Projekt Stada: rundy doskonalenia (stado dokłada cegiełki, Sędzia ocenia)', metoda: 'POST', sciezka: '/api/stado/projekt/:projektStada/runda', pola: ['projektStada', 'rundy', 'petla'], wymagane: ['projektStada'], polaInaczej: { rundy: { etykieta: 'rund doskonalenia (1–5)', typ: 'liczba' } }, czekajNa: 'sondaz' },
 };
 

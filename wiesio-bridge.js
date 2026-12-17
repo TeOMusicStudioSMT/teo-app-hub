@@ -292,6 +292,9 @@ import { utworzZwiadowceDystrybucji, zamontujTrasyDystrybucji } from './services
 import { utworzPaczkeJoPuso, zamontujTrasyPaczki } from './services/PaczkaJoPuso.js';
 import { utworzPokoje, zamontujTrasyPokojow } from './services/PokojeSwiatow.js';
 import { utworzKsiegeAI, zamontujTrasyKsiegiAI } from './services/KsiegaAI.js';
+import { utworzNocnyBieg, zamontujTrasyNocnegoBiegu } from './services/NocnyBieg.js';
+import { utworzBudowniczego, zamontujTrasyBudowniczego, generatorWProcesie } from './services/BudowniczyPokojow.js';
+import { utworzPostacie } from './services/PostacieBudowniczego.js';
 import { utworzStadoSwiatow, zamontujTrasyStada } from './services/StadoSwiatow.js';
 import { utworzSlowoSculty, zamontujTrasySlowa } from './services/SlowoSculty.js';
 import { utworzJam, zamontujTrasyJamu } from './services/JamZJoanna.js';
@@ -17187,8 +17190,41 @@ zamontujTrasySlowa(app, SlowoSculty);
 // „🔨 Zbuduj” w grze przysyła manifest z generatora → PokojeSwiatow.utworz (świat projekty-ai). PRZED trasami pokojów.
 const KsiegaAI = utworzKsiegeAI({ katalog: path.join(ANTIGRAVITY_DIR, 'ksiega-ai'), pokoje: PokojeSwiatow, szyna: Szyna });
 zamontujTrasyKsiegiAI(app, KsiegaAI);
+// 🌙 Nocny Bieg (services/NocnyBieg.js): świeża przeglądarka gra RooM jako Towarzysz (nagrywa), Zebra montuje, Księga dostaje wpis.
+// Bez okna = swiftshader (procesor); `okno: true` = widoczne okno z kartą. Robota Nocnej Zmiany `nocny-bieg`.
+const NocnyBieg = utworzNocnyBieg({
+    katalog: path.join(ANTIGRAVITY_DIR, 'nocny-bieg'), adresMostu: `http://127.0.0.1:${PORT}`, szyna: Szyna,
+    zebra: { zlec: (id, o) => EskapadyZebra.zlec(id, o), paczka: (id) => EskapadyZebra.paczka(id) }, ksiega: KsiegaAI,
+    otworz: async ({ okno }) => (await import('puppeteer')).default.launch({
+        headless: !okno, defaultViewport: null,
+        args: ['--no-sandbox', '--autoplay-policy=no-user-gesture-required', '--window-size=1280,800',
+            ...(okno ? [] : ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'])],
+    }),
+});
+zamontujTrasyNocnegoBiegu(app, NocnyBieg);
+// 🏗️ Budowniczy Pokojów (services/BudowniczyPokojow.js, TeOgochi `budowniczy`): pokój dnia z generatora gry → Księga → 📥 Izba;
+// dodatek dnia drogą Stada Światów. Generator (kod .ts gry) liczy się w osobnym procesie. PRZED trasami pokojów.
+const pokojeSwiataBudowniczego = async (swiat) => ((await PokojeSwiatow.swiaty()).find((x) => x.id === swiat)?.pokoje ?? []).map((x) => x.id);
+const pisanieBudowniczego = async ({ system, prompt, model }) => (await piszModelem(model, system, prompt, { json: true })).tekst;
+// 🎭 postać tygodnia (zaczepiacz / przewodnik) — dialog do dialogi.json świata + postać w pokoju, dopiero po ✓ w Izbie
+const PostacieBudowniczego = utworzPostacie({ katalog: path.join(ANTIGRAVITY_DIR, 'budowniczy'), gra: PokojeSwiatow.katalog(), pokoje: PokojeSwiatow,
+    pisz: pisanieBudowniczego, pokojeSwiata: pokojeSwiataBudowniczego, szyna: Szyna });
+const Budowniczy = utworzBudowniczego({
+    postacie: PostacieBudowniczego,
+    katalog: path.join(ANTIGRAVITY_DIR, 'budowniczy'), ksiega: KsiegaAI, szyna: Szyna, stado: StadoSwiatow,
+    generator: generatorWProcesie({ skrypt: path.join(process.cwd(), 'scripts', 'budowniczy', 'generator.mjs') }),
+    pisz: pisanieBudowniczego,
+    model: () => TrybKatedry.modelDla(ModeleAgentow.modelZPamieci('budowniczy') || modelMechanika()),
+    karta: async () => (await Persony.karta('budowniczy'))?.tresc ?? null,
+    czyWyklute: async () => ((await stanDlaTelefonu()).gatunki ?? []).some((g) => g.id === 'budowniczy' && g.wyklute),
+    zrzut: ({ zapytanie, plik, warunek }) => AppStudio.zrzutGry('swiaty-katedry', { zapytanie, plik, warunek, czekajMax: 120_000, zwrocStan: true }),
+    pokojeSwiata: pokojeSwiataBudowniczego,
+});
+zamontujTrasyBudowniczego(app, Budowniczy);
 zamontujTrasyPokojow(app, PokojeSwiatow);
 Izba.zarejestruj(StadoSwiatow.zrodloIzby);
+Izba.zarejestruj(Budowniczy.zrodloIzby);
+Izba.zarejestruj(PostacieBudowniczego.zrodloIzby);
 const zAssetem = (a) => ({ ...a, pliki: a.pliki.map((p) => ({ ...p, url: `/api/skladnica/plik/${a.rodzaj}/${encodeURIComponent(a.id)}/${encodeURIComponent(p.nazwa)}` })) });
 app.get('/api/skladnica', (req, res) => ytOdp(res, Skladnica.lista({ rodzaj: String(req.query.rodzaj ?? ''), szukaj: String(req.query.szukaj ?? '') })
     .then((assety) => ({ assety: assety.map(zAssetem), rodzaje: RODZAJE_SKLADNICY, katalog: SKLADNICA_DIR }))));

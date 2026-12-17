@@ -379,7 +379,8 @@ export function utworzStadoSwiatow(cfg) {
     }
 
     async function praca(prop, m, katalog) {
-        const system = `${(await cfg.karta?.(AUTOR)) ?? `Jesteś ${AUTOR} — TeOgochi Katedry OtakOS.`}\n\nTERAZ UPIĘKSZASZ POKÓJ GRY „Światy Katedry”: dokładasz rekwizyty i światła danymi pokoju (JSON), nie kodem.`;
+        const kto = prop.autor ?? AUTOR;
+        const system = `${(await cfg.karta?.(kto)) ?? `Jesteś ${kto} — TeOgochi Katedry OtakOS.`}\n\nTERAZ UPIĘKSZASZ POKÓJ GRY „Światy Katedry”: dokładasz rekwizyty i światła danymi pokoju (JSON), nie kodem.`;
         const obrysyPokoju = await obrysyDla(m, { obiekty: [...katalog.keys()].map((bryla) => ({ bryla })) });
         const bazowy = promptPokoju({ m, katalog, obrysy: obrysyPokoju });
         let prompt = bazowy, ostatnie = [];
@@ -412,10 +413,11 @@ export function utworzStadoSwiatow(cfg) {
     }
 
     /** Wypuszcza Stado do pokoju. Od razu oddaje propozycję w stanie `robi`; `czekaj: true` czeka na koniec (testy, MCP). */
-    async function zaproponuj({ swiat, pokoj, model: wymuszony = null, czekaj = false } = {}) {
+    async function zaproponuj({ swiat, pokoj, model: wymuszony = null, czekaj = false, autor = AUTOR } = {}) {
+        // 🏗️ autor: Paleta (domyślnie) albo Budowniczy Pokojów (dodatek dnia) — te same limity i ta sama Izba zgód
         if (!swiat || !pokoj) throw blad(400, 'podaj świat i pokój, np. {"swiat": "one-jo-puso", "pokoj": "karczma"}');
         const { prop, gotowe } = await poKolei(async () => {
-            if (!(await cfg.czyWyklute(AUTOR))) throw blad(409, `TeOsim „${AUTOR}” nie jest jeszcze wykluty — nie ma kto upiększać.`);
+            if (!(await cfg.czyWyklute(autor))) throw blad(409, `TeOsim „${autor}” nie jest jeszcze wykluty — nie ma kto upiększać.`);
             const czeka = (await propozycje()).find((p) => ['robi', 'do_zgody'].includes(p.stan));
             if (czeka) throw blad(409, `Stado ma już propozycję ${czeka.id} (${czeka.swiat}/${czeka.pokoj}, ${czeka.stan}) — jedna naraz.`);
             const zajeta = await cfg.kartaZajeta?.().catch(() => null);
@@ -425,7 +427,7 @@ export function utworzStadoSwiatow(cfg) {
             if (odczyt.bledy.length || odczyt.spojnosc.length) throw blad(409, `pokój ${swiat}/${pokoj} ma błędy na dysku — najpierw je popraw: ${[...odczyt.bledy, ...odczyt.spojnosc].slice(0, 4).join('; ')}`);
             const katalog = await katalogSwiata(swiat);
             const id = `s-${crypto.randomBytes(4).toString('hex')}`;
-            const p = { id, swiat, pokoj, nazwa: odczyt.manifest.nazwa, autor: AUTOR, stan: 'robi', utworzono: czas(), model: wymuszony || cfg.model(AUTOR), bazaWersji: odczyt.wersja,
+            const p = { id, swiat, pokoj, nazwa: odczyt.manifest.nazwa, autor, stan: 'robi', utworzono: czas(), model: wymuszony || cfg.model(autor), bazaWersji: odczyt.wersja,
                 zmiana: null, manifestPo: null, uzasadnienie: null, opis: null, powod: null };
             await zapiszAtomowo(plikProp(id), p);
             const g = praca(p, odczyt.manifest, katalog)

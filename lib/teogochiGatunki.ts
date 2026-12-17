@@ -276,6 +276,17 @@ export const GATUNKI: Gatunek[] = [
         narzedzia: ['/api/gol-dnia', '/api/gol-dnia/mecze', '/api/gol-dnia/fakty'],
         zadania: ['Piłkarko, zrób Gol Dnia z ostatniego meczu Premier League', 'Piłkarko, opowiedz ten mecz jako Byk', 'Piłkarko, kogo już znasz ze strzelców?'],
     },
+    {
+        // 🏗️ Suweren (2026-12-17): „nowe Jajo TeOgochi specjalnie od takich pokoji… buduje 1 dziennie i dokłada do puli…
+        // dzienne i cotygodniowe dodatki… nowe postacie, które zaczepiają kontestanta albo prowadzą przez nowy quest”.
+        // services/BudowniczyPokojow.js — wszystko przez 📥 Izbę zgód; pokój rozstawia generator gry, więc da się go przejść.
+        id: 'budowniczy', imie: 'Budowniczy', dziedzina: 'Pokoje RooM Companion',
+        opis: 'Co dzień projektuje nowy pokój RooM do puli, dokłada drobiazgi do istniejących, a raz w tygodniu wpuszcza nową postać — zaczepiacza albo przewodnika questa.',
+        formy: { 'jajko': '🥚', 'pisklę': '🐣', 'młodzik': '🦫', 'kompan': '🏗️', 'legenda': '🏰' },
+        kolor: '#d97706',
+        narzedzia: ['/api/budowniczy', '/api/budowniczy/pokoj', '/api/budowniczy/dodatek', '/api/budowniczy/postac'],
+        zadania: ['Budowniczy, zaprojektuj pokój dnia', 'Budowniczy, dołóż coś do Zimowej Nawy', 'Budowniczy, wpuść postać do Mini Katedry'],
+    },
 ];
 
 export const gatunekPo = (id: string): Gatunek | undefined => GATUNKI.find(g => g.id === id);

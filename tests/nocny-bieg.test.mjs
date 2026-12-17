@@ -1,0 +1,134 @@
+// 🌙 Nocny Bieg (most): parametry, adres gry, przeglądarka-atrapa grająca bieg, Księga, montaż Zebry, sondaż, trasy.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import express from 'express';
+import { utworzNocnyBieg, zamontujTrasyNocnegoBiegu, oczyscParametry, zapytanieGry, ustawieniaGry, biegDomkniety } from '../services/NocnyBieg.js';
+
+test('parametry: domyślne, granice, odmowy', () => {
+    const p = oczyscParametry({ model: 'gemma4:e4b' });
+    assert.equal(p.swiat, 'one-jo-puso'); assert.equal(p.pokoj, 'mini-katedra'); assert.equal(p.limit, 120); assert.equal(p.montuj, true); assert.equal(p.okno, false);
+    assert.equal(oczyscParametry({ model: 'x', limit: 1 }).limit, 10);
+    assert.equal(oczyscParametry({ model: 'x', limit: 999 }).limit, 250);
+    assert.equal(oczyscParametry({ silnik: 'gemini' }).model, '');
+    assert.throws(() => oczyscParametry({}), /modelu Ollamy/);
+    assert.throws(() => oczyscParametry({ silnik: 'claude' }), /Silnik/);
+    assert.throws(() => oczyscParametry({ model: 'x', swiat: '../etc' }), /małe litery/);
+});
+
+test('adres gry i ustawienia: tryb nocny, bez kluczy', () => {
+    const p = oczyscParametry({ model: 'gemma4:e4b', limit: 40, jezyk: 'en' });
+    const a = zapytanieGry(p);
+    assert.match(a, /^\/apki\/swiaty-katedry\/\?/);
+    for (const s of ['towarzysz=1', 'nocny=1', 'limit=40', 'jezyk=en', 'swiat=one-jo-puso']) assert.ok(a.includes(s), s);
+    const u = ustawieniaGry(p, new Date('2026-12-17T10:00:00Z'));
+    assert.equal(u.silnik, 'lokalny'); assert.equal(u.model, 'gemma4:e4b'); assert.equal(u.sparowano, '2026-12-17T10:00:00.000Z');
+    assert.ok(!JSON.stringify(u).toLowerCase().includes('klucz":"'), 'bez klucza');
+});
+
+test('bieg domknięty dopiero po Księdze i wysłaniu odcinka', () => {
+    assert.equal(biegDomkniety({ koniec: '', final: null, nagrywa: true }), false);
+    assert.equal(biegDomkniety({ koniec: '🏁', final: 'robi', nagrywa: false }), false);
+    assert.equal(biegDomkniety({ koniec: '🏁', final: 'gotowe', nagrywa: true }), false);
+    assert.equal(biegDomkniety({ koniec: '🏁', final: 'gotowe', nagrywa: false }), true);
+    assert.equal(biegDomkniety({ koniec: '⚠️', final: 'blad', nagrywa: false }), true);
+});
+
+/** Przeglądarka-atrapa: gra „przechodzi” bieg w kilku odczytach __gra. */
+function atrapaPrzegladarki(klatki, zapis) {
+    return async (o) => {
+        zapis.otwarta = o; let i = 0;
+        return {
+            close: async () => { zapis.zamknieta = true; },
+            newPage: async () => ({
+                setViewport: async () => {},
+                evaluateOnNewDocument: async (_fn, origin, ust) => { zapis.origin = origin; zapis.ustawienia = JSON.parse(ust); },
+                goto: async (url) => { zapis.url = url; },
+                evaluate: async () => { const k = klatki[Math.min(i++, klatki.length - 1)]; if (k === 'nawigacja') throw new Error('Execution context was destroyed'); return k; },
+            }),
+        };
+    };
+}
+
+const ESK = 'esk-20261217-100000-mini-katedra-abc123';
+
+async function czekajNa(N, id) {
+    for (let i = 0; i < 400; i++) { const s = await N.sondaz(id); if (s.stan !== 'trwa') return s; await new Promise((r) => setTimeout(r, 10)); }
+    throw new Error('bieg się nie skończył');
+}
+
+test('pełny przebieg: bieg → Księga → montaż Zebry → gotowe; drugi naraz = 409', async () => {
+    const kat = await fs.mkdtemp(path.join(os.tmpdir(), 'nocny-'));
+    const zapis = {};
+    const gra = (b) => ({ stan: 'gra', bledy: [], bieg: b });
+    const klatki = [
+        gra({ kroki: 3, koniec: '', final: null, nagrywa: true, odcinki: [] }),
+        'nawigacja',
+        gra({ kroki: 9, koniec: '🏁 bieg ukończony', final: 'robi', nagrywa: false, odcinki: [ESK] }),
+        gra({ kroki: 9, koniec: '🏁 bieg ukończony', final: 'gotowe', nagrywa: false, odcinki: [ESK] }),
+    ];
+    const paczki = new Map([[ESK, { stan: 'gotowa', zebra: null }]]);
+    const zlecone = [];
+    const zebra = {
+        paczka: async (e) => { const p = paczki.get(e); if (p.zebra?.stan === 'robi') p.zebra = { stan: 'gotowe' }; return p; },
+        zlec: async (e, o) => { zlecone.push([e, o]); paczki.get(e).zebra = { stan: 'robi' }; },
+    };
+    const ksiega = { stan: async () => ({ wpisy: [{ id: 'w-1', eskapada: ESK }], projekty: [{ id: 'p-1', wpis: 'w-1', tytul: 'Latarnia Echa' }] }) };
+    const N = utworzNocnyBieg({ katalog: kat, adresMostu: 'http://127.0.0.1:3001', otworz: atrapaPrzegladarki(klatki, zapis), zebra, ksiega, odstepMs: 1 });
+    const b = await N.zacznij({ model: 'gemma4:e4b', limit: 30 });
+    await assert.rejects(N.zacznij({ model: 'gemma4:e4b' }), (e) => e.kod === 409);
+    const s = await czekajNa(N, b.id);
+    assert.equal(s.stan, 'gotowe', s.blad);
+    assert.equal(s.bieg.kroki, 9);
+    assert.deepEqual(s.bieg.odcinki, [ESK]);
+    assert.equal(s.bieg.wpis, 'w-1');
+    assert.deepEqual(s.bieg.projekt, { id: 'p-1', tytul: 'Latarnia Echa' });
+    assert.equal(s.bieg.montaze[0].stan, 'gotowe');
+    assert.deepEqual(zlecone, [[ESK, { narrator: 'zebra', jezyk: 'pl' }]]);
+    assert.match(s.podsumowanie, /zmontowane 1\/1/);
+    assert.equal(zapis.origin, 'http://127.0.0.1:3001');
+    assert.equal(zapis.ustawienia.model, 'gemma4:e4b');
+    assert.match(zapis.url, /nocny=1/);
+    assert.equal(zapis.zamknieta, true);
+    assert.equal(N.trwa(), false);
+});
+
+test('gra z błędem = bieg z błędem; bieg bez odcinka i wpisu = błąd z powodem', async () => {
+    const kat = await fs.mkdtemp(path.join(os.tmpdir(), 'nocny-'));
+    const N = utworzNocnyBieg({ katalog: kat, adresMostu: 'http://127.0.0.1:3001', otworz: atrapaPrzegladarki([{ stan: 'blad', bledy: ['brak pokoju'] }], {}), odstepMs: 1 });
+    const s = await czekajNa(N, (await N.zacznij({ model: 'm' })).id);
+    assert.equal(s.stan, 'blad'); assert.match(s.blad, /brak pokoju/);
+
+    const N2 = utworzNocnyBieg({ katalog: kat, adresMostu: 'http://127.0.0.1:3001', otworz: atrapaPrzegladarki([{ stan: 'gra', bieg: { kroki: 2, koniec: '⚠️ Model milczy', final: 'blad', nagrywa: false, odcinki: [] } }], {}), odstepMs: 1 });
+    const s2 = await czekajNa(N2, (await N2.zacznij({ model: 'm', montuj: false })).id);
+    assert.equal(s2.stan, 'blad'); assert.match(s2.blad, /ani odcinka, ani wpisu/);
+});
+
+test('duch po restarcie: „robi” bez pracy w pamięci = błąd', async () => {
+    const kat = await fs.mkdtemp(path.join(os.tmpdir(), 'nocny-'));
+    await fs.writeFile(path.join(kat, 'biegi.json'), JSON.stringify([{ id: 'nb-20261217-100000-abcdef', stan: 'robi', etap: 'bieg', kroki: 4, odcinki: [], montaze: [] }]));
+    const N = utworzNocnyBieg({ katalog: kat, adresMostu: 'http://127.0.0.1:3001', otworz: async () => { throw new Error('nie'); } });
+    const s = await N.sondaz('nb-20261217-100000-abcdef');
+    assert.equal(s.stan, 'blad'); assert.match(s.blad, /przerwany/);
+});
+
+test('trasy: start, sondaż, 404, zły body', async () => {
+    const kat = await fs.mkdtemp(path.join(os.tmpdir(), 'nocny-'));
+    const N = utworzNocnyBieg({ katalog: kat, adresMostu: 'http://127.0.0.1:3001', otworz: atrapaPrzegladarki([{ stan: 'gra', bieg: { kroki: 1, koniec: '🏁', final: 'gotowe', nagrywa: false, odcinki: [] } }], {}), ksiega: { stan: async () => ({ wpisy: [], projekty: [] }) }, odstepMs: 1 });
+    const app = express(); app.use(express.json()); zamontujTrasyNocnegoBiegu(app, N);
+    const srv = app.listen(0); const baza = `http://127.0.0.1:${srv.address().port}`;
+    try {
+        const zly = await fetch(`${baza}/api/nocny-bieg`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ silnik: 'xx' }) });
+        assert.equal(zly.status, 400);
+        const r = await (await fetch(`${baza}/api/nocny-bieg`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ model: 'm' }) })).json();
+        assert.equal(r.success, true); assert.equal(r.sondaz, `/api/nocny-bieg/${r.bieg.id}`);
+        await czekajNa(N, r.bieg.id);
+        const s = await (await fetch(`${baza}${r.sondaz}`)).json();
+        assert.ok(['gotowe', 'blad'].includes(s.stan));
+        assert.equal((await fetch(`${baza}/api/nocny-bieg/nb-20991231-000000-000000`)).status, 404);
+        const l = await (await fetch(`${baza}/api/nocny-bieg`)).json();
+        assert.equal(l.biegi.length, 1);
+    } finally { srv.close(); }
+});
