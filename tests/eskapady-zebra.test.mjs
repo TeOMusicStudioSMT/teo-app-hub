@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import os from 'node:os';
 import path from 'node:path';
 import { promises as fs } from 'node:fs';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { Readable } from 'node:stream';
 import ffmpegPath from 'ffmpeg-static';
 import express from 'express';
@@ -47,11 +47,11 @@ const atrapaGlosu = (kat) => async ({ tekst }) => {
     return { audio: await fs.readFile(p), ext: 'wav' };
 };
 
-async function gotowaEskapada(katalog) {
+async function gotowaEskapada(katalog, { sekundyWideo = 6 } = {}) {
     const E = utworzEskapady({ katalog });
     const p = await E.zaloz({ swiat: 'one-jo-puso', pokoj: 'mini-katedra', nazwaPokoju: 'Mini Katedra', silnik: 'lokalny', model: 'gemma4:e4b', cialo: 'ziemiak' });
     const webm = path.join(katalog, 'nagr.webm');
-    execFileSync(ffmpegPath, ['-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc=s=320x240:r=30:d=6', '-c:v', 'libvpx', '-b:v', '300k', webm]);
+    execFileSync(ffmpegPath, ['-loglevel', 'error', '-y', '-f', 'lavfi', '-i', `testsrc=s=320x240:r=30:d=${sekundyWideo}`, '-c:v', 'libvpx', '-b:v', '300k', webm]);
     await E.nagranie(p.id, Readable.from([await fs.readFile(webm)]), { typ: 'video/webm;codecs=vp8' });
     await E.zdarzenia(p.id, scenariusz());
     return { E, id: p.id };
@@ -224,6 +224,25 @@ test('kadr zmienia rozmiar w trakcie nagrania (Winter Nave): baza i pełne mają
         const c = probuj(path.join(kat, 'pelne.mp4'));
         assert.deepEqual([c.szer, c.wys], [320, 240]);
     } finally { await fs.rm(kat, { recursive: true, force: true }); }
+});
+
+test('nagranie krótsze niż bieg z gry (MediaRecorder kończy 0,15–0,6 s wcześniej): stopklatka końca zostaje, obraz = dźwięk', async () => {
+    const katalog = await fs.mkdtemp(path.join(os.tmpdir(), 'eskapady-zebra-krotkie-'));
+    try {
+        const { E, id } = await gotowaEskapada(katalog, { sekundyWideo: 5.4 });
+        const Z = utworzEskapadyZebry({ eskapady: E, katalogMontazy: async () => path.join(katalog, 'montaz'), chat: atrapaModelu().chat, modelDla: async () => 'm',
+            mow: atrapaGlosu(katalog), ffmpeg: ffmpegPath, katalogKlockow: path.join(katalog, 'brak-klockow') });
+        await Z.zlec(id, { narrator: 'zebra' });
+        await Z.czekaj();
+        const p = await E.paczka(id);
+        assert.equal(p.zebra.stan, 'gotowe', p.zebra.powod);
+        const baza = path.join(E.plik(id, 'praca'), 'montaz', 'baza.mp4');
+        // długość ścieżki z ostatniego pakietu (ffmpeg -c copy; bez ffprobe)
+        const dl = (typ) => { const r = spawnSync(ffmpegPath, ['-hide_banner', '-i', baza, '-map', `0:${typ}`, '-c', 'copy', '-f', 'null', '-']);
+            const t = [...String(r.stderr).matchAll(/time=(\d+):(\d+):(\d+(?:\.\d+)?)/g)].at(-1); return t ? +t[1] * 3600 + +t[2] * 60 + parseFloat(t[3]) : NaN; };
+        const v = dl('v'), a = dl('a');
+        assert.ok(Math.abs(v - a) < 0.2, `obraz ${v} s, dźwięk ${a} s — stopklatka outro zgubiona`);
+    } finally { await fs.rm(katalog, { recursive: true, force: true }); }
 });
 
 test('klocek oprawy: rozmiar formatu, czas, cisza, złe wejście = odmowa', () => {

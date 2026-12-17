@@ -509,6 +509,17 @@ export function utworzEskapadyZebry(o) {
         const m = /Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)/.exec(String(err));
         ok(m ? +m[1] * 3600 + +m[2] * 60 + parseFloat(m[3]) : null);
     }));
+    /**
+     * ⏱️ Gdzie NAPRAWDĘ kończy się obraz nagrania (ostatni pakiet wideo, `-c copy` — bez dekodowania, ~0,2 s na 4 min).
+     * MediaRecorder kończy 0,15–0,6 s PRZED długością biegu z gry (`wynik.dlugoscMs`; zmierzone 2026-12-17 na trzech
+     * eskapadach). Plan montażu kładł ostatni blok (outro ze stopklatką) za ostatnią klatką → blok wychodził pusty,
+     * `tpad` nie miał czego powielić i znikała cała stopklatka (Pracownia Alchemika: 97 s obrazu na 137 s dźwięku).
+     */
+    const koniecObrazu = (plik) => new Promise((ok) => execFile(cfg.ffmpeg, ['-hide_banner', '-i', plik, '-map', '0:v:0', '-c', 'copy', '-f', 'null', '-'],
+        { windowsHide: true, timeout: 120_000, maxBuffer: 16 * 1024 * 1024 }, (_e, _o, err) => {
+            const t = [...String(err).matchAll(/time=(\d+):(\d+):(\d+(?:\.\d+)?)/g)].at(-1);
+            ok(t ? +t[1] * 3600 + +t[2] * 60 + parseFloat(t[3]) : null);
+        }));
     /** Klocek Suwerena: długość i czy ma dźwięk (ffmpeg -i, bez ffprobe). */
     const opiszKlip = (plik) => new Promise((ok) => execFile(cfg.ffmpeg, ['-hide_banner', '-i', plik], { windowsHide: true, timeout: 60_000 }, (_e, _o, err) => {
         const m = /Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)/.exec(String(err));
@@ -598,7 +609,9 @@ export function utworzEskapadyZebry(o) {
         const praca = path.join(E.plik(id, 'praca'), 'montaz');
         await fs.rm(praca, { recursive: true, force: true });
         await fs.mkdir(praca, { recursive: true });
-        const dlugoscS = Math.max(0.5, (p.wynik?.dlugoscMs ?? 0) / 1000);
+        const obraz = await koniecObrazu(E.plik(id, 'nagranie.webm'));
+        // ⚠️ obraz bywa krótszy niż bieg z gry — plan kroimy do ostatniej klatki (zapas 0,1 s), inaczej stopklatka końca znika
+        const dlugoscS = Math.max(0.5, Math.min((p.wynik?.dlugoscMs ?? 0) / 1000, obraz > 0.2 ? obraz - 0.1 : Infinity));
         const plan = planMontazu(kwestieZGlosem, dlugoscS);
         const glosyNaOsi = plan.kwestie.map((k, i) => ({ od: k.od, plik: kwestieZGlosem[i].plik })).filter((g) => g.plik);
         const { rozmiar } = await opiszKlip(E.plik(id, 'nagranie.webm'));
