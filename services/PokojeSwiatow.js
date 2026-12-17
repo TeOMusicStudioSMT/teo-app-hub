@@ -65,6 +65,7 @@ export function utworzPokoje(cfg = {}) {
     const muzyka = cfg.muzyka ?? null;         // katalog biblioteki muzyki (null = bez sprawdzania)
     const szyna = cfg.szyna ?? null;
     const teraz = cfg.teraz ?? (() => new Date());
+    const swiatyNowe = cfg.swiatyNowe ?? ['projekty-ai'];   // 📜 gdzie wolno ZAKŁADAĆ pokoje (utworz)
 
     const pSwiata = (s) => path.join(gra, 'public', 'swiaty', s);
     const pPokoju = (s, p) => path.join(pSwiata(s), 'pokoje', `${p}.json`);
@@ -263,6 +264,54 @@ export function utworzPokoje(cfg = {}) {
                 const stary = oczyscManifest(b.surowy);
                 if (stary.ok && tresc(stary.manifest) === tresc(w.manifest)) return { zmiana: false, wersja: b.wersja, manifest: stary.manifest };
                 return { zmiana: true, ...(await zatwierdz(swiat, pokoj, b, w.manifest, { rodzaj: 'zmiana', opis: opisZmiany(opis) })) };
+            });
+        },
+
+        /**
+         * 📜 NOWY pokój (Księga Projektów AI, Suweren 2026-12-17) — jedyna droga, która zakłada plik, a nie zmienia
+         * istniejący. Tylko w świecie `swiatyNowe` (domyślnie `projekty-ai`), bo pokoje Katedry rodzą się ręką
+         * Suwerena. Ten sam walidator i ta sama spójność z dyskiem co `zapisz`; łańcuch zagadek liczony dla SAMEGO
+         * pokoju (stoi osobno — wchodzi się linkiem z Księgi, a jego drzwi wracają do Mini Katedry), jak pokój gracza.
+         * Świat bez `swiat.json` dostaje go tu (z nazwą z `swiatInfo`); lista `pokoje` dopisywana. Plik jest → 409.
+         */
+        async utworz(swiat, pokoj, surowy, { autor, opis, swiatInfo } = {}) {
+            sprawdzId(swiat, pokoj);
+            if (!swiatyNowe.includes(swiat)) throw blad(403, `nowe pokoje zakłada się tylko w: ${swiatyNowe.join(', ')}`);
+            if (surowy === null || typeof surowy !== 'object' || Array.isArray(surowy)) throw blad(400, 'manifest ma być obiektem JSON');
+            return poKolei(`${swiat}/${pokoj}`, async () => {
+                if (fsSync.existsSync(pPokoju(swiat, pokoj))) throw blad(409, `pokój ${swiat}/${pokoj} już jest`);
+                const autorZmiany = typeof autor === 'string' && autor.trim() ? autor.trim() : (surowy.autor_zmiany ?? null);
+                const w = oczyscManifest({ ...surowy, wersja: 1, autor_zmiany: autorZmiany });
+                if (!w.ok) throw blad(400, 'manifest nie przeszedł walidatora', { bledy: w.bledy });
+                if (w.manifest.swiat !== swiat || w.manifest.id !== pokoj) throw blad(400, `manifest mówi „${w.manifest.swiat}/${w.manifest.id}”, a zapis idzie do „${swiat}/${pokoj}”`);
+                const bledy = [...await spojnosc(w.manifest), ...sprawdzLancuch({ start: pokoj, pokoje: new Map([[pokoj, w.manifest]]) }).problemy];
+                if (bledy.length) throw blad(400, 'pokoju nie da się postawić', { bledy: bledy.slice(0, 20) });
+                const json = `${JSON.stringify(w.manifest, null, 2)}\n`;
+                // świat: swiat.json (public i dist), lista pokojów; pierwszy pokój zostaje startem świata
+                const plikSwiata = path.join(pSwiata(swiat), 'swiat.json');
+                const info = await czytajJson(plikSwiata).catch(() => ({ id: swiat, nazwa: swiatInfo?.nazwa ?? swiat, opis: swiatInfo?.opis ?? '', start: pokoj, pokoje: [] }));
+                info.pokoje = [...new Set([...(Array.isArray(info.pokoje) ? info.pokoje : []), pokoj])];
+                info.start ??= pokoj;
+                const distSwiaty = path.join(gra, 'dist', 'swiaty');
+                const wDist = fsSync.existsSync(distSwiaty);
+                await zapiszAtomowo(pPokoju(swiat, pokoj), json);
+                if (wDist) await zapiszAtomowo(pDist(swiat, pokoj), json);
+                const infoJson = `${JSON.stringify(info, null, 2)}\n`;
+                await zapiszAtomowo(plikSwiata, infoJson);
+                if (wDist) await zapiszAtomowo(path.join(distSwiaty, swiat, 'swiat.json'), infoJson);
+                if (!fsSync.existsSync(path.join(pSwiata(swiat), 'dialogi.json'))) {   // świat bez rozmów — pusty plik zamiast 404 w konsoli gry
+                    await zapiszAtomowo(path.join(pSwiata(swiat), 'dialogi.json'), '{}\n');
+                    if (wDist) await zapiszAtomowo(path.join(distSwiaty, swiat, 'dialogi.json'), '{}\n');
+                }
+                if (swiatInfo?.en && !fsSync.existsSync(path.join(pSwiata(swiat), 'swiat.en.json'))) {
+                    const en = `${JSON.stringify(swiatInfo.en, null, 2)}\n`;
+                    await zapiszAtomowo(path.join(pSwiata(swiat), 'swiat.en.json'), en);
+                    if (wDist) await zapiszAtomowo(path.join(distSwiaty, swiat, 'swiat.en.json'), en);
+                }
+                const wpis = { czas: teraz().toISOString(), pokoj, nazwa: w.manifest.nazwa, z: 0, na: 1, autor: w.manifest.autor_zmiany, rodzaj: 'nowy', opis: opisZmiany(opis) };
+                await dopiszDziennik(swiat, wpis);
+                try { await szyna?.nadaj?.({ agent: 'swiaty', rodzaj: 'pokoj', tresc: `🌍 Nowy pokój ${w.manifest.nazwa} (${swiat})${wpis.opis ? `. ${wpis.opis}` : ''}` }); } catch { /* wieść */ }
+                return { manifest: w.manifest, wersja: 1, dist: wDist, wpis };
             });
         },
 

@@ -104,7 +104,7 @@ test('sprawdzZmiane: dobra zmiana przechodzi, nowe obiekty zawsze bez kolizji', 
 
 test('wzór w prompcie sam przechodzi sprawdzenie w każdym prawdziwym pokoju (model, który go skopiuje, nie dostanie odmowy)', opcje, async () => {
     const G = path.join(GRA_PRAWDZIWA, 'public', 'swiaty');
-    for (const s of await fs.readdir(G)) for (const f of await fs.readdir(path.join(G, s, 'pokoje'))) {
+    for (const s of await fs.readdir(G)) for (const f of (await fs.readdir(path.join(G, s, 'pokoje'))).filter((f) => !f.endsWith('.en.json'))) {
         const m = oczyscManifest(JSON.parse(await fs.readFile(path.join(G, s, 'pokoje', f), 'utf8'))).manifest;
         const obrysy = new Map([...m.obiekty, ...m.skarby, { bryla: STATEK }].filter((e) => e.bryla).map((e) => [e.bryla, obrysAtrapa(e.bryla)]));
         const wzor = przyklad(m, new Map([[STATEK, { nazwa: 'statek', wysokosc: 0.6 }]]), obrysy);

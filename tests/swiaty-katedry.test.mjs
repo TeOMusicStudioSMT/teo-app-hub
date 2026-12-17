@@ -475,7 +475,7 @@ test('każdy pokój każdego świata: manifest przechodzi, dialogi, przejścia, 
     for (const s of swiaty) {
         const swiat = await czytaj(path.join(SWIATY, s, 'swiat.json'));
         assert.equal(swiat.id, s, `${s}/swiat.json: id`);
-        for (const plik of await fs.readdir(path.join(SWIATY, s, 'pokoje'))) {
+        for (const plik of (await fs.readdir(path.join(SWIATY, s, 'pokoje'))).filter((f) => !f.endsWith('.en.json'))) {   // .en.json = nakładka tłumaczenia, nie pokój
             const w = oczyscManifest(await czytaj(path.join(SWIATY, s, 'pokoje', plik)));
             assert.equal(w.ok, true, `${s}/${plik}:\n${w.bledy.join('\n')}`);
             assert.equal(`${w.manifest.swiat}/${w.manifest.id}.json`, `${s}/${plik}`, 'manifest zgodny z położeniem pliku');

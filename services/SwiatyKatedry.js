@@ -22,7 +22,7 @@ export const KSZTALTY = Object.freeze(['skrzynia', 'beczka', 'stol', 'lawa', 'la
 /** 🎨 Motyw (wygląd B): z czego jest skorupa pokoju — bliźniak MATERIALY w manifest.ts gry. */
 export const MATERIALY = Object.freeze(['gladka', 'deski', 'kamien', 'tynk', 'marmur']);
 export const RODZAJE_SWIATLA = Object.freeze(['otoczenie', 'polkula', 'punkt', 'kierunkowe']);
-export const RODZAJE_AKCJI = Object.freeze(['dialog', 'opis', 'przejscie', 'wskazowka', 'zagadka', 'pokretlo', 'kurs', 'receptura', 'znicz', 'brama', 'stworz_ze_slowa', 'kreator']);
+export const RODZAJE_AKCJI = Object.freeze(['dialog', 'opis', 'przejscie', 'wskazowka', 'zagadka', 'pokretlo', 'kurs', 'receptura', 'znicz', 'brama', 'stworz_ze_slowa', 'kreator', 'sklep_pokojow']);
 
 const ID = /^[a-z0-9][a-z0-9-]{0,47}$/;
 const KOLOR = /^#[0-9a-fA-F]{6}$/;
@@ -78,6 +78,7 @@ export const POLA = {
         brama: ['rodzaj', 'tytul', 'cele', 'ukonczenie', 'wymaga', 'zamkniete'],
         stworz_ze_slowa: ['rodzaj', 'miejsce', 'wysokosc', 'po', 'wymaga', 'zamkniete'],
         kreator: ['rodzaj', 'wymaga', 'zamkniete'],
+        sklep_pokojow: ['rodzaj', 'wymaga', 'zamkniete'],
     },
     tarcza: ['nazwa', 'pozycje', 'dobra'],
     cel: ['nazwa', 'opis', 'pokoj', 'swiat', 'apka', 'zalazek'],
@@ -353,6 +354,8 @@ export function oczyscManifest(surowy) {
         }
         // 🎲 Kreator Pokojów (Mini Katedra v3): karta generatora i pokojów gracza — sama gra, bez pól i bez flag
         if (rodzaj === 'kreator') { pola(v, POLA.akcja.kreator, g); return { rodzaj, ...warunki(v, g) }; }
+        // 🛒 Mini-Sklep Pokojów (Opcja B w grze): bez pól — bliźniak `manifest.ts`
+        if (rodzaj === 'sklep_pokojow') { pola(v, POLA.akcja.sklep_pokojow, g); return { rodzaj, ...warunki(v, g) }; }
         blad(`${g}.rodzaj`, `jeden z: ${RODZAJE_AKCJI.join(', ')}`);
         return null;
     };

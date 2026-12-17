@@ -291,6 +291,7 @@ import { utworzWarsztat, zamontujTrasyWarsztatu } from './services/WarsztatStada
 import { utworzZwiadowceDystrybucji, zamontujTrasyDystrybucji } from './services/ZwiadowcaDystrybucji.js';
 import { utworzPaczkeJoPuso, zamontujTrasyPaczki } from './services/PaczkaJoPuso.js';
 import { utworzPokoje, zamontujTrasyPokojow } from './services/PokojeSwiatow.js';
+import { utworzKsiegeAI, zamontujTrasyKsiegiAI } from './services/KsiegaAI.js';
 import { utworzStadoSwiatow, zamontujTrasyStada } from './services/StadoSwiatow.js';
 import { utworzSlowoSculty, zamontujTrasySlowa } from './services/SlowoSculty.js';
 import { utworzJam, zamontujTrasyJamu } from './services/JamZJoanna.js';
@@ -16920,6 +16921,7 @@ zamontujTrasyBazyWiedzy(app, BazaWiedzy, {
 // 🦓🎬 Studio Eskapad AI, R2 (services/EskapadyZebra.js): prowadzący Studia Zebrra komentują eskapadę z events.json
 // (głosy stada), montaż z bloków → 16:9 i 9:16 w katalogu montaży `eskapady-ai`. Straż: prefiks /api/eskapady.
 const EskapadyZebra = utworzEskapadyZebry({
+    wpisAI: (id) => KsiegaAI.wpisEskapady(id),   // 📜 ostatnia karta Żywej Księgi (KsiegaAI powstaje niżej — wołane dopiero przy wystawianiu)
     eskapady: Eskapady,
     katalogMontazy: (projekt) => Montazownia.katalogMontazy(ANTIGRAVITY_DIR, projekt),
     chat: (model, system, user) => piszModelem(model, system, user),
@@ -17181,6 +17183,10 @@ const SlowoSculty = utworzSlowoSculty({
     pamiec: path.join(ANTIGRAVITY_DIR, 'slowa-sculty'),
 });
 zamontujTrasySlowa(app, SlowoSculty);
+// 📜 Księga Wpisów i Projektów AI (services/KsiegaAI.js): wpis Towarzysza na koniec biegu + blueprint pokoju;
+// „🔨 Zbuduj” w grze przysyła manifest z generatora → PokojeSwiatow.utworz (świat projekty-ai). PRZED trasami pokojów.
+const KsiegaAI = utworzKsiegeAI({ katalog: path.join(ANTIGRAVITY_DIR, 'ksiega-ai'), pokoje: PokojeSwiatow, szyna: Szyna });
+zamontujTrasyKsiegiAI(app, KsiegaAI);
 zamontujTrasyPokojow(app, PokojeSwiatow);
 Izba.zarejestruj(StadoSwiatow.zrodloIzby);
 const zAssetem = (a) => ({ ...a, pliki: a.pliki.map((p) => ({ ...p, url: `/api/skladnica/plik/${a.rodzaj}/${encodeURIComponent(a.id)}/${encodeURIComponent(p.nazwa)}` })) });

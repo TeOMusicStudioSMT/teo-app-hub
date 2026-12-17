@@ -450,7 +450,7 @@ export function przesunieciePelnego(p) {
 /** 🖼️ Portrety prowadzących (wycięte z kadrów FLUX Gola Dnia, 256 px) — `<kto>.jpg`; brak = portal pokazuje emoji. */
 export const KATALOG_PORTRETOW = path.join(path.dirname(fileURLToPath(import.meta.url)), 'zebra-portrety');
 
-export function ksiegaEskapady(p, { youtube, kadry = [], sekundy = null, portrety = {} }) {
+export function ksiegaEskapady(p, { youtube, kadry = [], sekundy = null, portrety = {}, wpisAI = null }) {
     const z = p.zebra ?? {};
     const k = z.komentarz;
     if (!k) throw new Error('Eskapada nie ma komentarza Studia Zebrra.');
@@ -468,6 +468,16 @@ export function ksiegaEskapady(p, { youtube, kadry = [], sekundy = null, portret
         const kto = kwestie[i]?.kto;
         if (kto && NARRATORZY[kto]) Object.assign(s, { speaker: kto, speakerLabel: imie(kto) });
     });
+    // 📜 Ostatnia karta: wpis Towarzysza z Księgi Wpisów AI (gdy ten bieg się nim zamknął) — jego słowa, fakty z gry
+    if (wpisAI?.wrazenia) {
+        const kiedy = String(wpisAI.czas ?? '').slice(0, 10);
+        strony.push({
+            chapterTitle: en ? '✍️ Companion’s entry' : '✍️ Wpis Towarzysza',
+            imageCaption: `${wpisAI.model} · ${en ? `${wpisAI.kroki} steps` : `${wpisAI.kroki} kroków`}${kiedy ? ` · ${kiedy}` : ''}`,
+            narrativeText: [wpisAI.wrazenia, wpisAI.najciekawsze && `✨ ${wpisAI.najciekawsze}`, wpisAI.najtrudniejsze && `🧗 ${wpisAI.najtrudniejsze}`].filter(Boolean).join('\n'),
+            ...(kadry.at(-1) ? { imageUrl: kadry.at(-1) } : {}),
+        });
+    }
     const obsada = [...new Set(strony.map((s) => s.speaker).filter(Boolean))].map((kto) => ({
         id: kto, name: imie(kto), role: 'Studio Zebrra', emoji: NARRATORZY[kto].emoji ?? null, color: NARRATORZY[kto].kolor ?? null,
         ...(portrety[kto] ? { avatarCutoutUrl: portrety[kto] } : {}),
@@ -847,7 +857,8 @@ export function utworzEskapadyZebry(o) {
             const b = await fs.readFile(path.join(cfg.portrety ?? KATALOG_PORTRETOW, `${kto}.jpg`)).catch(() => null);
             if (b) portrety[kto] = `data:image/jpeg;base64,${b.toString('base64')}`;
         }
-        const book = ksiegaEskapady(p, { youtube: url, kadry, sekundy: p.pelne?.sekundy ?? null, portrety });
+        const wpisAI = await Promise.resolve(cfg.wpisAI?.(id)).catch(() => null);   // 📜 Księga Wpisów AI (brak = bez karty)
+        const book = ksiegaEskapady(p, { youtube: url, kadry, sekundy: p.pelne?.sekundy ?? null, portrety, wpisAI });
         const ev = JSON.parse(await fs.readFile(E.plik(id, 'events.json'), 'utf8').catch(() => '{}'));
         book.opodysk.nakladka = nakladkaEskapady(p, ev, przesunieciePelnego(p));
         const wpis = await cfg.wypozyczalnia.publikuj({ book, rentalTier: 'rental_48h', cenaEur, media: { 'zwiastun.mp4': short }, wystaw: true });

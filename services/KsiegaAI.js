@@ -1,0 +1,161 @@
+/**
+ * 📜 Księga Wpisów i Projektów AI (Suweren 2026-12-17) — RooM Companion, gra `_OtakOs_Apki/swiaty-katedry`.
+ *
+ * Na koniec biegu Towarzysz (model AI) wpisuje się do Księgi: wrażenia, najciekawsze, najtrudniejsze. Fakty biegu
+ * (podpis modelu, kroki, odkrycia, pokoje) i data idą z GRY, nie z odpowiedzi modelu. W tym samym kroku zostawia
+ * BLUEPRINT następnego pokoju = zamówienie Kreatora {tytuł, opis, motyw, 1–2 mechaniki} + ziarno z gry.
+ *
+ * ⚠️ Most NIE generuje pokoju: generator żyje w grze (`src/silnik/generator.ts`). „🔨 Zbuduj” w grze liczy manifest
+ *    z blueprintu i przysyła go tutaj → `PokojeSwiatow.utworz` (walidator, spójność z dyskiem, łańcuch, dist).
+ *    Most sprawdza, że manifest należy do TEGO projektu (id, świat, `autor_zmiany` = „Kreator <kod blueprintu>”).
+ * ⚠️ Projekt czeka na człowieka albo na przełącznik „AI od razu buduje pokój” w grze (domyślnie wyłączony).
+ *
+ * Pliki: `<katalog>/wpisy.json` {wpisy}, `<katalog>/projekty.json` {projekty}; zapis po kolei, atomowo.
+ * Stany projektu: czeka → zbudowany | odrzucony.
+ */
+import fs from 'fs/promises';
+import path from 'path';
+import crypto from 'crypto';
+import { podmien } from './PokojeSwiatow.js';
+
+export const SWIAT_PROJEKTOW = 'projekty-ai';
+/** Mechaniki Kreatora gry (`MECHANIKI` w src/silnik/generator.ts) — bliźniak; nowa mechanika w grze → dopisz tu. */
+export const MECHANIKI = ['zagadka', 'pokretlo', 'kurs', 'receptura', 'znicz', 'skarb', 'lustra'];
+export const LIMITY = { wpisow: 500, projektow: 300, wrazenia: 600, pole: 300, tytul: 60, opis: 300, pokojow: 20 };
+const WERSJA_GENERATORA = 1;
+const ID_POKOJU = /^[a-z0-9][a-z0-9-]{0,47}$/;
+const ID_ESKAPADY = /^esk-[a-z0-9-]{1,80}$/;
+
+const blad = (kod, message, dodatki = {}) => Object.assign(new Error(message), { kod, ...dodatki });
+const napis = (v, max) => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, max) : '');
+const calkowita = (v, max) => (Number.isInteger(v) && v >= 0 && v <= max ? v : null);
+
+export const kodBlueprintu = (b, ziarno) => `g${WERSJA_GENERATORA}.${b.motyw}.${b.mechaniki.join('+')}.${ziarno >>> 0}`;
+
+/** Czyste (test): ciało POST z gry → {wpis, blueprint, ziarno} albo wyjątek 400 z listą błędów. */
+export function oczyscZgloszenie(c) {
+    if (!c || typeof c !== 'object' || Array.isArray(c)) throw blad(400, 'zgłoszenie ma być obiektem JSON');
+    const bledy = [];
+    const f = c.fakty ?? {};
+    const fakty = {
+        model: napis(f.model, 160), kroki: calkowita(f.kroki, 100_000), odkrycia: calkowita(f.odkrycia, 100_000), koniec: napis(f.koniec, 200),
+        pokoje: Array.isArray(f.pokoje) ? f.pokoje.map((p) => napis(p, 80)).filter(Boolean).slice(0, LIMITY.pokojow) : [],
+    };
+    if (!fakty.model) bledy.push('fakty.model: podpis modelu');
+    if (fakty.kroki === null) bledy.push('fakty.kroki: liczba całkowita ≥ 0');
+    if (fakty.odkrycia === null) bledy.push('fakty.odkrycia: liczba całkowita ≥ 0');
+    const w = c.wpis ?? {};
+    const wpis = { wrazenia: napis(w.wrazenia, LIMITY.wrazenia), najciekawsze: napis(w.najciekawsze, LIMITY.pole), najtrudniejsze: napis(w.najtrudniejsze, LIMITY.pole) };
+    if (wpis.wrazenia.length < 10) bledy.push('wpis.wrazenia: co najmniej 10 znaków');
+    const swiat = String(c.swiat ?? ''), pokoj = String(c.pokoj ?? '');
+    if (swiat && !ID_POKOJU.test(swiat)) bledy.push('swiat: zły id');
+    if (pokoj && !ID_POKOJU.test(pokoj)) bledy.push('pokoj: zły id');
+    const eskapada = c.eskapada == null ? null : String(c.eskapada);
+    if (eskapada !== null && !ID_ESKAPADY.test(eskapada)) bledy.push('eskapada: zły id');
+    const jezyk = c.jezyk === 'en' ? 'en' : 'pl';
+    let blueprint = null;
+    const ziarno = Number.isInteger(c.ziarno) && c.ziarno >= 0 && c.ziarno <= 0xffffffff ? c.ziarno : null;
+    if (c.blueprint != null) {
+        const b = c.blueprint;
+        const bp = { tytul: napis(b?.tytul, LIMITY.tytul), opis: napis(b?.opis, LIMITY.opis), motyw: String(b?.motyw ?? ''), mechaniki: Array.isArray(b?.mechaniki) ? b.mechaniki.map(String) : [] };
+        const zle = [];
+        if (bp.tytul.length < 3) zle.push('blueprint.tytul: 3–60 znaków');
+        if (!/^[a-z]{2,24}$/.test(bp.motyw)) zle.push('blueprint.motyw: id wyglądu');
+        if (bp.mechaniki.length < 1 || bp.mechaniki.length > 2 || new Set(bp.mechaniki).size !== bp.mechaniki.length || bp.mechaniki.some((m) => !MECHANIKI.includes(m))) zle.push(`blueprint.mechaniki: 1–2 różne z ${MECHANIKI.join(', ')}`);
+        if (ziarno === null) zle.push('ziarno: liczba całkowita 0…4294967295 (z gry)');
+        bledy.push(...zle);
+        if (!zle.length) blueprint = bp;
+    }
+    if (bledy.length) throw blad(400, 'zgłoszenie do Księgi nie przeszło sprawdzenia', { bledy });
+    return { fakty, wpis, swiat, pokoj, eskapada, jezyk, blueprint, ziarno, uwagaBlueprintu: blueprint ? null : napis(c.uwagaBlueprintu, 300) || null };
+}
+
+export function utworzKsiegeAI(cfg) {
+    const katalog = cfg.katalog;
+    const pokoje = cfg.pokoje;            // PokojeSwiatow (utworz)
+    const szyna = cfg.szyna ?? null;
+    const teraz = cfg.teraz ?? (() => new Date());
+    const pWpisow = path.join(katalog, 'wpisy.json'), pProjektow = path.join(katalog, 'projekty.json');
+
+    let kolejka = Promise.resolve();
+    const poKolei = (praca) => { const ta = kolejka.catch(() => {}).then(praca); kolejka = ta.catch(() => {}); return ta; };
+    const czytaj = async (plik, pole) => { try { const d = JSON.parse(await fs.readFile(plik, 'utf8')); return Array.isArray(d?.[pole]) ? d[pole] : []; } catch { return []; } };
+    async function zapisz(plik, pole, lista) {
+        await fs.mkdir(katalog, { recursive: true });
+        const tmp = `${plik}.${process.pid}.${Date.now()}.tmp`;
+        await fs.writeFile(tmp, `${JSON.stringify({ [pole]: lista }, null, 2)}\n`, 'utf8');
+        await podmien(tmp, plik);
+    }
+    const noweId = (przed) => `${przed}-${teraz().toISOString().slice(0, 10).replace(/-/g, '')}-${crypto.randomBytes(3).toString('hex')}`;
+    const wiesc = async (tresc) => { try { await szyna?.nadaj?.({ agent: 'swiaty', rodzaj: 'ksiega', tresc }); } catch { /* wieść */ } };
+
+    return {
+        async stan() { return { wpisy: await czytaj(pWpisow, 'wpisy'), projekty: await czytaj(pProjektow, 'projekty') }; },
+
+        /** Wpis (+ projekt) z gry. */
+        dodaj(cialo) {
+            const z = oczyscZgloszenie(cialo);
+            return poKolei(async () => {
+                const czas = teraz().toISOString();
+                const wpis = { id: noweId('w'), czas, ...z.fakty, ...z.wpis, swiat: z.swiat, pokoj: z.pokoj, eskapada: z.eskapada, jezyk: z.jezyk, projekt: null, uwagaBlueprintu: z.uwagaBlueprintu };
+                let projekt = null;
+                if (z.blueprint) {
+                    projekt = { id: noweId('p'), czas, wpis: wpis.id, ...z.blueprint, ziarno: z.ziarno >>> 0, kod: kodBlueprintu(z.blueprint, z.ziarno), model: z.fakty.model, stan: 'czeka', pokoj: null, zbudowano: null };
+                    wpis.projekt = projekt.id;
+                    await zapisz(pProjektow, 'projekty', [projekt, ...await czytaj(pProjektow, 'projekty')].slice(0, LIMITY.projektow));
+                }
+                await zapisz(pWpisow, 'wpisy', [wpis, ...await czytaj(pWpisow, 'wpisy')].slice(0, LIMITY.wpisow));
+                await wiesc(`📜 ${z.fakty.model} wpisał się do Księgi (${z.fakty.kroki} kroków)${projekt ? ` i zostawił projekt „${projekt.tytul}”` : ''}.`);
+                return { wpis, projekt };
+            });
+        },
+
+        /** 🔨 Gra zbudowała pokój z blueprintu → most go stawia (świat projektów). */
+        zbudowany(id, manifest) {
+            return poKolei(async () => {
+                const lista = await czytaj(pProjektow, 'projekty');
+                const p = lista.find((x) => x.id === id);
+                if (!p) throw blad(404, `nie ma projektu „${id}”`);
+                if (p.stan !== 'czeka') throw blad(409, `projekt jest już ${p.stan}`);
+                if (manifest?.id !== p.id || manifest?.swiat !== SWIAT_PROJEKTOW) throw blad(400, `manifest ma mieć id „${p.id}” i świat „${SWIAT_PROJEKTOW}”`);
+                if (!String(manifest.autor_zmiany ?? '').startsWith(`Kreator ${p.kod}`)) throw blad(400, `manifest nie pochodzi z tego blueprintu (oczekiwano „Kreator ${p.kod}”)`);
+                const w = await pokoje.utworz(SWIAT_PROJEKTOW, p.id, manifest, {
+                    opis: `📜 Projekt AI (${p.model}): ${p.tytul}`,
+                    swiatInfo: { nazwa: 'Projekty AI', opis: 'Pokoje zaprojektowane przez Towarzyszy AI w Księdze Projektów.', en: { nazwa: 'AI Projects', opis: 'Rooms designed by AI Companions in the Project Book.' } },
+                });
+                p.stan = 'zbudowany'; p.pokoj = p.id; p.zbudowano = teraz().toISOString();
+                await zapisz(pProjektow, 'projekty', lista);
+                await wiesc(`🔨 Zbudowany pokój z Księgi: ${p.tytul}.`);
+                return { projekt: p, swiat: SWIAT_PROJEKTOW, pokoj: p.id, dist: w.dist };
+            });
+        },
+
+        odrzuc(id) {
+            return poKolei(async () => {
+                const lista = await czytaj(pProjektow, 'projekty');
+                const p = lista.find((x) => x.id === id);
+                if (!p) throw blad(404, `nie ma projektu „${id}”`);
+                if (p.stan !== 'czeka') throw blad(409, `projekt jest już ${p.stan}`);
+                p.stan = 'odrzucony';
+                await zapisz(pProjektow, 'projekty', lista);
+                return { projekt: p };
+            });
+        },
+
+        /** Wpis, który zamknął daną eskapadę (ostatnia strona Żywej Księgi) — albo null. */
+        async wpisEskapady(eskapada) {
+            return (await czytaj(pWpisow, 'wpisy')).find((w) => w.eskapada === eskapada) ?? null;
+        },
+    };
+}
+
+export function zamontujTrasyKsiegiAI(app, K) {
+    const ok = (res, praca) => Promise.resolve().then(praca).then((w) => res.json({ success: true, ...w }))
+        .catch((e) => res.status(Number.isInteger(e.kod) ? e.kod : 500).json({ success: false, message: e.message, ...(e.bledy ? { bledy: e.bledy } : {}) }));
+    // ⚠️ Montować PRZED trasami pokojów: GET /api/swiaty-katedry/:swiat/:pokoj przesłoniłby /ksiega/…
+    app.get('/api/swiaty-katedry/ksiega', (_req, res) => ok(res, () => K.stan()));
+    app.post('/api/swiaty-katedry/ksiega', (req, res) => ok(res, () => K.dodaj(req.body)));
+    app.get('/api/swiaty-katedry/ksiega/eskapada/:id', (req, res) => ok(res, async () => ({ wpis: await K.wpisEskapady(req.params.id) })));
+    app.post('/api/swiaty-katedry/ksiega/projekt/:id/zbudowany', (req, res) => ok(res, () => K.zbudowany(req.params.id, req.body?.manifest)));
+    app.post('/api/swiaty-katedry/ksiega/projekt/:id/odrzuc', (req, res) => ok(res, () => K.odrzuc(req.params.id)));
+}
