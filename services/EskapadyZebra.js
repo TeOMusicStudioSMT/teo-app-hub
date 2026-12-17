@@ -219,8 +219,10 @@ export function planMontazu(kwestie, dlugoscS, { PRZED = 1.2, PO = 0.6, SKLEJ = 
  *
  * ⚠️ Sam kadr NIE WYSTARCZY w bazie: przy zmianie rozmiaru ffmpeg domyślnie BUDUJE GRAF OD NOWA, a to zeruje
  * cięcia (`trim`) i `concat` — Zimowa Nawa po poprawce kadru wisiała w nieskończoność (wideo stanęło na 51 s,
- * dźwięk doszedł do końca, 2,8 GB w pamięci). Dlatego baza z rozmiarem dostaje `-reinit_filter 0` przed
- * nagraniem: graf zostaje, a `scale` sam dopasowuje każdą klatkę. Na prawdziwym pliku: 22 s, kod 0.
+ * dźwięk doszedł do końca, 2,8 GB w pamięci). `-reinit_filter 0` NIE jest wyjściem: graf zostaje, ale `scale`
+ * się nie przestawia i klatki 1920×1080 wychodziły z ZIELONYM pasem (sprawdzone na kadrze z 104 s).
+ * Dlatego montaż najpierw wyrównuje całe nagranie (`argumentyKadru` → `kadr.mp4`: jeden rozmiar, stałe 30 kl/s —
+ * prosty łańcuch bez cięć przebudowę grafu znosi), a dopiero na nim tnie bazę. Zimowa Nawa: 229 s w 11 s.
  */
 export function filtrKadru(rozmiar) {
     const W = Math.round((rozmiar?.szer ?? 0) / 2) * 2, H = Math.round((rozmiar?.wys ?? 0) / 2) * 2;
@@ -228,14 +230,29 @@ export function filtrKadru(rozmiar) {
     return `scale=${W}:${H}:force_original_aspect_ratio=decrease,pad=${W}:${H}:(ow-iw)/2:(oh-ih)/2,setsar=1`;
 }
 
+/** 📐 Wyrównanie nagrania przed cięciem: sam obraz, stałe 30 kl/s, jeden kadr (patrz `filtrKadru`). Plik roboczy, prawie bezstratny. */
+export function argumentyKadru({ wejscie, wyjscie, rozmiar }) {
+    return ['-hide_banner', '-loglevel', 'error', '-y', '-i', wejscie, '-map', '0:v:0', '-vf', `fps=${FPS},${filtrKadru(rozmiar)}`,
+        '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '16', '-an', wyjscie];
+}
+
 /** Argumenty ffmpeg bazy: bloki nagrania + głosy w swoich chwilach (wejścia głosów po kolei od 1). */
 export function argumentyBazy({ wejscie, plan, glosy = [], wyjscie, rozmiar = null }) {
     const kadr = filtrKadru(rozmiar);
-    const seg = plan.segmenty.map((s, i) => `[0:v]trim=start=${s.od.toFixed(3)}:end=${s.do.toFixed(3)},setpts=PTS-STARTPTS,fps=${FPS},${kadr}`
-        + `${s.zamrozenie > 0 ? `,tpad=stop_mode=clone:stop_duration=${s.zamrozenie.toFixed(3)}` : ''}[v${i}]`);
+    // ⏪ ROZBIEG (Zimowa Nawa 2026-12-17): MediaRecorder nagrywa ze ZMIENNĄ liczbą klatek — pod koniec klatka co 80 ms.
+    // Blok stopklatki ma 0,05 s i mógł nie złapać ŻADNEJ klatki → pusty → tpad nie miał czego powielić (−11,6 s obrazu).
+    // Tniemy więc od `ROZBIEG` s wcześniej, `fps` wyrównuje do 30 kl/s (powiela ostatnią klatkę), a dopiero potem drugi
+    // `trim` odcina rozbieg i tnie DOKŁADNIE długość bloku — każdy blok ma klatki od pierwszej do ostatniej chwili,
+    // niezależnie od tempa nagrania.
+    const ROZBIEG = 1;
+    const seg = plan.segmenty.map((s, i) => { const od = Math.max(0, s.od - ROZBIEG), rozb = s.od - od;
+        // `tpad` +1 s: `fps` kładzie klatki tylko do OSTATNIEJ klatki wejścia — bez dopełnienia okno bez klatki dalej byłoby puste
+        return `[0:v]trim=start=${od.toFixed(3)}:end=${s.do.toFixed(3)},setpts=PTS-STARTPTS,fps=${FPS},tpad=stop_mode=clone:stop_duration=1`
+            + `,trim=start=${rozb.toFixed(3)}:duration=${Math.max(1 / FPS, s.do - s.od).toFixed(3)},setpts=PTS-STARTPTS,${kadr}`
+        + `${s.zamrozenie > 0 ? `,tpad=stop_mode=clone:stop_duration=${s.zamrozenie.toFixed(3)}` : ''}[v${i}]`; });
     let filtr = `${seg.join(';')};${plan.segmenty.map((_, i) => `[v${i}]`).join('')}concat=n=${plan.segmenty.length}:v=1:a=0,format=yuv420p[v]`;
     const D = plan.dlugosc.toFixed(3);
-    const wej = [...(kadr.includes('pad=') ? ['-reinit_filter', '0'] : []), '-i', wejscie];
+    const wej = ['-i', wejscie];
     if (glosy.length) {
         glosy.forEach((g, j) => { wej.push('-i', g.plik); filtr += `;[${j + 1}:a]aresample=48000,aformat=channel_layouts=stereo,adelay=${Math.round(g.od * 1000)}:all=1[a${j}]`; });
         filtr += `;${glosy.map((_, j) => `[a${j}]`).join('')}amix=inputs=${glosy.length}:normalize=0:dropout_transition=0,apad,atrim=duration=${D}[a]`;
@@ -615,7 +632,11 @@ export function utworzEskapadyZebry(o) {
         const plan = planMontazu(kwestieZGlosem, dlugoscS);
         const glosyNaOsi = plan.kwestie.map((k, i) => ({ od: k.od, plik: kwestieZGlosem[i].plik })).filter((g) => g.plik);
         const { rozmiar } = await opiszKlip(E.plik(id, 'nagranie.webm'));
-        await ffmpeg(argumentyBazy({ wejscie: E.plik(id, 'nagranie.webm'), plan, glosy: glosyNaOsi, wyjscie: 'baza.mp4', rozmiar }), praca);
+        // 📐 najpierw jeden kadr i stałe 30 kl/s (patrz filtrKadru), dopiero na tym cięcia; plik roboczy znika po bazie
+        let zrodlo = E.plik(id, 'nagranie.webm');
+        if (rozmiar) { await ffmpeg(argumentyKadru({ wejscie: zrodlo, wyjscie: 'kadr.mp4', rozmiar }), praca); zrodlo = path.join(praca, 'kadr.mp4'); }
+        await ffmpeg(argumentyBazy({ wejscie: zrodlo, plan, glosy: glosyNaOsi, wyjscie: 'baza.mp4', rozmiar }), praca);
+        if (rozmiar) await fs.rm(zrodlo, { force: true });
         const zrodloCz = cfg.czcionki.find((c) => c && fsSync.existsSync(c));
         if (!zrodloCz) throw new Error('Nie znalazłem czcionki z polskimi znakami (OTAKOS_POWITANIE_CZCIONKA).');
         await fs.copyFile(zrodloCz, path.join(praca, 'czcionka.ttf'));

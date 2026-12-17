@@ -5,13 +5,14 @@ import assert from 'node:assert/strict';
 import os from 'node:os';
 import path from 'node:path';
 import { promises as fs } from 'node:fs';
+import fsSync from 'node:fs';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { Readable } from 'node:stream';
 import ffmpegPath from 'ffmpeg-static';
 import express from 'express';
 import { utworzEskapady } from '../services/Eskapady.js';
 import { utworzWypozyczalnie, zamontujTrasyWypozyczalni } from '../services/WypozyczalniaKsiag.js';
-import { utworzEskapadyZebry, zamontujTrasyEskapadZebry, argumentyKlocka, OPRAWA_S, momentyBiegu, planMontazu, odczytajKomentarz, liczbyEskapady, sprawdzLiczbyKomentarza, idPlaylisty, tytulOdcinka, numeracjaOdcinka, argumentyBazy, argumentyPelnego, filtrKadru } from '../services/EskapadyZebra.js';
+import { utworzEskapadyZebry, zamontujTrasyEskapadZebry, argumentyKlocka, OPRAWA_S, momentyBiegu, planMontazu, odczytajKomentarz, liczbyEskapady, sprawdzLiczbyKomentarza, idPlaylisty, tytulOdcinka, numeracjaOdcinka, argumentyBazy, argumentyPelnego, argumentyKadru, filtrKadru } from '../services/EskapadyZebra.js';
 
 const scenariusz = (n = 8) => ({
     wersja: 1,
@@ -211,11 +212,12 @@ test('kadr zmienia rozmiar w trakcie nagrania (Winter Nave): baza i pełne mają
         assert.equal(filtrKadru(null), 'scale=trunc(iw/2)*2:trunc(ih/2)*2,setsar=1');
         assert.match(filtrKadru({ szer: 967, wys: 760 }), /scale=968:760:force_original_aspect_ratio=decrease,pad=968:760/);
         const rozmiar = { szer: 320, wys: 240 };
-        // ⚠️ bez `-reinit_filter 0` ffmpeg przebudowuje graf przy zmianie rozmiaru i na długim nagraniu wisi (Zimowa Nawa) —
-        // mały plik testowy tego nie odtwarza, więc pilnujemy samego argumentu i limitu czasu
-        const arg = argumentyBazy({ wejscie: webm, plan, wyjscie: path.join(kat, 'baza.mp4'), rozmiar });
-        assert.deepEqual(arg.slice(arg.indexOf('-i') - 2, arg.indexOf('-i') + 2), ['-reinit_filter', '0', '-i', webm]);
-        assert.ok(!argumentyBazy({ wejscie: webm, plan, wyjscie: 'x.mp4' }).includes('-reinit_filter'), 'bez rozmiaru jak dawniej');
+        // ⚠️ cięcia idą po WYRÓWNANYM nagraniu (jeden kadr, 30 kl/s) — na surowym długi bieg wisiał, a `-reinit_filter 0` dawał zielony pas
+        const kadr = path.join(kat, 'kadr.mp4');
+        execFileSync(ffmpegPath, argumentyKadru({ wejscie: webm, wyjscie: kadr, rozmiar }), { stdio: 'pipe', timeout: 60000 });
+        assert.deepEqual([probuj(kadr).szer, probuj(kadr).wys], [320, 240]);
+        const arg = argumentyBazy({ wejscie: kadr, plan, wyjscie: path.join(kat, 'baza.mp4'), rozmiar });
+        assert.ok(!arg.includes('-reinit_filter'));
         execFileSync(ffmpegPath, arg, { stdio: 'pipe', timeout: 60000 });
         const b = probuj(path.join(kat, 'baza.mp4'));
         assert.deepEqual([b.szer, b.wys], [320, 240]);
@@ -243,6 +245,22 @@ test('nagranie krótsze niż bieg z gry (MediaRecorder kończy 0,15–0,6 s wcze
         const v = dl('v'), a = dl('a');
         assert.ok(Math.abs(v - a) < 0.2, `obraz ${v} s, dźwięk ${a} s — stopklatka outro zgubiona`);
     } finally { await fs.rm(katalog, { recursive: true, force: true }); }
+});
+
+test('nagranie o zmiennej liczbie klatek (koniec Zimowej Nawy: klatka co 80 ms): krótki blok stopklatki nie wychodzi pusty', () => {
+    const kat = fsSync.mkdtempSync(path.join(os.tmpdir(), 'esk-vfr-'));
+    try {
+        const webm = path.join(kat, 'n.webm');
+        // 10 kl/s = klatka co 100 ms; okno 2,92–2,97 s nie zawiera żadnej klatki
+        execFileSync(ffmpegPath, ['-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc=s=320x240:r=10:d=3', '-c:v', 'libvpx', '-b:v', '200k', webm]);
+        const plan = { segmenty: [{ od: 0.4, do: 1.4, zamrozenie: 0 }, { od: 2.92, do: 2.97, zamrozenie: 2 }], dlugosc: 3.05 };
+        const wy = path.join(kat, 'b.mp4');
+        execFileSync(ffmpegPath, argumentyBazy({ wejscie: webm, plan, wyjscie: wy, rozmiar: { szer: 320, wys: 240 } }), { stdio: 'pipe', timeout: 60000 });
+        const r = spawnSync(ffmpegPath, ['-hide_banner', '-i', wy, '-map', '0:v', '-c', 'copy', '-f', 'null', '-']);
+        const t = [...String(r.stderr).matchAll(/time=(\d+):(\d+):(\d+(?:\.\d+)?)/g)].at(-1);
+        const v = +t[1] * 3600 + +t[2] * 60 + parseFloat(t[3]);
+        assert.ok(Math.abs(v - 3.05) < 0.15, `obraz ${v} s zamiast 3,05 s — blok stopklatki zgubiony`);
+    } finally { fsSync.rmSync(kat, { recursive: true, force: true }); }
 });
 
 test('klocek oprawy: rozmiar formatu, czas, cisza, złe wejście = odmowa', () => {
