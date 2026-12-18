@@ -16,7 +16,17 @@
 import fs from 'fs/promises';
 import path from 'path';
 import crypto from 'crypto';
+import { fileURLToPath } from 'url';
 import { podmien } from './PokojeSwiatow.js';
+
+const TU = path.dirname(fileURLToPath(import.meta.url));
+const POLSKIE = /[ąćęłńóśźżĄĆĘŁŃÓŚŹŻ]/;
+
+/** 🌐 Domyślna nakładka EN: generator gry w osobnym procesie EN (ten sam co Budowniczego). */
+async function nakladkaEnDomyslna(o) {
+    const { generatorWProcesie } = await import('./BudowniczyPokojow.js');
+    return generatorWProcesie({ skrypt: path.join(TU, '..', 'scripts', 'budowniczy', 'generator.mjs') }).nakladkaEn(o);
+}
 
 export const SWIAT_PROJEKTOW = 'projekty-ai';
 /** Mechaniki Kreatora gry (`MECHANIKI` w src/silnik/generator.ts) — bliźniak; nowa mechanika w grze → dopisz tu. */
@@ -35,6 +45,10 @@ export const kodBlueprintu = (b, ziarno) => `g${WERSJA_GENERATORA}.${b.motyw}.${
 /** Czyste (test): blueprint + ziarno → {blueprint, bledy}. Wspólne dla gry (finał biegu) i Budowniczego. */
 export function oczyscBlueprint(b, ziarnoSurowe) {
     const bp = { tytul: napis(b?.tytul, LIMITY.tytul), opis: napis(b?.opis, LIMITY.opis), motyw: String(b?.motyw ?? ''), mechaniki: Array.isArray(b?.mechaniki) ? b.mechaniki.map(String) : [] };
+    // 🌐 słowa po angielsku — nieobowiązkowe (nakładka EN pokoju); z polskimi literami to nie angielski
+    const tytulEn = napis(b?.tytulEn, LIMITY.tytul), opisEn = napis(b?.opisEn, LIMITY.opis);
+    if (tytulEn.length >= 3 && !POLSKIE.test(tytulEn)) bp.tytulEn = tytulEn;
+    if (opisEn && !POLSKIE.test(opisEn)) bp.opisEn = opisEn;
     const ziarno = Number.isInteger(ziarnoSurowe) && ziarnoSurowe >= 0 && ziarnoSurowe <= 0xffffffff ? ziarnoSurowe : null;
     const zle = [];
     if (bp.tytul.length < 3) zle.push('blueprint.tytul: 3–60 znaków');
@@ -138,13 +152,22 @@ export function utworzKsiegeAI(cfg) {
                 if (p.stan !== 'czeka') throw blad(409, `projekt jest już ${p.stan}`);
                 if (manifest?.id !== p.id || manifest?.swiat !== SWIAT_PROJEKTOW) throw blad(400, `manifest ma mieć id „${p.id}” i świat „${SWIAT_PROJEKTOW}”`);
                 if (!String(manifest.autor_zmiany ?? '').startsWith(`Kreator ${p.kod}`)) throw blad(400, `manifest nie pochodzi z tego blueprintu (oczekiwano „Kreator ${p.kod}”)`);
+                // 🌐 nakładka EN (Suweren 2026-12-18): bez niej pokój w angielskiej grze stałby po polsku. Nie wyszła = pokój
+                // i tak staje (po polsku), a powód idzie w wieść — nie blokujemy ✓ tłumaczeniem.
+                let nakladkaEn = null, uwagaEn = null;
+                try {
+                    const bp = { tytul: p.tytul, opis: p.opis, motyw: p.motyw, mechaniki: p.mechaniki, ...(p.tytulEn ? { tytulEn: p.tytulEn } : {}), ...(p.opisEn ? { opisEn: p.opisEn } : {}) };
+                    const n = await (cfg.nakladkaEn ?? nakladkaEnDomyslna)({ blueprint: bp, ziarno: p.ziarno, id: p.id, pl: manifest });
+                    if (n?.ok) nakladkaEn = n.nakladka; else uwagaEn = (n?.bledy ?? ['brak odpowiedzi']).join('; ');
+                } catch (e) { uwagaEn = e.message; }
                 const w = await pokoje.utworz(SWIAT_PROJEKTOW, p.id, manifest, {
+                    nakladkaEn,
                     opis: `📜 Projekt AI (${p.model}): ${p.tytul}`,
                     swiatInfo: { nazwa: 'Projekty AI', opis: 'Pokoje zaprojektowane przez Towarzyszy AI w Księdze Projektów.', en: { nazwa: 'AI Projects', opis: 'Rooms designed by AI Companions in the Project Book.' } },
                 });
                 p.stan = 'zbudowany'; p.pokoj = p.id; p.zbudowano = teraz().toISOString();
                 await zapisz(pProjektow, 'projekty', lista);
-                await wiesc(`🔨 Zbudowany pokój z Księgi: ${p.tytul}.`);
+                await wiesc(`🔨 Zbudowany pokój z Księgi: ${p.tytul}.${uwagaEn ? ` 🌐 Bez wersji EN: ${uwagaEn}` : ''}`);
                 return { projekt: p, swiat: SWIAT_PROJEKTOW, pokoj: p.id, dist: w.dist };
             });
         },

@@ -59,7 +59,7 @@ export function promptPokoju({ katalog, tytulyPuli = [], dzien }) {
         `WYGLĄDY (motyw): ${katalog.motywy.map((m) => `${m.id} (${m.nazwa})`).join(', ')}`,
         `ZAGADKI (mechaniki): ${katalog.mechaniki.map((m) => `${m.id} (${m.nazwa})`).join(', ')}`,
         tytulyPuli.length ? `W puli są już (nie powtarzaj tytułów ani klimatu): ${tytulyPuli.slice(0, 30).join('; ')}` : 'Pula jest pusta — to pierwszy pokój.',
-        'Oddaj TYLKO JSON: {"tytul": "3–60 znaków", "opis": "1–2 zdania klimatu, do 300 znaków", "motyw": "<id wyglądu>", "mechaniki": ["<id>", "<id?>"]}',
+        'Oddaj TYLKO JSON: {"tytul": "3–60 znaków", "opis": "1–2 zdania klimatu, do 300 znaków", "tytulEn": "ten sam tytuł po angielsku", "opisEn": "ten sam opis po angielsku", "motyw": "<id wyglądu>", "mechaniki": ["<id>", "<id?>"]}',
     ].join('\n');
 }
 
@@ -255,7 +255,11 @@ export function generatorWProcesie({ node = process.execPath, skrypt, env = {} }
         });
         p.stdin.end(JSON.stringify(wejscie));
     });
-    return { katalog: () => uruchom({ tryb: 'katalog' }), zbuduj: (o) => uruchom({ tryb: 'zbuduj', ...o }) };
+    return {
+        katalog: () => uruchom({ tryb: 'katalog' }), zbuduj: (o) => uruchom({ tryb: 'zbuduj', ...o }),
+        // 🌐 {blueprint, ziarno, id, pl} → {ok, nakladka} — ten sam pokój po angielsku (proces EN, polskie hasła)
+        nakladkaEn: (o) => uruchom({ tryb: 'nakladkaEn', jezyk: 'en', ...o }),
+    };
 }
 
 export default { utworzBudowniczego, zamontujTrasyBudowniczego, generatorWProcesie, promptPokoju, sprawdzProjekt, wyciagnijJson, ziarnoZ, tydzien, AUTOR };

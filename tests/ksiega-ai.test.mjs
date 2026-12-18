@@ -18,7 +18,7 @@ const gra = fsSync.existsSync(path.join(GRA, 'src', 'towarzysz', 'ksiegaAI.ts'))
 const zgloszenie = (o = {}) => ({
     fakty: { model: 'Lokalny · gemma4', kroki: 42, odkrycia: 3, koniec: '🏁 Brama', pokoje: ['Zimowa Nawa'] },
     wpis: { wrazenia: 'Zimowa Nawa była cicha, a lustra długo nie chciały mi się poddać.', najciekawsze: 'Promień.', najtrudniejsze: 'Kule.' },
-    blueprint: { tytul: 'Komnata Szronu', opis: 'Lodowe kolumny.', motyw: 'karczma', mechaniki: ['lustra', 'znicz'] },
+    blueprint: { tytul: 'Komnata Szronu', opis: 'Lodowe kolumny.', tytulEn: 'Frost Chamber', opisEn: 'Ice columns.', motyw: 'karczma', mechaniki: ['lustra', 'znicz'] },
     ziarno: 123456, swiat: 'katedra-000g', pokoj: 'zimowa-nawa', eskapada: 'esk-20261217-1-zimowa-nawa-1', jezyk: 'pl', ...o,
 });
 
@@ -40,6 +40,9 @@ test('oczyscZgloszenie: fakty z gry, zły blueprint = 400 z powodem', () => {
     assert.throws(() => oczyscZgloszenie(zgloszenie({ fakty: { kroki: 1 } })), (e) => e.kod === 400);
     assert.throws(() => oczyscZgloszenie(zgloszenie({ eskapada: '../x' })), (e) => e.kod === 400);
     assert.equal(oczyscZgloszenie(zgloszenie({ blueprint: null, uwagaBlueprintu: 'model nie zostawił' })).blueprint, null);
+    // 🌐 słowa EN: zostają, ale „angielski” z polskimi literami odpada (pokój dostanie „AI Room: …”)
+    assert.equal(z.blueprint.tytulEn, 'Frost Chamber');
+    assert.equal(oczyscZgloszenie(zgloszenie({ blueprint: { ...zgloszenie().blueprint, tytulEn: 'Komnata Szronu z łabędziem' } })).blueprint.tytulEn, undefined);
 });
 
 test('wpis + projekt → budowa przez HTTP (generator gry) → pokój w świecie projekty-ai; drugi raz 409, cudzy manifest 400', { skip: !gra && 'brak gry obok mostu' }, async () => {
@@ -66,6 +69,13 @@ test('wpis + projekt → budowa przez HTTP (generator gry) → pokój w świecie
         assert.deepEqual(swiat.pokoje, [z.projekt.id]); assert.equal(swiat.start, z.projekt.id);
         assert.ok(fsSync.existsSync(path.join(kat, 'gra', 'dist', 'swiaty', SWIAT_PROJEKTOW, 'swiat.en.json')));
         assert.ok(fsSync.existsSync(path.join(kat, 'gra', 'dist', 'swiaty', SWIAT_PROJEKTOW, 'dialogi.json')), 'pusty dialogi.json zamiast 404');
+        // 🌐 nakładka EN pokoju (generator gry w procesie EN): public i dist, tytuł z blueprintu, napisy bez polskich liter
+        for (const g of ['public', 'dist']) {
+            const en = JSON.parse(fsSync.readFileSync(path.join(kat, 'gra', g, 'swiaty', SWIAT_PROJEKTOW, 'pokoje', `${z.projekt.id}.en.json`), 'utf8'));
+            assert.equal(en.nazwa, 'Frost Chamber');
+            assert.ok(Object.keys(en.elementy).length >= 3);
+            assert.ok(!/[ąćęłńóśźż]/i.test(JSON.stringify(en)), 'nakładka po angielsku');
+        }
         assert.equal((await post(`/api/swiaty-katedry/ksiega/projekt/${z.projekt.id}/zbudowany`, { manifest: b.manifest })).status, 409);
         const stan = await (await fetch(`${adres}/api/swiaty-katedry/ksiega`)).json();
         assert.equal(stan.projekty[0].stan, 'zbudowany'); assert.equal(stan.wpisy.length, 1);

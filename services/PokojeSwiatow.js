@@ -274,7 +274,7 @@ export function utworzPokoje(cfg = {}) {
          * pokoju (stoi osobno — wchodzi się linkiem z Księgi, a jego drzwi wracają do Mini Katedry), jak pokój gracza.
          * Świat bez `swiat.json` dostaje go tu (z nazwą z `swiatInfo`); lista `pokoje` dopisywana. Plik jest → 409.
          */
-        async utworz(swiat, pokoj, surowy, { autor, opis, swiatInfo } = {}) {
+        async utworz(swiat, pokoj, surowy, { autor, opis, swiatInfo, nakladkaEn } = {}) {
             sprawdzId(swiat, pokoj);
             if (!swiatyNowe.includes(swiat)) throw blad(403, `nowe pokoje zakłada się tylko w: ${swiatyNowe.join(', ')}`);
             if (surowy === null || typeof surowy !== 'object' || Array.isArray(surowy)) throw blad(400, 'manifest ma być obiektem JSON');
@@ -296,6 +296,12 @@ export function utworzPokoje(cfg = {}) {
                 const wDist = fsSync.existsSync(distSwiaty);
                 await zapiszAtomowo(pPokoju(swiat, pokoj), json);
                 if (wDist) await zapiszAtomowo(pDist(swiat, pokoj), json);
+                // 🌐 nakładka EN obok (`<pokój>.en.json`) — same napisy po tych samych id (gra: silnik/tlumaczenie.ts)
+                if (nakladkaEn && typeof nakladkaEn === 'object' && !Array.isArray(nakladkaEn)) {
+                    const en = `${JSON.stringify(nakladkaEn, null, 2)}\n`;
+                    await zapiszAtomowo(path.join(pSwiata(swiat), 'pokoje', `${pokoj}.en.json`), en);
+                    if (wDist) await zapiszAtomowo(path.join(distSwiaty, swiat, 'pokoje', `${pokoj}.en.json`), en);
+                }
                 const infoJson = `${JSON.stringify(info, null, 2)}\n`;
                 await zapiszAtomowo(plikSwiata, infoJson);
                 if (wDist) await zapiszAtomowo(path.join(distSwiaty, swiat, 'swiat.json'), infoJson);

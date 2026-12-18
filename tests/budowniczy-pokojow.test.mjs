@@ -102,4 +102,12 @@ test('generator w osobnym procesie stawia prawdziwy pokój gry', { skip: !fsSync
     assert.equal(w.ok, true);
     assert.equal(w.manifest.id, 'p-20261217-aaaaaa');
     assert.ok(w.manifest.obiekty.some((o) => o.akcja?.rodzaj === 'pokretlo'));
+    // 🌐 ten sam pokój po angielsku: nakładka zna tylko id polskiego pokoju; obcy szkielet = powód, nie zgadywanie
+    const n = await g.nakladkaEn({ blueprint: JSON.parse(dobry), ziarno: 5, id: 'p-20261217-aaaaaa', pl: w.manifest });
+    assert.equal(n.ok, true, n.bledy?.join('; '));
+    const ids = new Set([...w.manifest.obiekty, ...w.manifest.skarby].map((o) => o.id));
+    assert.ok(Object.keys(n.nakladka.elementy).length > 0 && Object.keys(n.nakladka.elementy).every((id) => ids.has(id)));
+    assert.match(n.nakladka.nazwa, /^AI Room: /);   // projekt bez tytulEn — nie udajemy tłumaczenia
+    const obcy = structuredClone(w.manifest); obcy.obiekty[0].poz = [0, 0, 0];
+    assert.equal((await g.nakladkaEn({ blueprint: JSON.parse(dobry), ziarno: 5, id: 'p-20261217-aaaaaa', pl: obcy })).ok, false);
 });
