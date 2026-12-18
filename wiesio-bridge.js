@@ -294,6 +294,7 @@ import { utworzPokoje, zamontujTrasyPokojow } from './services/PokojeSwiatow.js'
 import { utworzKsiegeAI, zamontujTrasyKsiegiAI } from './services/KsiegaAI.js';
 import { utworzNocnyBieg, zamontujTrasyNocnegoBiegu } from './services/NocnyBieg.js';
 import { utworzBudowniczego, zamontujTrasyBudowniczego, generatorWProcesie } from './services/BudowniczyPokojow.js';
+import { utworzPokojZBiegu, zamontujTrasyPokojuZBiegu } from './services/PokojZBiegu.js';
 import { utworzPostacie } from './services/PostacieBudowniczego.js';
 import { utworzStadoSwiatow, zamontujTrasyStada } from './services/StadoSwiatow.js';
 import { utworzSlowoSculty, zamontujTrasySlowa } from './services/SlowoSculty.js';
@@ -17221,6 +17222,10 @@ const Budowniczy = utworzBudowniczego({
     pokojeSwiata: pokojeSwiataBudowniczego,
 });
 zamontujTrasyBudowniczego(app, Budowniczy);
+// 🏃 Pokój z biegu (services/PokojZBiegu.js, playbook services/PLAYBOOK_POKOJ_Z_BIEGU.md): Nocny Bieg → projekt z danych biegu → 📥 Izba.
+// Start sam wybiera pokój (nowe z projekty-ai najpierw). Robota Nocnej Zmiany `pokoj-z-biegu`.
+const PokojZBiegu = utworzPokojZBiegu({ katalog: path.join(ANTIGRAVITY_DIR, 'pokoj-z-biegu'), bieg: NocnyBieg, ksiega: KsiegaAI, budowniczy: Budowniczy, pokojeSwiata: pokojeSwiataBudowniczego, szyna: Szyna });
+zamontujTrasyPokojuZBiegu(app, PokojZBiegu);
 zamontujTrasyPokojow(app, PokojeSwiatow);
 Izba.zarejestruj(StadoSwiatow.zrodloIzby);
 Izba.zarejestruj(Budowniczy.zrodloIzby);

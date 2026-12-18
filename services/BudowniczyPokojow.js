@@ -117,6 +117,55 @@ export function utworzBudowniczego(cfg) {
         throw blad(422, `model dwa razy nie oddał dobrego projektu: ${bledy.join('; ')}`);
     }
 
+    /** Zrzut pokoju do Izby (nie wyszedł = propozycja i tak idzie, z uwagą). */
+    async function podglad(prop) {
+        if (!cfg.zrzut) return;
+        try {
+            const znak = `${prop.id}-pokoj`;
+            // podgląd w świecie, który na pewno istnieje: `projekty-ai` powstaje dopiero z pierwszym ✓ (gra: swiat.json 404)
+            const w = await cfg.zrzut({ zapytanie: `probaJson=${encodeURIComponent(JSON.stringify(manifestPodgladu(prop.manifest)))}&znak=${znak}`, plik: path.join(ZRZUTY, `${znak}.png`), warunek: `(() => { const g = window.__gra; return !!g && g.znak === ${JSON.stringify(znak)} && (g.stan === 'blad' || (g.stan === 'gra' && !!g.bryly && g.bryly.gotowe + g.bryly.bledy.length === g.bryly.wszystkie)); })()` });
+            prop.zrzut = typeof w === 'string' ? w : w?.plik ?? null;
+        } catch (e) { prop.uwagaZrzutu = `bez podglądu: ${e.message.slice(0, 200)}`; }
+    }
+
+    /**
+     * 🏃 Pokój z biegu (Suweren 2026-12-18, playbook „pokój z biegu”): projekt, który Towarzysz zostawił w Księdze na koniec
+     * Nocnego Biegu → generator → podgląd → 📥 Izba zgód (ten sam ✓/✕ co pokój dnia). Bez limitu dnia (liczy się bieg,
+     * nie kalendarz) i bez Jaja — projektantem jest Towarzysz, nie Budowniczy. Ten sam projekt drugi raz = ta sama propozycja.
+     * ⚠️ Nie buduje pokoju: buduje dopiero ✓ Suwerena (`decyduj → ksiega.zbudowany`).
+     */
+    function pokojZProjektu({ projekt: idProjektu, zBiegu = null } = {}) {
+        return poKolei(async () => {
+            if (!/^p-\d{8}-[a-f0-9]{6}$/.test(String(idProjektu))) throw blad(400, 'Złe id projektu z Księgi.');
+            const juz = (await propozycje()).find((p) => p.projekt === idProjektu && p.stan !== 'blad');
+            if (juz) return { propozycja: juz, juz: true };
+            const wszystkie = (await cfg.ksiega.stan()).projekty ?? [];
+            const p = wszystkie.find((x) => x.id === idProjektu);
+            if (!p) throw blad(404, `W Księdze nie ma projektu „${idProjektu}”.`);
+            if (p.stan !== 'czeka') throw blad(409, `Projekt „${p.tytul}” jest już ${p.stan}.`);
+            const id = `b-${crypto.randomBytes(4).toString('hex')}`;
+            const blueprint = { tytul: p.tytul, opis: p.opis, motyw: p.motyw, mechaniki: p.mechaniki, ...(p.tytulEn ? { tytulEn: p.tytulEn } : {}), ...(p.opisEn ? { opisEn: p.opisEn } : {}) };
+            // 2026-12-18 na żywo: bieg w „Archiwum” zaprojektował znowu sanktuarium + lustra + zagadka — Izba ma to widzieć wprost
+            const podobne = wszystkie.filter((x) => x.id !== p.id && x.stan === 'zbudowany' && x.motyw === p.motyw && [...x.mechaniki].sort().join('+') === [...p.mechaniki].sort().join('+')).map((x) => x.tytul).slice(0, 5);
+            const prop = { id, rodzaj: 'pokoj', zrodlo: 'bieg', stan: 'robi', podobne, utworzono: teraz().toISOString(), dzien: DZIEN(teraz()), model: p.model, projekt: p.id, kod: p.kod, blueprint, manifest: null, zrzut: null, powod: null, uwagaZrzutu: null, zBiegu };
+            await zapiszJson(plikProp(id), prop);
+            try {
+                const g = await cfg.generator.zbuduj({ blueprint, ziarno: p.ziarno, id: p.id });
+                // projekt zostaje „czeka” w Księdze: zły generator to błąd kodu gry, nie projektu — Suweren może go zbudować w grze
+                if (!g?.ok) throw blad(422, `generator nie postawił pokoju: ${(g?.bledy ?? []).slice(0, 4).join('; ')}`);
+                Object.assign(prop, { manifest: g.manifest, nazwa: g.manifest.nazwa });
+                await podglad(prop);
+                prop.stan = 'do_zgody';
+                await wiesc(`🏃 Pokój z biegu „${p.tytul}” (${p.motyw} · ${p.mechaniki.join(' + ')}, ${p.model}) czeka w 📥 Izbie zgód.`);
+            } catch (e) {
+                Object.assign(prop, { stan: 'blad', powod: e.message });
+                await wiesc(`🏃 ⚠️ pokój z biegu: ${e.message}`, 'blad');
+            }
+            await zapiszJson(plikProp(id), prop);
+            return { propozycja: prop };
+        });
+    }
+
     /** 🏗️ Pokój dnia → Księga („czeka”) → generator → zrzut → Izba zgód. */
     async function pokojDnia({ wymus = false } = {}) {
         const dzien = DZIEN(teraz());
@@ -137,14 +186,7 @@ export function utworzBudowniczego(cfg) {
             const g = await cfg.generator.zbuduj({ blueprint, ziarno, id: projekt.id });
             if (!g?.ok) { await cfg.ksiega.odrzuc(projekt.id).catch(() => {}); throw blad(422, `generator nie postawił pokoju: ${(g?.bledy ?? []).slice(0, 4).join('; ')}`); }
             Object.assign(prop, { model, blueprint, projekt: projekt.id, kod: projekt.kod, manifest: g.manifest, nazwa: g.manifest.nazwa });
-            if (cfg.zrzut) {
-                try {
-                    const znak = `${id}-pokoj`;
-                    // podgląd w świecie, który na pewno istnieje: `projekty-ai` powstaje dopiero z pierwszym ✓ (gra: swiat.json 404)
-                    const w = await cfg.zrzut({ zapytanie: `probaJson=${encodeURIComponent(JSON.stringify(manifestPodgladu(g.manifest)))}&znak=${znak}`, plik: path.join(ZRZUTY, `${znak}.png`), warunek: `(() => { const g = window.__gra; return !!g && g.znak === ${JSON.stringify(znak)} && (g.stan === 'blad' || (g.stan === 'gra' && !!g.bryly && g.bryly.gotowe + g.bryly.bledy.length === g.bryly.wszystkie)); })()` });
-                    prop.zrzut = typeof w === 'string' ? w : w?.plik ?? null;
-                } catch (e) { prop.uwagaZrzutu = `bez podglądu: ${e.message.slice(0, 200)}`; }
-            }
+            await podglad(prop);
             prop.stan = 'do_zgody';
             await wiesc(`🏗️ Pokój dnia „${blueprint.tytul}” (${blueprint.motyw} · ${blueprint.mechaniki.join(' + ')}) czeka w 📥 Izbie zgód.`);
         } catch (e) {
@@ -216,15 +258,17 @@ export function utworzBudowniczego(cfg) {
     const zrodloIzby = {
         id: 'budowniczy', emoji: '🏗️', nazwa: 'Budowniczy Pokojów',
         czekajace: async () => (await propozycje()).filter((p) => p.stan === 'do_zgody' && p.rodzaj === 'pokoj').map((p) => ({
-            id: p.id, kiedy: p.utworzono, tytul: `🏗️ Pokój dnia: ${p.nazwa} (${p.blueprint?.motyw} · ${p.blueprint?.mechaniki?.join(' + ')})`,
-            opis: [p.blueprint?.opis, `kod ${p.kod}`, `model ${p.model}`, p.uwagaZrzutu].filter(Boolean).join(' · ').slice(0, 700),
+            id: p.id, kiedy: p.utworzono, tytul: `${p.zrodlo === 'bieg' ? '🏃 Pokój z biegu' : '🏗️ Pokój dnia'}: ${p.nazwa} (${p.blueprint?.motyw} · ${p.blueprint?.mechaniki?.join(' + ')})`,
+            opis: [p.blueprint?.opis, p.zBiegu?.najtrudniejsze ? `najtrudniejsze w biegu: ${p.zBiegu.najtrudniejsze}` : null, p.zBiegu?.bieg ? `bieg ${p.zBiegu.bieg}` : null,
+                p.podobne?.length ? `⚠️ ten sam wygląd i zagadki co w puli: ${p.podobne.join(', ')}` : null,
+                `kod ${p.kod}`, `model ${p.model}`, p.uwagaZrzutu].filter(Boolean).join(' · ').slice(0, 700),
             obrazy: p.zrzut && fsSync.existsSync(p.zrzut) ? [p.zrzut] : [],
             akcje: [{ id: 'przyjmij', etykieta: '✓ do puli', zdalnie: true }, { id: 'odrzuc', etykieta: '✕ odrzuć', zdalnie: true }],
         })),
         decyduj: (id, akcja, o) => decyduj(id, akcja, o),
     };
 
-    return { pokojDnia, dodatekDnia, postacTygodnia, propozycje, decyduj, stan, zrodloIzby, postacie: cfg.postacie ?? null };
+    return { pokojDnia, pokojZProjektu, dodatekDnia, postacTygodnia, propozycje, decyduj, stan, zrodloIzby, postacie: cfg.postacie ?? null };
 }
 
 export function zamontujTrasyBudowniczego(app, B) {

@@ -69,6 +69,28 @@ test('pokój dnia → Księga → Izba → ✓ do puli; drugi raz tego dnia = ni
     assert.equal(ksiega.projekty[0].stan, 'odrzucony');
 });
 
+test('🏃 pokój z biegu: projekt z Księgi → Izba (bez limitu dnia i Jaja), dubel = ta sama propozycja, ✓ buduje', async () => {
+    const ksiega = atrapaKsiegi();
+    ksiega.projekty.push({ id: 'p-20261218-abc123', wpis: 'w-20261218-def456', tytul: 'Wieża Echa', opis: 'Echo.', motyw: 'latarnia', mechaniki: ['zagadka'], ziarno: 7, kod: 'g1.latarnia.zagadka.7', model: 'gemma4:e4b', stan: 'czeka' });
+    ksiega.projekty.push({ id: 'p-20261217-000aaa', tytul: 'Stara Latarnia', motyw: 'latarnia', mechaniki: ['zagadka'], stan: 'zbudowany' });
+    const { B } = budowniczy({ ksiega, wyklute: false });
+    await B.pokojDnia().catch(() => {});   // niewykluty: pokój dnia odmawia, pokój z biegu nie
+    const zBiegu = { bieg: 'nb-20261218-010203-aaaaaa', najtrudniejsze: 'Pokrętło przy drzwiach.' };
+    const { propozycja } = await B.pokojZProjektu({ projekt: 'p-20261218-abc123', zBiegu });
+    assert.equal(propozycja.stan, 'do_zgody');
+    assert.equal(propozycja.zrodlo, 'bieg');
+    assert.equal(ksiega.projekty[0].stan, 'czeka', 'bez ✓ nic się nie buduje');
+    const izba = await B.zrodloIzby.czekajace();
+    assert.match(izba[0].tytul, /^🏃 Pokój z biegu: Latarnia Echa/);
+    assert.match(izba[0].opis, /najtrudniejsze w biegu: Pokrętło/);
+    assert.match(izba[0].opis, /ten sam wygląd i zagadki co w puli: Stara Latarnia/);
+    assert.equal((await B.pokojZProjektu({ projekt: 'p-20261218-abc123' })).juz, true);
+    await assert.rejects(B.pokojZProjektu({ projekt: 'p-20261218-ffffff' }), /nie ma projektu/);
+    await assert.rejects(B.pokojZProjektu({ projekt: '../x' }), /Złe id/);
+    await B.decyduj(propozycja.id, 'przyjmij');
+    assert.equal(ksiega.projekty[0].stan, 'zbudowany');
+});
+
 test('zły projekt: jedna poprawka, potem błąd wprost; niewykluty = 409', async () => {
     const zly = JSON.stringify({ tytul: 'X', motyw: 'karczma', mechaniki: [] });
     const poprawiony = budowniczy({ odpowiedzi: [zly, dobry] });
