@@ -5,7 +5,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import express from 'express';
-import { utworzNocnyBieg, zamontujTrasyNocnegoBiegu, oczyscParametry, zapytanieGry, ustawieniaGry, biegDomkniety, jezykNaZmiane } from '../services/NocnyBieg.js';
+import { utworzNocnyBieg, zamontujTrasyNocnegoBiegu, oczyscParametry, zapytanieGry, ustawieniaGry, biegDomkniety, jezykNaZmiane, utworSztafety } from '../services/NocnyBieg.js';
 
 test('parametry: domyślne, granice, odmowy', () => {
     const p = oczyscParametry({ model: 'gemma4:e4b' });
@@ -148,4 +148,56 @@ test('🌍 język na zmianę: przeciwny do ostatniego biegu, bez historii EN; za
     assert.equal(b2.parametry.jezyk, 'pl', 'następny wraca do PL');
     await czekajNa(N, b2.id);
     await fs.rm(kat, { recursive: true, force: true });
+});
+
+test('🎼 sztafeta: utwór z zamówienia wpisu → ustawUtwor → następny bieg gra go w adresie gry', async () => {
+    const ADR = 'muzyka:RooM Companion/001_Echo Nawy/original.mp3';
+    assert.equal(utworSztafety([{ utwor: { adres: ADR } }, { utwor: null }]), ADR);
+    assert.equal(utworSztafety([{ utwor: { adres: 'C:/zly.mp3' } }]), null);
+    assert.equal(oczyscParametry({ model: 'm', muzykaSztafety: '../x.mp3' }).muzykaSztafety, null);
+    assert.equal(oczyscParametry({ model: 'm' }).muzyka, true);
+    assert.equal(oczyscParametry({ model: 'm', muzyka: false }).muzyka, false);
+    assert.match(zapytanieGry({ ...oczyscParametry({ model: 'm' }), muzykaSztafety: ADR }), /muzyka=muzyka%3ARooM\+Companion%2F001_Echo\+Nawy%2Foriginal\.mp3/);
+    assert.doesNotMatch(zapytanieGry(oczyscParametry({ model: 'm' })), /muzyka=/);
+
+    const kat = await fs.mkdtemp(path.join(os.tmpdir(), 'nocny-muz-'));
+    const gotowy = { stan: 'gra', bledy: [], bieg: { kroki: 4, koniec: '🏁', final: 'gotowe', nagrywa: false, odcinki: [] } };
+    const zamowienia = [], ustawione = [];
+    const ksiega = {
+        stan: async () => ({ wpisy: [{ id: 'w-1', czas: '2099-01-01', kroki: 4, muzyka: { tytul: 'Echo Nawy', opis: 'dark ambient, choir pads' } }], projekty: [] }),
+        ustawUtwor: async (w, a) => { ustawione.push([w, a]); return { uwaga: null }; },
+    };
+    const muzyka = { zrobUtwor: async (o) => { zamowienia.push(o); return { adres: ADR, tytul: o.tytul, nr: 1, liczylS: 330 }; } };
+    const zapis1 = {};
+    const N = utworzNocnyBieg({ katalog: kat, adresMostu: 'http://127.0.0.1:3001', otworz: atrapaPrzegladarki([gotowy], zapis1), ksiega, muzyka, odstepMs: 1 });
+    const b1 = await N.zacznij({ model: 'gemma4:e4b' });
+    const s1 = await czekajNa(N, b1.id);
+    assert.equal(s1.stan, 'gotowe', s1.blad);
+    assert.doesNotMatch(zapis1.url, /muzyka=/);   // pierwszy bieg: nic jeszcze nie ma
+    assert.deepEqual(zamowienia[0], { opis: 'dark ambient, choir pads', tytul: 'Echo Nawy', zrodlo: { bieg: b1.id, wpis: 'w-1', model: 'gemma4:e4b' } });
+    assert.deepEqual(ustawione, [['w-1', ADR]]);
+    assert.deepEqual(s1.bieg.utwor, { adres: ADR, tytul: 'Echo Nawy', nr: 1, liczylS: 330 });
+    assert.match(s1.podsumowanie, /🎼 nowy utwór #1 „Echo Nawy” \(330 s\)/);
+
+    // drugi bieg: dostaje utwór pierwszego; muzyka: false = bez nowego utworu
+    const zapis2 = {};
+    const N2 = utworzNocnyBieg({ katalog: kat, adresMostu: 'http://127.0.0.1:3001', otworz: atrapaPrzegladarki([gotowy], zapis2), ksiega, muzyka, odstepMs: 1 });
+    const b2 = await N2.zacznij({ model: 'gemma4:e4b', muzyka: false });
+    const s2 = await czekajNa(N2, b2.id);
+    assert.match(zapis2.url, /muzyka=muzyka%3ARooM/);
+    assert.equal(zamowienia.length, 1);
+    assert.match(s2.podsumowanie, /grał utwór sztafety/);
+
+    // utwór padł → bieg i tak gotowy, powód w uwadze
+    const N3 = utworzNocnyBieg({ katalog: kat, adresMostu: 'http://127.0.0.1:3001', otworz: atrapaPrzegladarki([gotowy], {}), ksiega, muzyka: { zrobUtwor: async () => { throw new Error('ACE-Music: modele nie wstały'); } }, odstepMs: 1 });
+    const s3 = await czekajNa(N3, (await N3.zacznij({ model: 'gemma4:e4b' })).id);
+    assert.equal(s3.stan, 'gotowe');
+    assert.equal(s3.bieg.uwagaMuzyki, 'ACE-Music: modele nie wstały');
+    assert.match(s3.podsumowanie, /🎼 ⚠️ ACE-Music/);
+
+    // wpis bez zamówienia
+    const N4 = utworzNocnyBieg({ katalog: kat, adresMostu: 'http://127.0.0.1:3001', otworz: atrapaPrzegladarki([gotowy], {}), ksiega: { stan: async () => ({ wpisy: [{ id: 'w-2', czas: '2099-01-01', kroki: 4 }], projekty: [] }) }, muzyka, odstepMs: 1 });
+    const s4 = await czekajNa(N4, (await N4.zacznij({ model: 'gemma4:e4b' })).id);
+    assert.equal(s4.bieg.uwagaMuzyki, 'Towarzysz nie zamówił muzyki w wpisie');
+    assert.equal(zamowienia.length, 1);
 });

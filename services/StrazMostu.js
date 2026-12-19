@@ -74,6 +74,7 @@ export const SCIEZKI_TYLKO_LOKALNE = [
     '/api/brief',   // ☀️ Poranny brief: przegląd całej Katedry (publikacje, sklep, błędy) — przy maszynie
     '/api/obsada',   // 🎭 Stała Obsada Katedry: obrazy aktorów, karty FLUX (GPU) — przy maszynie
     '/api/nocny-bieg',   // 🌙 Nocny Bieg RooM: otwiera przeglądarkę, wydaje model — tylko przy maszynie
+    '/api/muzyka-flash', // 🎼 ACE-Music Flash: włącza usługę i zajmuje kartę na minuty — tylko przy maszynie
     '/api/budowniczy',   // 🏗️ Budowniczy Pokojów: wydaje model i stawia pokoje — tylko przy maszynie
     '/api/eskapady',   // 🎬 Studio Eskapad AI: nagrania biegów Towarzysza do kolejki Zebra/montaż/Impresariat — przy maszynie
     // Stado należy do Katedry: telefon (StoL) PATRZY — nie publikuje migawki, nie paruje

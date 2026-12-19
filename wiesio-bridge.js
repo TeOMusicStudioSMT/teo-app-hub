@@ -293,6 +293,7 @@ import { utworzPaczkeJoPuso, zamontujTrasyPaczki } from './services/PaczkaJoPuso
 import { utworzPokoje, zamontujTrasyPokojow } from './services/PokojeSwiatow.js';
 import { utworzKsiegeAI, zamontujTrasyKsiegiAI } from './services/KsiegaAI.js';
 import { utworzNocnyBieg, zamontujTrasyNocnegoBiegu } from './services/NocnyBieg.js';
+import { utworzMuzykeFlash, zamontujTrasyMuzykiFlash } from './services/MuzykaFlash.js';
 import { utworzBudowniczego, zamontujTrasyBudowniczego, generatorWProcesie } from './services/BudowniczyPokojow.js';
 import { utworzPokojZBiegu, zamontujTrasyPokojuZBiegu } from './services/PokojZBiegu.js';
 import { utworzPostacie } from './services/PostacieBudowniczego.js';
@@ -17197,9 +17198,12 @@ zamontujTrasyKsiegiAI(app, KsiegaAI);
 const glNocnegoBiegu = () => (process.platform === 'win32' && process.env.OTAKOS_NOCNY_GL !== 'swiftshader')
     ? ['--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist']
     : ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'];
+// 🎼 Sztafeta muzyczna (Krok M1): lokalny ACE-Music Flash włączany na czas utworu → album „RooM Companion” + lekki katalog gry
+const MuzykaFlash = utworzMuzykeFlash({ katalogMuzyki: MUSIC_DIR, katalogGry: path.join(APKI_DIR, 'swiaty-katedry'), oddajKarte: (poCo) => Karta.przedRenderem(poCo) });
+zamontujTrasyMuzykiFlash(app, MuzykaFlash);
 const NocnyBieg = utworzNocnyBieg({
     katalog: path.join(ANTIGRAVITY_DIR, 'nocny-bieg'), adresMostu: `http://127.0.0.1:${PORT}`, szyna: Szyna,
-    zebra: { zlec: (id, o) => EskapadyZebra.zlec(id, o), paczka: (id) => EskapadyZebra.paczka(id) }, ksiega: KsiegaAI,
+    zebra: { zlec: (id, o) => EskapadyZebra.zlec(id, o), paczka: (id) => EskapadyZebra.paczka(id) }, ksiega: KsiegaAI, muzyka: MuzykaFlash,
     otworz: async ({ okno }) => (await import('puppeteer')).default.launch({
         headless: !okno, defaultViewport: null,
         args: ['--no-sandbox', '--autoplay-policy=no-user-gesture-required', '--window-size=1280,800',

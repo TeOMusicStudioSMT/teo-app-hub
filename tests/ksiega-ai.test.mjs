@@ -8,7 +8,7 @@ import fsSync from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import express from 'express';
 import { utworzPokoje } from '../services/PokojeSwiatow.js';
-import { utworzKsiegeAI, zamontujTrasyKsiegiAI, oczyscZgloszenie, SWIAT_PROJEKTOW } from '../services/KsiegaAI.js';
+import { utworzKsiegeAI, zamontujTrasyKsiegiAI, oczyscZgloszenie, oczyscMuzyke, SWIAT_PROJEKTOW } from '../services/KsiegaAI.js';
 
 const TU = path.dirname(fileURLToPath(import.meta.url));
 const GRA = path.resolve(TU, '..', '..', '_OtakOs_Apki', 'swiaty-katedry');
@@ -22,15 +22,19 @@ const zgloszenie = (o = {}) => ({
     ziarno: 123456, swiat: 'katedra-000g', pokoj: 'zimowa-nawa', eskapada: 'esk-20261217-1-zimowa-nawa-1', jezyk: 'pl', ...o,
 });
 
-function swiatGry() {
+function swiatGry({ zMuzyka = false } = {}) {
     const kat = fsSync.mkdtempSync(path.join(os.tmpdir(), 'ksiega-ai-'));
     const mini = path.join(kat, 'gra', 'public', 'swiaty', 'one-jo-puso', 'pokoje');
     fsSync.mkdirSync(mini, { recursive: true });
     fsSync.copyFileSync(path.join(GRA, 'public', 'swiaty', 'one-jo-puso', 'pokoje', 'mini-katedra.json'), path.join(mini, 'mini-katedra.json'));
     fsSync.mkdirSync(path.join(kat, 'gra', 'dist', 'swiaty'), { recursive: true });
-    const pokoje = utworzPokoje({ katalogGry: path.join(kat, 'gra') });
+    const muzyka = path.join(kat, 'muzyka');
+    fsSync.mkdirSync(path.join(muzyka, 'RooM Companion', '001_Echo'), { recursive: true });
+    fsSync.writeFileSync(path.join(muzyka, 'RooM Companion', '001_Echo', 'original.mp3'), 'ID3');
+    const pokoje = utworzPokoje({ katalogGry: path.join(kat, 'gra'), ...(zMuzyka ? { muzyka } : {}) });
+    const wBibliotece = (adres) => { if (!adres) return; const f = path.join(muzyka, adres.plik.replace(/^muzyka:/, '')); fsSync.mkdirSync(path.dirname(f), { recursive: true }); fsSync.writeFileSync(f, 'ID3'); };
     const K = utworzKsiegeAI({ katalog: path.join(kat, 'ksiega'), pokoje });
-    return { kat, pokoje, K };
+    return { kat, pokoje, K, wBibliotece };
 }
 
 test('oczyscZgloszenie: fakty z gry, zły blueprint = 400 z powodem', () => {
@@ -111,4 +115,40 @@ test('Żywa Księga eskapady: wpis Towarzysza = ostatnia karta (bez wpisu — ja
     assert.match(ost.imageCaption, /Lokalny · gemma4 · 42 kroków · 2026-12-17/);
     assert.equal(ost.narrativeText, 'Było cicho i pięknie.\n✨ Promień.');
     assert.equal(ost.imageUrl, 'c');
+});
+
+test('🎼 sztafeta: muzyka w zgłoszeniu, utwór przed budową trafia do manifestu, po budowie — nową wersją pokoju', { skip: !gra && 'brak gry obok mostu' }, async () => {
+    assert.equal(oczyscMuzyke({ opis: 'lofi' }), null);
+    assert.equal(oczyscMuzyke([1]), null);
+    assert.deepEqual(oczyscMuzyke({ tytul: 'Echo', opis: 'dark ambient, choir, 60 bpm' }), { tytul: 'Echo', opis: 'dark ambient, choir, 60 bpm' });
+    const { kat, K, pokoje, wBibliotece } = swiatGry({ zMuzyka: true });
+    const zbuduj = async (pr) => { const m = gra.zbudujZBlueprintu(pr, pr.ziarno, pr.id).manifest; wBibliotece(m.muzyka); return K.zbudowany(pr.id, m); };
+    const ADRES = 'muzyka:RooM Companion/001_Echo/original.mp3';
+    try {
+        const z = await K.dodaj(zgloszenie({ muzyka: { tytul: 'Echo Nawy', opis: 'dark ambient, slow choir pads' } }));
+        assert.deepEqual(z.wpis.muzyka, { tytul: 'Echo Nawy', opis: 'dark ambient, slow choir pads' });
+        assert.deepEqual(z.projekt.muzyka, z.wpis.muzyka);
+        await assert.rejects(K.ustawUtwor(z.wpis.id, 'C:/x.mp3'), (e) => e.kod === 400);
+        await assert.rejects(K.ustawUtwor('w-nie-ma', ADRES), (e) => e.kod === 404);
+        const u = await K.ustawUtwor(z.wpis.id, ADRES);
+        assert.equal(u.wpis.utwor, ADRES); assert.equal(u.projekt.utwor, ADRES); assert.equal(u.uwaga, null);
+        await zbuduj(z.projekt);
+        assert.equal((await pokoje.pokoj(SWIAT_PROJEKTOW, z.projekt.id)).manifest.muzyka.plik, ADRES);
+        // drugi bieg: pokój zbudowany PRZED utworem → most dopisuje muzykę nową wersją
+        const z2 = await K.dodaj(zgloszenie({ ziarno: 777, muzyka: { opis: 'warm harp and strings' } }));
+        await zbuduj(z2.projekt);
+        const przed = await pokoje.pokoj(SWIAT_PROJEKTOW, z2.projekt.id);
+        assert.notEqual(przed.manifest.muzyka?.plik, ADRES);
+        const u2 = await K.ustawUtwor(z2.wpis.id, ADRES);
+        assert.equal(u2.uwaga, null);
+        const po = await pokoje.pokoj(SWIAT_PROJEKTOW, z2.projekt.id);
+        assert.equal(po.wersja, przed.wersja + 1);
+        assert.equal(po.manifest.muzyka.plik, ADRES);
+        // utworu nie ma w bibliotece → pokój odmawia, wpis i tak ma utwór, powód w uwadze
+        const z3 = await K.dodaj(zgloszenie({ ziarno: 778 }));
+        await zbuduj(z3.projekt);
+        const u3 = await K.ustawUtwor(z3.wpis.id, 'muzyka:RooM Companion/999_Brak/original.mp3');
+        assert.equal(u3.wpis.utwor, 'muzyka:RooM Companion/999_Brak/original.mp3');
+        assert.match(u3.uwaga, /pokój nie przyjął/);
+    } finally { fsSync.rmSync(kat, { recursive: true, force: true }); }
 });

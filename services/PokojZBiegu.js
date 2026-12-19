@@ -45,7 +45,7 @@ export function wybierzStart({ numer = 0, pokojeProjektow = [], odwiedziny = {} 
 /** Parametry łańcucha — czyste (test). Silnik/model/limit/język idą do biegu; świat+pokój tylko razem (ręczny start). */
 export function oczyscParametry(b = {}) {
     const p = {};
-    for (const k of ['silnik', 'model', 'limit', 'jezyk', 'maxMinut']) if (b[k] !== undefined && b[k] !== null && b[k] !== '') p[k] = b[k];
+    for (const k of ['silnik', 'model', 'limit', 'jezyk', 'maxMinut', 'muzyka']) if (b[k] !== undefined && b[k] !== null && b[k] !== '') p[k] = b[k];
     const swiat = b.swiat ? String(b.swiat).trim() : '', pokoj = b.pokoj ? String(b.pokoj).trim() : '';
     if (!!swiat !== !!pokoj) throw blad(400, 'Świat i pokój podaje się razem (albo wcale — wtedy łańcuch wybiera sam).');
     if (swiat && (!SLOWO.test(swiat) || !SLOWO.test(pokoj))) throw blad(400, 'Świat i pokój: małe litery, cyfry i „-”.');

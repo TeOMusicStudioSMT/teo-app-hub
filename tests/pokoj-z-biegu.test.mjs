@@ -123,5 +123,5 @@ test('trasy HTTP i robota Nocnej Zmiany', async () => {
     const robota = ROBOTY['pokoj-z-biegu'];
     assert.equal(robota.sciezka, '/api/pokoj-z-biegu');
     assert.equal(robota.czekajNa, 'sondaz');
-    assert.deepEqual(robota.pola, ['silnik', 'model', 'limit', 'jezyk', 'swiat', 'pokoj']);
+    assert.deepEqual(robota.pola, ['silnik', 'model', 'limit', 'jezyk', 'muzyka', 'swiat', 'pokoj']);
 });

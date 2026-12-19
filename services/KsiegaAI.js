@@ -87,8 +87,22 @@ export function oczyscZgloszenie(c) {
         blueprint = w.blueprint;
     }
     if (bledy.length) throw blad(400, 'zgłoszenie do Księgi nie przeszło sprawdzenia', { bledy });
-    return { fakty, wpis, swiat, pokoj, eskapada, jezyk, blueprint, ziarno, uwagaBlueprintu: blueprint ? null : napis(c.uwagaBlueprintu, 300) || null };
+    return { fakty, wpis, swiat, pokoj, eskapada, jezyk, blueprint, ziarno, uwagaBlueprintu: blueprint ? null : napis(c.uwagaBlueprintu, 300) || null, muzyka: oczyscMuzyke(c.muzyka) };
 }
+
+/**
+ * 🎼 Czyste (test): brzmienie utworu sztafety z odpowiedzi Towarzysza → {tytul, opis} albo null. Nieobowiązkowe —
+ * zły kształt nie odrzuca wpisu (to tylko zamówienie muzyki dla następnego biegu, Krok M1).
+ */
+export function oczyscMuzyke(m) {
+    if (!m || typeof m !== 'object' || Array.isArray(m)) return null;
+    const opis = napis(m.opis, LIMITY.opis);
+    return opis.length >= 10 ? { tytul: napis(m.tytul, LIMITY.tytul), opis } : null;
+}
+
+/** Adres utworu z albumu sztafety (`muzyka:RooM Companion/…`) — ten sam kształt, co MUZYKA w grze. */
+export const ADRES_UTWORU = /^muzyka:[^\\:*?"<>|]{1,300}\.(mp3|ogg|wav|m4a)$/i;
+export const GLOSNOSC_UTWORU = 0.5;
 
 export function utworzKsiegeAI(cfg) {
     const katalog = cfg.katalog;
@@ -117,10 +131,10 @@ export function utworzKsiegeAI(cfg) {
             const z = oczyscZgloszenie(cialo);
             return poKolei(async () => {
                 const czas = teraz().toISOString();
-                const wpis = { id: noweId('w'), czas, ...z.fakty, ...z.wpis, swiat: z.swiat, pokoj: z.pokoj, eskapada: z.eskapada, jezyk: z.jezyk, projekt: null, uwagaBlueprintu: z.uwagaBlueprintu };
+                const wpis = { id: noweId('w'), czas, ...z.fakty, ...z.wpis, swiat: z.swiat, pokoj: z.pokoj, eskapada: z.eskapada, jezyk: z.jezyk, projekt: null, uwagaBlueprintu: z.uwagaBlueprintu, muzyka: z.muzyka, utwor: null };
                 let projekt = null;
                 if (z.blueprint) {
-                    projekt = { id: noweId('p'), czas, wpis: wpis.id, ...z.blueprint, ziarno: z.ziarno >>> 0, kod: kodBlueprintu(z.blueprint, z.ziarno), model: z.fakty.model, stan: 'czeka', pokoj: null, zbudowano: null };
+                    projekt = { id: noweId('p'), czas, wpis: wpis.id, ...z.blueprint, ziarno: z.ziarno >>> 0, kod: kodBlueprintu(z.blueprint, z.ziarno), model: z.fakty.model, stan: 'czeka', pokoj: null, zbudowano: null, muzyka: z.muzyka, utwor: null };
                     wpis.projekt = projekt.id;
                     await zapisz(pProjektow, 'projekty', [projekt, ...await czytaj(pProjektow, 'projekty')].slice(0, LIMITY.projektow));
                 }
@@ -154,6 +168,8 @@ export function utworzKsiegeAI(cfg) {
                 if (!String(manifest.autor_zmiany ?? '').startsWith(`Kreator ${p.kod}`)) throw blad(400, `manifest nie pochodzi z tego blueprintu (oczekiwano „Kreator ${p.kod}”)`);
                 // 🌐 nakładka EN (Suweren 2026-12-18): bez niej pokój w angielskiej grze stałby po polsku. Nie wyszła = pokój
                 // i tak staje (po polsku), a powód idzie w wieść — nie blokujemy ✓ tłumaczeniem.
+                // 🎼 utwór sztafety (już wygenerowany) wygrywa z muzyką, którą generator dobrał do wyglądu
+                if (p.utwor) manifest = { ...manifest, muzyka: { plik: p.utwor, glosnosc: manifest.muzyka?.glosnosc ?? GLOSNOSC_UTWORU } };
                 let nakladkaEn = null, uwagaEn = null;
                 try {
                     const bp = { tytul: p.tytul, opis: p.opis, motyw: p.motyw, mechaniki: p.mechaniki, ...(p.tytulEn ? { tytulEn: p.tytulEn } : {}), ...(p.opisEn ? { opisEn: p.opisEn } : {}) };
@@ -169,6 +185,39 @@ export function utworzKsiegeAI(cfg) {
                 await zapisz(pProjektow, 'projekty', lista);
                 await wiesc(`🔨 Zbudowany pokój z Księgi: ${p.tytul}.${uwagaEn ? ` 🌐 Bez wersji EN: ${uwagaEn}` : ''}`);
                 return { projekt: p, swiat: SWIAT_PROJEKTOW, pokoj: p.id, dist: w.dist };
+            });
+        },
+
+        /**
+         * 🎼 Utwór sztafety gotowy (NocnyBieg po biegu) → wpis i jego projekt dostają `utwor`. Projekt jeszcze czeka =
+         * `zbudowany` wpisze muzykę do manifestu; pokój już stoi = most dopisuje ją nową wersją (ta sama droga co każda
+         * zmiana pokoju: walidator, biblioteka muzyki). Pokój nie przyjął = utwór zostaje na wpisie, powód w `uwaga`.
+         */
+        ustawUtwor(wpisId, adres) {
+            if (!ADRES_UTWORU.test(String(adres ?? ''))) return Promise.reject(blad(400, `zły adres utworu „${adres}”`));
+            return poKolei(async () => {
+                const wpisy = await czytaj(pWpisow, 'wpisy');
+                const w = wpisy.find((x) => x.id === wpisId);
+                if (!w) throw blad(404, `nie ma wpisu „${wpisId}”`);
+                w.utwor = adres;
+                await zapisz(pWpisow, 'wpisy', wpisy);
+                let projekt = null, uwaga = null;
+                if (w.projekt) {
+                    const lista = await czytaj(pProjektow, 'projekty');
+                    projekt = lista.find((x) => x.id === w.projekt) ?? null;
+                    if (projekt) {
+                        projekt.utwor = adres;
+                        await zapisz(pProjektow, 'projekty', lista);
+                        if (projekt.stan === 'zbudowany' && pokoje?.pokoj && pokoje?.zapisz) {
+                            try {
+                                const b = await pokoje.pokoj(SWIAT_PROJEKTOW, projekt.pokoj);
+                                await pokoje.zapisz(SWIAT_PROJEKTOW, projekt.pokoj, { ...b.manifest, muzyka: { plik: adres, glosnosc: b.manifest.muzyka?.glosnosc ?? GLOSNOSC_UTWORU } },
+                                    { wersjaBazowa: b.wersja, autor: 'Sztafeta muzyczna', opis: '🎼 utwór sztafety z biegu' });
+                            } catch (e) { uwaga = `pokój nie przyjął muzyki: ${e.message}`; }
+                        }
+                    }
+                }
+                return { wpis: w, projekt, uwaga };
             });
         },
 
