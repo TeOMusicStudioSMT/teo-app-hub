@@ -58,6 +58,21 @@ export function oczyscBlueprint(b, ziarnoSurowe) {
     return { blueprint: zle.length ? null : bp, bledy: zle };
 }
 
+/**
+ * ♟️ ACH SQUER (A3): wynik areny Kratko-Achy — druga faza biegu Towarzysza (czyste, test). Zły kształt = brak pola
+ * (wpis i tak przechodzi: arena jest dodatkiem do faktów, nie warunkiem wpisu).
+ */
+export function oczyscArene(a) {
+    if (!a || typeof a !== 'object' || Array.isArray(a)) return null;
+    if (!['wygrana', 'porazka', 'remis'].includes(a.wynik)) return null;
+    return {
+        wynik: a.wynik, zasady: a.zasady === 'ruch' ? 'ruch' : 'adventure',
+        ziarno: calkowita(a.ziarno, 0xffffffff) ?? 0, tury: calkowita(a.tury, 1000) ?? 0,
+        cel: napis(a.cel, 60), przedmiot: napis(a.przedmiot, 120),
+        ruchyModelu: calkowita(a.ruchyModelu, 10_000) ?? 0, zapasy: calkowita(a.zapasy, 10_000) ?? 0,
+    };
+}
+
 /** Czyste (test): ciało POST z gry → {wpis, blueprint, ziarno} albo wyjątek 400 z listą błędów. */
 export function oczyscZgloszenie(c) {
     if (!c || typeof c !== 'object' || Array.isArray(c)) throw blad(400, 'zgłoszenie ma być obiektem JSON');
@@ -67,6 +82,8 @@ export function oczyscZgloszenie(c) {
         model: napis(f.model, 160), kroki: calkowita(f.kroki, 100_000), odkrycia: calkowita(f.odkrycia, 100_000), koniec: napis(f.koniec, 200),
         pokoje: Array.isArray(f.pokoje) ? f.pokoje.map((p) => napis(p, 80)).filter(Boolean).slice(0, LIMITY.pokojow) : [],
     };
+    const arena = oczyscArene(f.arena);
+    if (arena) fakty.arena = arena;
     if (!fakty.model) bledy.push('fakty.model: podpis modelu');
     if (fakty.kroki === null) bledy.push('fakty.kroki: liczba całkowita ≥ 0');
     if (fakty.odkrycia === null) bledy.push('fakty.odkrycia: liczba całkowita ≥ 0');

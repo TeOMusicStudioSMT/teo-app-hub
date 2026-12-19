@@ -8,7 +8,7 @@ import fsSync from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import express from 'express';
 import { utworzPokoje } from '../services/PokojeSwiatow.js';
-import { utworzKsiegeAI, zamontujTrasyKsiegiAI, oczyscZgloszenie, oczyscMuzyke, SWIAT_PROJEKTOW } from '../services/KsiegaAI.js';
+import { utworzKsiegeAI, zamontujTrasyKsiegiAI, oczyscZgloszenie, oczyscMuzyke, oczyscArene, SWIAT_PROJEKTOW } from '../services/KsiegaAI.js';
 
 const TU = path.dirname(fileURLToPath(import.meta.url));
 const GRA = path.resolve(TU, '..', '..', '_OtakOs_Apki', 'swiaty-katedry');
@@ -47,6 +47,14 @@ test('oczyscZgloszenie: fakty z gry, zły blueprint = 400 z powodem', () => {
     // 🌐 słowa EN: zostają, ale „angielski” z polskimi literami odpada (pokój dostanie „AI Room: …”)
     assert.equal(z.blueprint.tytulEn, 'Frost Chamber');
     assert.equal(oczyscZgloszenie(zgloszenie({ blueprint: { ...zgloszenie().blueprint, tytulEn: 'Komnata Szronu z łabędziem' } })).blueprint.tytulEn, undefined);
+});
+
+test('♟️ fakty.arena (ACH SQUER A3): wynik areny zostaje w faktach, zły kształt odpada bez psucia wpisu', () => {
+    const arena = { wynik: 'wygrana', zasady: 'adventure', ziarno: 4242, tury: 9, cel: 'Lampa Wiatru', przedmiot: 'Lampa · srebro · powietrze', ruchyModelu: 21, zapasy: 2 };
+    assert.deepEqual(oczyscZgloszenie(zgloszenie({ fakty: { ...zgloszenie().fakty, arena } })).fakty.arena, arena);
+    assert.equal(oczyscZgloszenie(zgloszenie()).fakty.arena, undefined);
+    assert.equal(oczyscZgloszenie(zgloszenie({ fakty: { ...zgloszenie().fakty, arena: { wynik: 'cud' } } })).fakty.arena, undefined);
+    assert.deepEqual(oczyscArene({ wynik: 'remis', zasady: 'x', tury: -3, cel: 'a'.repeat(99), ziarno: 'z' }), { wynik: 'remis', zasady: 'adventure', ziarno: 0, tury: 0, cel: 'a'.repeat(60), przedmiot: '', ruchyModelu: 0, zapasy: 0 });
 });
 
 test('wpis + projekt → budowa przez HTTP (generator gry) → pokój w świecie projekty-ai; drugi raz 409, cudzy manifest 400', { skip: !gra && 'brak gry obok mostu' }, async () => {
