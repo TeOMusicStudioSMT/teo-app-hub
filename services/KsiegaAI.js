@@ -66,10 +66,15 @@ export function oczyscArene(a) {
     if (!a || typeof a !== 'object' || Array.isArray(a)) return null;
     if (!['wygrana', 'porazka', 'remis'].includes(a.wynik)) return null;
     return {
-        wynik: a.wynik, zasady: a.zasady === 'ruch' ? 'ruch' : 'adventure',
+        wynik: a.wynik, zasady: a.zasady === 'ruch' || a.zasady === 'taktyczny' ? a.zasady : 'adventure',
         ziarno: calkowita(a.ziarno, 0xffffffff) ?? 0, tury: calkowita(a.tury, 1000) ?? 0,
         cel: napis(a.cel, 60), przedmiot: napis(a.przedmiot, 120),
         ruchyModelu: calkowita(a.ruchyModelu, 10_000) ?? 0, zapasy: calkowita(a.zapasy, 10_000) ?? 0,
+        // 🏅 ACH SQUER A5d — tryb taktyczny: Chwała, miejsce w rankingu, odwiedzone budowle, wzorzec ruchu (strzałki)
+        ...(a.zasady === 'taktyczny' ? {
+            chwala: calkowita(a.chwala, 1000) ?? 0, miejsce: calkowita(a.miejsce, 4) ?? 0, budowle: calkowita(a.budowle, 3) ?? 0,
+            ...(napis(a.wzorzec, 12) ? { wzorzec: napis(a.wzorzec, 12) } : {}),
+        } : {}),
     };
 }
 

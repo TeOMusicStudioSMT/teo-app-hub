@@ -54,6 +54,8 @@ test('♟️ fakty.arena (ACH SQUER A3): wynik areny zostaje w faktach, zły ksz
     assert.deepEqual(oczyscZgloszenie(zgloszenie({ fakty: { ...zgloszenie().fakty, arena } })).fakty.arena, arena);
     assert.equal(oczyscZgloszenie(zgloszenie()).fakty.arena, undefined);
     assert.equal(oczyscZgloszenie(zgloszenie({ fakty: { ...zgloszenie().fakty, arena: { wynik: 'cud' } } })).fakty.arena, undefined);
+    assert.deepEqual(oczyscArene({ wynik: 'wygrana', zasady: 'taktyczny', tury: 12, chwala: 14, miejsce: 1, budowle: 9, wzorzec: '↑ ← →', ruchyModelu: 9 }),
+        { wynik: 'wygrana', zasady: 'taktyczny', ziarno: 0, tury: 12, cel: '', przedmiot: '', ruchyModelu: 9, zapasy: 0, chwala: 14, miejsce: 1, budowle: 0, wzorzec: '↑ ← →' });
     assert.deepEqual(oczyscArene({ wynik: 'remis', zasady: 'x', tury: -3, cel: 'a'.repeat(99), ziarno: 'z' }), { wynik: 'remis', zasady: 'adventure', ziarno: 0, tury: 0, cel: 'a'.repeat(60), przedmiot: '', ruchyModelu: 0, zapasy: 0 });
 });
 
