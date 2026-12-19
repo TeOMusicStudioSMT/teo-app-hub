@@ -198,6 +198,8 @@ export const SCIEZKA_KODU_TANCA = /^\/wizytowka\/taniec\/t-[0-9a-f]{12}(\/stan|\
 /** 🎁 Odbiór bonusu GRV z metki przez Katedrę kupującego (services/KodyTanca.js, jednorazowy, podpisany). */
 export const SCIEZKA_BONUSU_GRV = /^\/wizytowka\/grv-bonus\/b-[0-9a-f]{16}$/;
 export const SCIEZKA_RINGU = /^\/wizytowka\/ring(\/r-[a-z0-9]{6,16}(\/wyjdz)?)?$/;
+/** ♟️🌐 Arena ACH SQUER B3 (services/ArenaSieciowa.js): lista pokoi (GET), meldunki graczy (POST) — w pamięci mostu, bez modeli. */
+export const SCIEZKA_ARENY = /^\/wizytowka\/arena(\/a-[a-z0-9]{6,16}(\/wyjdz)?)?$/;
 export function czyWizytowka(req) {
     // 💬 Skrzynka TOST (services/TostSiec.js): inne Katedry wrzucają tu koperty — szyfrowane, podpisane,
     // nadawca sprawdzany w rejestrze otakos.wtf. Tylko POST tej jednej ścieżki.
@@ -207,6 +209,8 @@ export function czyWizytowka(req) {
     if ((req.method === 'POST' || req.method === 'OPTIONS') && req.path === SCIEZKA_WEJSCIA) return true;
     // 💃🥊 Ring taneczny: pojedynki Mini-TeOgochi między Katedrami (otwarcie pokoju i tak tylko maszyna — sprawdza trasa).
     if (['GET', 'HEAD', 'POST', 'OPTIONS'].includes(req.method) && SCIEZKA_RINGU.test(String(req.path || ''))) return true;
+    // ♟️🌐 Arena: pokój otwiera tylko maszyna (sprawdza trasa), meldunki graczy z innych Katedr przez tunel.
+    if (['GET', 'HEAD', 'POST', 'OPTIONS'].includes(req.method) && SCIEZKA_ARENY.test(String(req.path || ''))) return true;
     // 💳 Zapłata innej Katedry za grę (services/RozliczeniaKatedr.js): zlecenie podpisane jej kluczem, sprawdzane kluczem z rejestru.
     if ((req.method === 'POST' || req.method === 'OPTIONS') && SCIEZKA_PLATNOSCI.test(String(req.path || ''))) return true;
     if ((req.method === 'POST' || req.method === 'OPTIONS') && SCIEZKA_ZAKUPU.test(String(req.path || ''))) return true;

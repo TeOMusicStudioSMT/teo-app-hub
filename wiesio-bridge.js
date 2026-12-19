@@ -112,6 +112,7 @@ import { utworzPlanGry } from './services/PlanGry.js';
 import { utworzBestiariusz } from './services/Bestiariusz.js';
 import { utworzPaczkiGier, zamontujTrasyGier, spakujKatalog } from './services/PaczkiGier.js';
 import { zamontujTrasyRingu } from './services/RingTaneczny.js';
+import { zamontujTrasyAreny } from './services/ArenaSieciowa.js';
 import { utworzBazylike } from './services/BazylikaDzwieku.js';
 import { utworzKompozytora, zamontujTrasyKompozytora } from './services/JajoKompozytora.js';
 import { rodzinyZRuchem } from './services/MiniZRuchem.js';
@@ -9750,6 +9751,9 @@ if (process.env.OTAKOS_SKLEP_MINI !== '0') setTimeout(() => SklepMini.startPetli
 // 💃🥊 Ring taneczny (services/RingTaneczny.js): pojedynki Mini-TeOgochi między Katedrami — walkę liczą gracze
 // (apka _OtakOs_Apki/taneczne-starcie), most trzyma w pamięci tylko karty, ziarno, start i ruchy {takt, skill}.
 zamontujTrasyRingu(app, { cors, nick: async () => (await Wizytowka.profil()).nick || null });
+// ♟️🌐 Arena ACH SQUER B3 (services/ArenaSieciowa.js): multiplayer ludzi — rundę liczy każdy gracz u siebie z ziarna,
+// most gospodarza jest sędzią kolejki (kto i który ruch); w pamięci, bez modeli.
+zamontujTrasyAreny(app, { cors });
 // Skrzynka TOST — publiczna (Straż: tylko ten POST), reszta /api/tost/siec/* jak inne trasy (maszyna albo tunel z kluczem — StoL)
 app.post('/api/tost/skrzynka', cors({ origin: '*' }), async (req, res) => {
     try { const w = await TostSiec.odbierz(req.body); return res.status(w.status).json({ wiadomosc: w.wiadomosc }); }
