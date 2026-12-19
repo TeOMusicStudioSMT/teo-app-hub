@@ -3,7 +3,7 @@
  * = jeden odcinek. Gra (sparowana z Katedrą) nagrywa canvas (MediaRecorder, .webm) i zapisuje `events.json`
  * (znaczniki czasu: myśli, ruchy, wyniki, model). Tu paczka ląduje w kolejce:
  *
- *   _OtakOs_Wymiar/eskapady/<id>/
+ *   _OtakOs_Wymiar/eskapady/<etap>/<id>/   (📁 etap = ETAPY_ESKAPADY; dawne odcinki w korzeniu są czytane i przenoszone)
  *     paczka.json   — stan i metadane (pokój, model, ciało, długość, pliki, kolejka dalszych etapów)
  *     nagranie.webm — obraz biegu (bez dźwięku: komentarz dokłada Zebra Studio w R2)
  *     events.json   — scenariusz dla komentarza (R2) i auto-montażu (R2/R3)
@@ -11,9 +11,16 @@
  * Kolejka `paczka.kolejka`: zebra / montaz / impresariat = 'czeka'. R1 tylko KŁADZIE paczkę — niczego nie
  * komentuje, nie montuje ani nie publikuje (to R2 i R3). Trasy są tylko przy maszynie (StrazMostu,
  * SCIEZKI_TYLKO_LOKALNE '/api/eskapady'): nagranie biegu nie przychodzi z tunelu.
+ *
+ * 📁 Podkatalogi etapów (Suweren 2026-12-19: „projekty w tym katalogu migrowały do podkatalogów w zależności od etapu
+ * produkcji jak i publikacji na YT i teostory.studio”): KATALOG odcinka mówi, gdzie jest w produkcji. Tu tylko
+ * znajdujemy odcinek, gdziekolwiek leży (`dir`), i przenosimy go (`przenies`) w tej samej kolejce co zmiany paczki.
+ * O etapie decyduje EskapadyZebra (`etapEskapady` — zna stan publikacji z Izby). Nowy odcinek ląduje w `01-nagrywane`.
+ * Ścieżki do odcinka nikt nie zapisuje (paczka trzyma nazwy plików, filmy montażu leżą w katalogu montaży), więc
+ * przeniesienie niczego nie zrywa. Windows nie przeniesie katalogu z otwartym plikiem — wtedy zostaje na następny raz.
  */
 import path from 'node:path';
-import { promises as fs, createWriteStream } from 'node:fs';
+import fsSync, { promises as fs, createWriteStream } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 
 export const ID_ESKAPADY = /^esk-[0-9]{8}-[0-9]{6}-[a-z0-9-]{1,48}-[a-f0-9]{6}$/;
@@ -21,6 +28,20 @@ const SLOWO = /^[a-z0-9][a-z0-9-]{0,47}$/;
 export const MAX_NAGRANIA_MB = 600;
 export const MAX_ZDARZEN = 5000;
 const TYPY_ZDARZEN = new Set(['start', 'mysli', 'ruch', 'wynik', 'pauza', 'wznowienie', 'odkrycie', 'koniec', 'wyjscie', 'stop', 'notatka']);
+
+/** 📁 Etapy = podkatalogi `eskapady/` w kolejności produkcji. */
+export const ETAPY_ESKAPADY = [
+    { katalog: '00-porzucone', nazwa: '✕ Porzucone' },
+    { katalog: '01-nagrywane', nazwa: '⏺ Nagrywane' },
+    { katalog: '02-surowe', nazwa: '🎞️ Surowe — czekają na komentarz' },
+    { katalog: '03-zmontowane', nazwa: '🦓 Skomentowane i zmontowane (Short)' },
+    { katalog: '04-pelne', nazwa: '🎬 Pełne nagranie gotowe' },
+    { katalog: '05-izba', nazwa: '📥 W drodze na YouTube (Izba, wysyłka)' },
+    { katalog: '06-youtube', nazwa: '📺 Na YouTube' },
+    { katalog: '07-teostory', nazwa: '🎟️ Na teostory.studio' },
+];
+const KATALOGI_ETAPOW = new Set(ETAPY_ESKAPADY.map((e) => e.katalog));
+const NOWY = '01-nagrywane';
 
 const tekst = (v, max) => (typeof v === 'string' ? v.slice(0, max) : '');
 
@@ -64,8 +85,19 @@ export const PORZUCONA_PO_MS = 6 * 60 * 60 * 1000;
 
 export function utworzEskapady({ katalog, teraz = () => new Date(), szyna = null }) {
     const KAT = path.join(katalog, 'eskapady');
-    const dir = (id) => { if (!ID_ESKAPADY.test(String(id))) throw new Error('Złe id eskapady.'); return path.join(KAT, id); };
-    const surowa = async (id) => { try { return JSON.parse(await fs.readFile(path.join(dir(id), 'paczka.json'), 'utf8')); } catch (e) { if (e.message === 'Złe id eskapady.') throw e; throw new Error(`Nie ma eskapady ${id}.`); } };
+    /** id → podkatalog etapu ('' = dawny korzeń). Pamięć tylko przyspiesza: gdy katalogu tam nie ma, szukamy od nowa. */
+    const polozenie = new Map();
+    const szukaj = (id) => {
+        for (const k of ['', ...KATALOGI_ETAPOW]) if (fsSync.existsSync(path.join(KAT, k, id, 'paczka.json'))) { polozenie.set(id, k); return k; }
+        return null;
+    };
+    const dir = (id) => {
+        if (!ID_ESKAPADY.test(String(id))) throw new Error('Złe id eskapady.');
+        const k = polozenie.has(id) && fsSync.existsSync(path.join(KAT, polozenie.get(id), id)) ? polozenie.get(id) : szukaj(id);
+        return path.join(KAT, k ?? NOWY, id);
+    };
+    const folder = (id) => { dir(id); return polozenie.get(id) ?? null; };
+    const surowa = async (id) => { try { return { ...JSON.parse(await fs.readFile(path.join(dir(id), 'paczka.json'), 'utf8')), folder: folder(id) }; } catch (e) { if (e.message === 'Złe id eskapady.') throw e; throw new Error(`Nie ma eskapady ${id}.`); } };
     /** Odczyt z prawdą o duchach: „nagrywa” bez nagrania dłużej niż odcinek może trwać → porzucona (zapisane, z powodem). */
     const czytaj = async (id) => {
         const p = await surowa(id);
@@ -76,7 +108,13 @@ export function utworzEskapady({ katalog, teraz = () => new Date(), szyna = null
         }
         return p;
     };
-    const zapisz = async (p) => { const plik = path.join(dir(p.id), 'paczka.json'); await fs.writeFile(`${plik}.tmp`, JSON.stringify(p, null, 2)); await fs.rename(`${plik}.tmp`, plik); return p; };
+    const zapisz = async (p) => {
+        const plik = path.join(dir(p.id), 'paczka.json');
+        const { folder: _f, ...naDysk } = p;   // 📁 położenie wynika z katalogu, nie z paczki
+        await fs.writeFile(`${plik}.tmp`, JSON.stringify(naDysk, null, 2)); await fs.rename(`${plik}.tmp`, plik);
+        p.folder = folder(p.id);
+        return p;
+    };
     let kolejkaZmian = Promise.resolve();
     const wiesc = (tresc) => szyna?.nadaj?.({ agent: 'impresario', rodzaj: 'praca', tresc })?.catch?.(() => {});
     /** Gotowa = jest i nagranie, i scenariusz. */
@@ -95,7 +133,8 @@ export function utworzEskapady({ katalog, teraz = () => new Date(), szyna = null
             const pokoj = SLOWO.test(o.pokoj ?? '') ? o.pokoj : 'pokoj';
             const stempel = d.toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15);
             const id = `esk-${stempel}-${pokoj.slice(0, 48)}-${randomBytes(3).toString('hex')}`;
-            await fs.mkdir(dir(id), { recursive: true });
+            await fs.mkdir(path.join(KAT, NOWY, id), { recursive: true });
+            polozenie.set(id, NOWY);
             const p = {
                 id, stan: 'nagrywa', utworzono: d.toISOString(),
                 swiat: SLOWO.test(o.swiat ?? '') ? o.swiat : '', pokoj, nazwaPokoju: tekst(o.nazwaPokoju, 120),
@@ -149,10 +188,37 @@ export function utworzEskapady({ katalog, teraz = () => new Date(), szyna = null
             kolejkaZmian = w.catch(() => {});
             return w;
         },
+        /**
+         * 📁 Przenosi odcinek do podkatalogu etapu (w kolejce zmian — nic nie pisze do paczki w trakcie).
+         * → { z, na, przeniesiono }; katalog z otwartym plikiem (Windows: EPERM/EBUSY/EACCES) = przeniesiono false + powod.
+         */
+        przenies(id, etap) {
+            if (!KATALOGI_ETAPOW.has(etap)) return Promise.reject(new Error(`Nieznany etap: ${etap}.`));
+            const zrob = async () => {
+                const z = dir(id), skad = polozenie.get(id) ?? null;
+                if (!fsSync.existsSync(path.join(z, 'paczka.json'))) throw new Error(`Nie ma eskapady ${id}.`);
+                if (skad === etap) return { z: skad, na: etap, przeniesiono: false };
+                const cel = path.join(KAT, etap, id);
+                if (fsSync.existsSync(cel)) throw new Error(`W ${etap} już leży katalog ${id} — nie nadpisuję.`);
+                await fs.mkdir(path.join(KAT, etap), { recursive: true });
+                try { await fs.rename(z, cel); } catch (e) {
+                    if (['EPERM', 'EBUSY', 'EACCES'].includes(e.code)) return { z: skad, na: etap, przeniesiono: false, powod: `plik odcinka otwarty (${e.code}) — spróbuję później` };
+                    throw e;
+                }
+                polozenie.set(id, etap);
+                return { z: skad, na: etap, przeniesiono: true };
+            };
+            const w = kolejkaZmian.then(zrob, zrob);
+            kolejkaZmian = w.catch(() => {});
+            return w;
+        },
         async lista() {
-            const ids = await fs.readdir(KAT).catch(() => []);
+            const ids = [];
+            for (const k of ['', ...KATALOGI_ETAPOW]) {
+                for (const x of await fs.readdir(path.join(KAT, k)).catch(() => [])) if (ID_ESKAPADY.test(x) && !ids.includes(x)) ids.push(x);
+            }
             const w = [];
-            for (const id of ids.filter((x) => ID_ESKAPADY.test(x))) { try { w.push(await czytaj(id)); } catch { /* uszkodzona — pomijamy */ } }
+            for (const id of ids) { try { w.push(await czytaj(id)); } catch { /* uszkodzona — pomijamy */ } }
             return w.sort((a, b) => String(b.utworzono).localeCompare(String(a.utworzono)));
         },
     };
@@ -172,4 +238,4 @@ export function zamontujTrasyEskapad(app, E, { maxNagraniaMb = MAX_NAGRANIA_MB }
     app.put('/api/eskapady/:id/zdarzenia', (req, res) => odp(res, E.zdarzenia(req.params.id, req.body).then((paczka) => ({ paczka }))));
 }
 
-export default { utworzEskapady, zamontujTrasyEskapad, oczyscZdarzenia, ID_ESKAPADY };
+export default { utworzEskapady, zamontujTrasyEskapad, oczyscZdarzenia, ID_ESKAPADY, ETAPY_ESKAPADY };

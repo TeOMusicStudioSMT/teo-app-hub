@@ -26,6 +26,7 @@ import { liczbyPozaFaktami, bezpNazwa, glosKwestii } from './OdcinkiStudia.js';
 import { CZCIONKI, zawin } from './PowitanieDnia.js';
 import { czystyNapis } from './Formaty.js';
 import { filtrSpawania, zestawKlockow } from './Spawacz.js';
+import { ETAPY_ESKAPADY } from './Eskapady.js';
 
 export const PROJEKT = 'eskapady-ai';
 export const MAX_MOMENTOW = 8;
@@ -497,7 +498,9 @@ export function ksiegaEskapady(p, { youtube, kadry = [], sekundy = null, portret
         pages: strony,
         opodysk: { tytul: `${en ? 'AI Escapade' : 'Eskapada AI'} · ${pokoj}`, media: [], film: { youtube, sekundy },
             // 🎮 „Zagraj w ten pokój” w Księdze: gra pod /apki/swiaty-katedry/ Katedry autora, tryb ksiega-solo (tylko ten pokój, jako człowiek)
-            ...(/^[a-z0-9-]{1,60}$/.test(String(p.swiat ?? '')) && /^[a-z0-9-]{1,60}$/.test(String(p.pokoj ?? '')) ? { gra: { swiat: p.swiat, pokoj: p.pokoj, tryb: 'ksiega-solo' } } : {}) },
+            // 🧍 `cialo` = ciało Towarzysza z TEGO biegu — czytelnik gra nim, nie wybiera innego (Suweren 2026-12-19: „trzymać się historii”)
+            ...(/^[a-z0-9-]{1,60}$/.test(String(p.swiat ?? '')) && /^[a-z0-9-]{1,60}$/.test(String(p.pokoj ?? ''))
+                ? { gra: { swiat: p.swiat, pokoj: p.pokoj, tryb: 'ksiega-solo', ...(/^[a-z0-9-]{1,40}$/.test(String(p.cialo ?? '')) ? { cialo: p.cialo } : {}) } } : {}) },
     };
 }
 
@@ -521,6 +524,22 @@ const kolorProwadzacego = (k) => {
  *   mow?: (o: { tekst: string, glos: string, jezyk: string }) => Promise<{ audio: Buffer, ext: string }>,
  *   ffmpeg?: string, szyna?: any, teraz?: () => number, czcionki?: string[] }} o
  */
+/**
+ * 📁 Etap odcinka z FAKTÓW (Suweren 2026-12-19: podkatalogi wg produkcji i publikacji) — czyste (test).
+ * `p` z publikacją świeżą z Izby (`zPublikacja`). Odrzucona / błędna publikacja wraca do „pełne gotowe”.
+ */
+export function etapEskapady(p) {
+    if (p.stan === 'porzucona') return '00-porzucone';
+    if (p.stan !== 'gotowa') return '01-nagrywane';
+    if (p.teostory?.id) return '07-teostory';
+    const pub = p.pelne?.publikacja;
+    if (pub?.url || ['prywatna', 'opublikowana'].includes(pub?.etap)) return '06-youtube';
+    if (pub && !['odrzucona', 'blad'].includes(pub.etap)) return '05-izba';
+    if (p.pelne?.stan === 'gotowe') return '04-pelne';
+    if (p.zebra?.stan === 'gotowe') return '03-zmontowane';
+    return '02-surowe';
+}
+
 export function utworzEskapadyZebry(o) {
     const cfg = { ffmpeg: 'ffmpeg', teraz: () => Date.now(), modelDla: async () => null, czcionki: CZCIONKI, katalogKlockow: path.join(process.cwd(), '_OtakOs_Klocki'), oprawa: true, ...o };
     const E = cfg.eskapady;
@@ -894,8 +913,20 @@ export function utworzEskapadyZebry(o) {
 
     async function lista() {
         const out = [];
-        for (const p of await E.lista()) out.push(await zPublikacja(p.zebra?.stan === 'robi' || p.pelne?.stan === 'robi' ? await paczka(p.id) : p));
+        for (const p of await E.lista()) out.push(await uporzadkuj(await zPublikacja(p.zebra?.stan === 'robi' || p.pelne?.stan === 'robi' ? await paczka(p.id) : p)));
         return out;
+    }
+
+    /**
+     * 📁 Odcinek do katalogu swojego etapu. Nie rusza tego, co się robi (ffmpeg pisze w `praca/`), ani gdy `E` nie umie
+     * przenosić (stary serwis w testach). Odpowiedź niesie `folder` po przeniesieniu.
+     */
+    async function uporzadkuj(p) {
+        const etap = etapEskapady(p);
+        if (!E.przenies || p.folder === etap || wRobocie.has(p.id) || p.zebra?.stan === 'robi' || p.pelne?.stan === 'robi') return { ...p, etap };
+        const w = await E.przenies(p.id, etap).catch((e) => ({ przeniesiono: false, powod: e.message }));
+        if (w.przeniesiono && p.folder) nadaj(`📁 „${p.nazwaPokoju || p.pokoj}” → ${etap}`);
+        return { ...p, etap, folder: w.przeniesiono ? etap : p.folder };
     }
 
     function plikPelnego(p) {
@@ -914,6 +945,7 @@ export function zamontujTrasyEskapadZebry(app, Z) {
     const odp = (res, p) => p.then((w) => res.json({ success: true, ...w })).catch((e) => res.status(/^Nie ma eskapady/.test(e.message) ? 404 : 400).json({ success: false, message: e.message }));
     app.get('/api/eskapady-zebra', (_req, res) => odp(res, (async () => ({
         prowadzacy: PROWADZACY.map((k) => ({ id: k, imie: NARRATORZY[k].imie, emoji: NARRATORZY[k].emoji })),
+        etapy: ETAPY_ESKAPADY,
         formaty: FORMATY, eskapady: await Z.lista(),
     }))()));
     app.get('/api/eskapady-zebra/ustawienia', (_req, res) => odp(res, Z.ustawienia()));
@@ -931,4 +963,4 @@ export function zamontujTrasyEskapadZebry(app, Z) {
     });
 }
 
-export default { idPlaylisty, tytulOdcinka, numeracjaOdcinka, ksiegaEskapady, argumentyPelnego, kontekstPelnego, argumentyKlocka, argumentyOprawy, tekstyOprawy, utworzEskapadyZebry, zamontujTrasyEskapadZebry, momentyBiegu, planMontazu, odczytajKomentarz, promptKomentarza, kwestieKomentarza };
+export default { etapEskapady, idPlaylisty, tytulOdcinka, numeracjaOdcinka, ksiegaEskapady, argumentyPelnego, kontekstPelnego, argumentyKlocka, argumentyOprawy, tekstyOprawy, utworzEskapadyZebry, zamontujTrasyEskapadZebry, momentyBiegu, planMontazu, odczytajKomentarz, promptKomentarza, kwestieKomentarza };

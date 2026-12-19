@@ -6,7 +6,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { promises as fs } from 'node:fs';
 import express from 'express';
-import { utworzEskapady, zamontujTrasyEskapad, oczyscZdarzenia, ID_ESKAPADY } from '../services/Eskapady.js';
+import { utworzEskapady, zamontujTrasyEskapad, oczyscZdarzenia, ID_ESKAPADY, ETAPY_ESKAPADY } from '../services/Eskapady.js';
+import { etapEskapady } from '../services/EskapadyZebra.js';
 import { SCIEZKI_TYLKO_LOKALNE } from '../services/StrazMostu.js';
 
 const zdarzeniaBiegu = () => ({
@@ -55,7 +56,7 @@ test('pełna droga: załóż → nagranie (strumień) → events.json → paczka
         assert.deepEqual(r3.paczka.kolejka, { zebra: 'czeka', montaz: 'czeka', impresariat: 'czeka' });
         assert.equal(r3.paczka.wynik.powod, 'wyjscie');
 
-        const dir = path.join(p.katalog, 'eskapady', id);
+        const dir = path.join(p.katalog, 'eskapady', '01-nagrywane', id);   // 📁 nowy odcinek w katalogu etapu
         assert.deepEqual((await fs.readdir(dir)).sort(), ['events.json', 'nagranie.webm', 'paczka.json']);
         assert.equal((await fs.readFile(path.join(dir, 'nagranie.webm'))).equals(webm), true, 'plik bajt w bajt');
         const ev = JSON.parse(await fs.readFile(path.join(dir, 'events.json'), 'utf8'));
@@ -79,7 +80,7 @@ test('odmowy: zły typ, za duże, puste, złe id, nieznana eskapada, śmieci w e
         assert.equal((await put('esk-20261216-130000-x-abcdef/zdarzenia', 'application/json', JSON.stringify(zdarzeniaBiegu()))).status, 404);
         const zle = zdarzeniaBiegu(); zle.zdarzenia.push({ t: 5, typ: 'wynik' });
         assert.equal((await put(`${paczka.id}/zdarzenia`, 'application/json', JSON.stringify(zle))).status, 400, 'czas się cofa');
-        assert.deepEqual((await fs.readdir(path.join(p.katalog, 'eskapady', paczka.id))).sort(), ['paczka.json'], 'po odmowach nic nie zostało (bez .tmp)');
+        assert.deepEqual((await fs.readdir(path.join(p.katalog, 'eskapady', '01-nagrywane', paczka.id))).sort(), ['paczka.json'], 'po odmowach nic nie zostało (bez .tmp)');
     } finally { await p.koniec(); }
 });
 
@@ -114,10 +115,55 @@ test('duch: odcinek bez nagrania po 6 h = porzucona (z powodem), nagranie już n
         const p = await E.paczka(duch.id);
         assert.equal(p.stan, 'porzucona');
         assert.match(p.powod, /nie dotarło/);
-        assert.equal(JSON.parse(await fs.readFile(path.join(katalog, 'eskapady', duch.id, 'paczka.json'), 'utf8')).stan, 'porzucona', 'zapisane na dysku');
+        assert.equal(JSON.parse(await fs.readFile(path.join(katalog, 'eskapady', '01-nagrywane', duch.id, 'paczka.json'), 'utf8')).stan, 'porzucona', 'zapisane na dysku');
         const { Readable } = await import('node:stream');
         await assert.rejects(E.nagranie(duch.id, Readable.from([Buffer.alloc(4000)]), { typ: 'video/webm' }), /porzucona/);
         assert.deepEqual((await E.lista()).map((x) => x.stan).sort(), ['porzucona', 'porzucona'], 'drugi też minął 6 h bez nagrania');
         void zywy;
     } finally { await fs.rm(katalog, { recursive: true, force: true }); }
+});
+
+test('📁 podkatalogi etapów: nowy w 01, dawny z korzenia czytany i przeniesiony, pliki nietknięte, paczka bez pola folder', async () => {
+    const katalog = await fs.mkdtemp(path.join(os.tmpdir(), 'eskapady-etapy-'));
+    try {
+        const E = utworzEskapady({ katalog });
+        const nowy = await E.zaloz({ pokoj: 'karczma' });
+        assert.equal(nowy.folder, '01-nagrywane');
+        // dawny odcinek leży w korzeniu eskapady/ (sprzed podkatalogów)
+        const stary = 'esk-20261216-200732-karczma-22e64d';
+        await fs.mkdir(path.join(katalog, 'eskapady', stary), { recursive: true });
+        await fs.writeFile(path.join(katalog, 'eskapady', stary, 'paczka.json'), JSON.stringify({ id: stary, stan: 'gotowa', utworzono: '2026-12-16T20:07:32Z', pokoj: 'karczma', pliki: { nagranie: { plik: 'nagranie.webm' } }, kolejka: {} }));
+        await fs.writeFile(path.join(katalog, 'eskapady', stary, 'nagranie.webm'), 'obraz');
+        const l = await E.lista();
+        assert.equal(l.length, 2);
+        assert.equal(l.find((x) => x.id === stary).folder, '', 'z korzenia');
+        const w = await E.przenies(stary, '06-youtube');
+        assert.deepEqual(w, { z: '', na: '06-youtube', przeniesiono: true });
+        assert.equal(await fs.readFile(path.join(katalog, 'eskapady', '06-youtube', stary, 'nagranie.webm'), 'utf8'), 'obraz');
+        assert.equal(E.plik(stary, 'nagranie.webm'), path.join(katalog, 'eskapady', '06-youtube', stary, 'nagranie.webm'), 'plik() idzie za odcinkiem');
+        await E.zmien(stary, (q) => { q.teostory = { id: 'x' }; });
+        const naDysku = JSON.parse(await fs.readFile(path.join(katalog, 'eskapady', '06-youtube', stary, 'paczka.json'), 'utf8'));
+        assert.equal(naDysku.teostory.id, 'x');
+        assert.equal('folder' in naDysku, false, 'położenie wynika z katalogu, nie z paczki');
+        assert.deepEqual(await E.przenies(stary, '06-youtube'), { z: '06-youtube', na: '06-youtube', przeniesiono: false });
+        await assert.rejects(E.przenies(stary, '99-nie-ma'), /Nieznany etap/);
+        // drugi obiekt (świeży proces mostu) znajduje go bez pamięci
+        assert.equal((await utworzEskapady({ katalog }).paczka(stary)).folder, '06-youtube');
+        assert.equal(ETAPY_ESKAPADY.length, 8);
+    } finally { await fs.rm(katalog, { recursive: true, force: true }); }
+});
+
+test('📁 etapEskapady: z faktów paczki i publikacji', () => {
+    const g = (x) => etapEskapady({ stan: 'gotowa', ...x });
+    assert.equal(etapEskapady({ stan: 'porzucona' }), '00-porzucone');
+    assert.equal(etapEskapady({ stan: 'nagrywa' }), '01-nagrywane');
+    assert.equal(g({}), '02-surowe');
+    assert.equal(g({ zebra: { stan: 'blad' } }), '02-surowe');
+    assert.equal(g({ zebra: { stan: 'gotowe' } }), '03-zmontowane');
+    assert.equal(g({ zebra: { stan: 'gotowe' }, pelne: { stan: 'gotowe' } }), '04-pelne');
+    assert.equal(g({ pelne: { stan: 'gotowe', publikacja: { etap: 'do_akceptacji' } } }), '05-izba');
+    assert.equal(g({ pelne: { stan: 'gotowe', publikacja: { etap: 'odrzucona' } } }), '04-pelne', 'odrzucona wraca');
+    assert.equal(g({ pelne: { stan: 'gotowe', publikacja: { etap: 'opublikowana', url: 'https://youtu.be/x' } } }), '06-youtube');
+    assert.equal(g({ pelne: { stan: 'gotowe', publikacja: { etap: 'prywatna' } } }), '06-youtube');
+    assert.equal(g({ pelne: { publikacja: { url: 'u' } }, teostory: { id: 'k' } }), '07-teostory');
 });

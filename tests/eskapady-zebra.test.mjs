@@ -369,7 +369,7 @@ test('teostory (K2c): eskapada w Wypożyczalni — kadry, Sala Kinowa za wypoży
         assert.ok(b.characters.filter((c) => ['zebra', 'lew', 'lampart', 'byk'].includes(c.id)).every((c) => /^\/wizytowka\/teostory\/.+\/obraz\//.test(c.avatarCutoutUrl)), 'portret prowadzącego jako plik księgi');
         assert.ok(b.characters.some((c) => c.avatarCutoutUrl), 'co najmniej jeden portret');
         // 🎞️ nakładka Sali Kinowej: myśli, karty, komentarz — czasy filmu (wstęp oprawy 2,5 s)
-        assert.deepEqual(b.opodysk.gra, { swiat: 'one-jo-puso', pokoj: 'mini-katedra', tryb: 'ksiega-solo' });
+        assert.deepEqual(b.opodysk.gra, { swiat: 'one-jo-puso', pokoj: 'mini-katedra', tryb: 'ksiega-solo', cialo: 'ziemiak' });   // 🧍 czytelnik gra ciałem Towarzysza z biegu
         const nk = b.opodysk.nakladka;
         assert.equal(nk.przesuniecie, 2.5);
         assert.deepEqual(nk.mysli.map((m) => m.tekst), ['Zobaczę, co mówi ołtarz.']);
