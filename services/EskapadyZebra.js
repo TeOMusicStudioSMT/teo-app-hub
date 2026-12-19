@@ -905,17 +905,18 @@ export function utworzEskapadyZebry(o) {
     }
 
     /**
-     * 📋 Ustawienia serii — `zebra-ustawienia.json` obok paczek eskapad: `playlista` (seria PL) i `playlistaEn` (seria EN).
-     * Zapis zmienia tylko podane pole. Odcinek EN bez playlisty EN nie idzie na polską (null = żadna playlista).
+     * 📋 Ustawienia serii — `zebra-ustawienia.json` obok paczek eskapad: `playlista` (seria PL), `playlistaEn` (seria EN)
+     * i `playlistaOgolna` (wszystkie odcinki, oba języki). Zapis zmienia tylko podane pole. Odcinek EN bez playlisty EN
+     * nie idzie na polską — tylko na ogólną, jeśli jest.
      */
     const plikUstawien = () => path.join(E.katalog, 'zebra-ustawienia.json');
     async function ustawienia() {
         const u = await fs.readFile(plikUstawien(), 'utf8').then((t) => JSON.parse(t), () => ({}));
-        return { playlista: idPlaylisty(u.playlista), playlistaEn: idPlaylisty(u.playlistaEn) };
+        return { playlista: idPlaylisty(u.playlista), playlistaEn: idPlaylisty(u.playlistaEn), playlistaOgolna: idPlaylisty(u.playlistaOgolna) };
     }
     async function ustaw(b = {}) {
         const u = await ustawienia();
-        for (const k of ['playlista', 'playlistaEn']) {
+        for (const k of ['playlista', 'playlistaEn', 'playlistaOgolna']) {
             if (!(k in b)) continue;
             const pusta = b[k] === null || String(b[k] ?? '').trim() === '';
             const id = pusta ? null : idPlaylisty(b[k]);
@@ -930,6 +931,11 @@ export function utworzEskapadyZebry(o) {
     async function playlistaSerii(jezyk) {
         const u = await ustawienia();
         return (jezyk === 'en' ? u.playlistaEn : u.playlista) ?? null;
+    }
+    /** 📋 Wszystkie playlisty odcinka: języka, potem ogólna (bez powtórzeń). */
+    async function playlistyOdcinka(jezyk) {
+        const u = await ustawienia();
+        return [...new Set([await playlistaSerii(jezyk), u.playlistaOgolna].filter(Boolean))];
     }
 
     async function lista() {
@@ -959,7 +965,7 @@ export function utworzEskapadyZebry(o) {
         return f?.plik && fsSync.existsSync(f.plik) ? f.plik : null;
     }
 
-    return { zlec, popraw, pelne, doYouTube, naTeostory, ustawienia, ustaw, playlistaSerii, paczka, lista, plikFilmu, plikPelnego, wRobocie, czekaj: () => kolejka };
+    return { zlec, popraw, pelne, doYouTube, naTeostory, ustawienia, ustaw, playlistaSerii, playlistyOdcinka, paczka, lista, plikFilmu, plikPelnego, wRobocie, czekaj: () => kolejka };
 }
 
 export function zamontujTrasyEskapadZebry(app, Z) {

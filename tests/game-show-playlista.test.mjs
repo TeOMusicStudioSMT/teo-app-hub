@@ -87,6 +87,29 @@ test('publikacja: po wysłaniu sama na playlistę projektu (inny kanał = pomini
     assert.equal((await P.kanalProjektu(PROJEKT)).zapamietany, 'UC1');
 });
 
+test('📋 kilka playlist naraz (Eskapady: seria języka + ogólna): każda dopisana, wynik w playlisty, powtórzenia raz', async () => {
+    const kat = tmp('pub2');
+    const plik = path.join(kat, 'eskapada_en_1.mp4');
+    fs.writeFileSync(plik, 'x');
+    const dodane = [], kolejka = [];
+    const P = utworzPublikacje({
+        katalog: kat,
+        pisz: async () => ({ tekst: 'TYTUŁ: AI Escapade\nOPIS:\nRun.\nTAGI: ai', silnik: 'atrapa' }),
+        impresariat: { enqueuePublication: async () => { const j = { id: 'job1', status: 'COMPLETE', youtubeVideoId: 'Ccccccccccc' }; kolejka.push(j); return j; }, getQueue: async () => kolejka },
+        statusFilmu: async (id) => ({ id, istnieje: true, widocznosc: 'unlisted' }),
+        kanaly: async () => ({ domyslny: 'UC1', kanaly: [{ id: 'UC1', nazwa: 'TeO' }] }),
+        naWystawe: async () => {}, gotowyYouTube: async () => true,
+        playlistaDla: async () => [{ id: 'PLMOGJWifzUWk', kanalId: null }, { id: 'PLZgRu8G1cgPs', kanalId: null }, { id: 'PLZgRu8G1cgPs', kanalId: null }],
+        dodajDoPlaylisty: async (v, pl) => { if (pl === 'PLZgRu8G1cgPs' && !dodane.length) throw new Error('nie'); dodane.push([v, pl]); return { dodano: true }; },
+    });
+    const p = await P.przygotuj({ plik, nazwa: 'AI Escapade', zrodlo: { projekt: 'eskapady-ai' }, jezyk: 'en' });
+    await P.zatwierdz(p.id);
+    const a = (await P.sprawdz()).find((x) => x.id === p.id);
+    assert.deepEqual(dodane, [['Ccccccccccc', 'PLMOGJWifzUWk'], ['Ccccccccccc', 'PLZgRu8G1cgPs']], 'obie, ogólna raz');
+    assert.equal(a.playlista.id, 'PLMOGJWifzUWk');
+    assert.deepEqual(a.playlisty.map((x) => [x.id, x.stan]), [['PLMOGJWifzUWk', 'dodana'], ['PLZgRu8G1cgPs', 'dodana']]);
+});
+
 test('Game Show: playlista w ustawieniach (zmiana jednego pola nie kasuje innych) → pole `gameShow` wizytówki', async () => {
     const kat = tmp('ust');
     const GS = utworzGameShow({ katalog: kat, katalogMontazy: async () => kat, katalogNagran: async () => kat, choreografie: { wczytaj: async () => ({}) }, tancerz: async () => ({}), opisz: async () => ({}), spawaj: async () => ({}),

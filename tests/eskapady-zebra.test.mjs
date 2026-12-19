@@ -420,15 +420,19 @@ test('seria na YouTube: playlista, numer odcinka, podejście i tytuł z faktów'
     const katalog = await fs.mkdtemp(path.join(os.tmpdir(), 'eskapady-zebra6-'));
     try {
         const Z = utworzEskapadyZebry({ eskapady: utworzEskapady({ katalog }), katalogMontazy: async () => katalog, chat: atrapaModelu().chat, ffmpeg: ffmpegPath });
-        assert.deepEqual(await Z.ustawienia(), { playlista: null, playlistaEn: null });
+        assert.deepEqual(await Z.ustawienia(), { playlista: null, playlistaEn: null, playlistaOgolna: null });
         await assert.rejects(Z.ustaw({ playlista: 'https://www.youtube.com/watch?v=abc' }), /playlistę YouTube/);
-        assert.deepEqual(await Z.ustaw({ playlista: `https://www.youtube.com/playlist?list=${pelne}` }), { playlista: pelne, playlistaEn: null });
-        assert.deepEqual(await Z.ustawienia(), { playlista: pelne, playlistaEn: null });
+        assert.deepEqual(await Z.ustaw({ playlista: `https://www.youtube.com/playlist?list=${pelne}` }), { playlista: pelne, playlistaEn: null, playlistaOgolna: null });
+        assert.deepEqual(await Z.ustawienia(), { playlista: pelne, playlistaEn: null, playlistaOgolna: null });
         // 🌍 seria EN: osobne pole, zapis jednego nie rusza drugiego; odcinek EN bez playlisty EN nie idzie na polską
         assert.equal(await Z.playlistaSerii('en'), null, 'EN bez własnej playlisty = żadna');
-        assert.deepEqual(await Z.ustaw({ playlistaEn: 'PLZgRu8G1cgEn' }), { playlista: pelne, playlistaEn: 'PLZgRu8G1cgEn' });
+        assert.deepEqual(await Z.ustaw({ playlistaEn: 'PLZgRu8G1cgEn' }), { playlista: pelne, playlistaEn: 'PLZgRu8G1cgEn', playlistaOgolna: null });
         assert.equal(await Z.playlistaSerii('en'), 'PLZgRu8G1cgEn');
         assert.equal(await Z.playlistaSerii('pl'), pelne);
-        assert.deepEqual(await Z.ustaw({ playlista: '' }), { playlista: null, playlistaEn: 'PLZgRu8G1cgEn' });
+        await Z.ustaw({ playlistaOgolna: 'PLZgRu8G1cgPs' });
+        assert.deepEqual(await Z.playlistyOdcinka('en'), ['PLZgRu8G1cgEn', 'PLZgRu8G1cgPs'], 'język + ogólna');
+        assert.deepEqual(await Z.playlistyOdcinka('pl'), [pelne, 'PLZgRu8G1cgPs']);
+        await Z.ustaw({ playlistaOgolna: null });
+        assert.deepEqual(await Z.ustaw({ playlista: '' }), { playlista: null, playlistaEn: 'PLZgRu8G1cgEn', playlistaOgolna: null });
     } finally { await fs.rm(katalog, { recursive: true, force: true }); }
 });

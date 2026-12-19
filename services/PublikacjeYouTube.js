@@ -104,7 +104,7 @@ export function stopkaEkosystemu(jezyk = 'pl', zrodlo = null) {
  *   statusFilmu:(id:string, kanalId?:string|null)=>Promise<{istnieje:boolean, widocznosc?:string}>,
  *   kanaly?:()=>Promise<{ domyslny:string|null, kanaly:{id:string,nazwa:string}[] }>,
  *   naWystawe:(filmId:string, url:string)=>Promise<any>, gotowyYouTube:()=>Promise<boolean>,
- *   playlistaDla?:(p:object)=>Promise<{id:string, kanalId?:string|null}|null>, kanalyProgramu?:(p:object)=>Promise<string[]>, dodajDoPlaylisty?:(videoId:string, playlistId:string, kanalId:string|null)=>Promise<{dodano:boolean, juzByl?:boolean}>,
+ *   playlistaDla?:(p:object)=>Promise<{id:string, kanalId?:string|null}|Array<{id:string, kanalId?:string|null}>|null>, kanalyProgramu?:(p:object)=>Promise<string[]>, dodajDoPlaylisty?:(videoId:string, playlistId:string, kanalId:string|null)=>Promise<{dodano:boolean, juzByl?:boolean}>,
  *   szyna?:any, teraz?:()=>number }} o
  */
 export function utworzPublikacje(o) {
@@ -287,26 +287,34 @@ export function utworzPublikacje(o) {
     async function wszystkie() { return [...(await wczytaj())]; }
 
     /**
-     * 📋 Playlista projektu (np. „🩰TeO Game Show🩰”): `cfg.playlistaDla(p)` → { id, kanalId } albo null. Film na innym kanale
-     * niż playlista = pominięty z powodem (YouTube nie dopisze cudzego kanału). Wynik zostaje w `p.playlista`.
+     * 📋 Playlista projektu (np. „🩰TeO Game Show🩰”): `cfg.playlistaDla(p)` → { id, kanalId } albo null — albo LISTA takich
+     * (Eskapady AI: playlista języka + ogólna serii). Film na innym kanale niż playlista = pominięty z powodem (YouTube nie
+     * dopisze cudzego kanału). Wynik pierwszej zostaje w `p.playlista`; przy kilku wszystkie w `p.playlisty`.
      */
     async function naPlayliste(p) {
         if (!cfg.playlistaDla || !cfg.dodajDoPlaylisty || !p.videoId) return p;
-        const pl = await cfg.playlistaDla(p).catch(() => null);
-        if (!pl?.id) return p;
-        if (pl.kanalId && p.kanalId && pl.kanalId !== p.kanalId) { p.playlista = { id: pl.id, stan: 'pominieta', powod: `kanał „${p.kanalNazwa ?? p.kanalId}” nie ma playlisty programu — dodaj ją w panelu programu` }; return p; }
-        try {
-            const w = await cfg.dodajDoPlaylisty(p.videoId, pl.id, p.kanalId ?? null);
-            p.playlista = { id: pl.id, stan: 'dodana', juzByl: !!w?.juzByl, kiedy: czas() };
-            nadaj(`„${p.tytul}” dopisany do playlisty programu`);
-        } catch (e) { p.playlista = { id: pl.id, stan: 'blad', powod: e.message }; }
+        const dane = await cfg.playlistaDla(p).catch(() => null);
+        const lista = (Array.isArray(dane) ? dane : [dane]).filter((x, i, l) => x?.id && l.findIndex((y) => y?.id === x.id) === i);
+        if (!lista.length) return p;
+        const wyniki = [];
+        for (const pl of lista) {
+            if (pl.kanalId && p.kanalId && pl.kanalId !== p.kanalId) { wyniki.push({ id: pl.id, stan: 'pominieta', powod: `kanał „${p.kanalNazwa ?? p.kanalId}” nie ma playlisty programu — dodaj ją w panelu programu` }); continue; }
+            try {
+                const w = await cfg.dodajDoPlaylisty(p.videoId, pl.id, p.kanalId ?? null);
+                wyniki.push({ id: pl.id, stan: 'dodana', juzByl: !!w?.juzByl, kiedy: czas() });
+            } catch (e) { wyniki.push({ id: pl.id, stan: 'blad', powod: e.message }); }
+        }
+        p.playlista = wyniki[0];
+        if (wyniki.length > 1) p.playlisty = wyniki; else delete p.playlisty;
+        const ile = wyniki.filter((w) => w.stan === 'dodana').length;
+        if (ile) nadaj(`„${p.tytul}” dopisany do ${ile > 1 ? `${ile} playlist` : 'playlisty programu'}`);
         return p;
     }
     /** „↻ na playlistę” — ponowienie dla wysłanej publikacji. */
     async function ponowPlayliste(id) {
         const p = await znajdz(id);
         if (!p.videoId) throw new Error('Ten film nie jest jeszcze na YouTube.');
-        delete p.playlista;
+        delete p.playlista; delete p.playlisty;
         await naPlayliste(p);
         if (!p.playlista) throw new Error('Ten projekt nie ma ustawionej playlisty.');
         await zapisz();
