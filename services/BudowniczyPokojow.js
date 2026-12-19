@@ -303,6 +303,9 @@ export function generatorWProcesie({ node = process.execPath, skrypt, env = {} }
         katalog: () => uruchom({ tryb: 'katalog' }), zbuduj: (o) => uruchom({ tryb: 'zbuduj', ...o }),
         // 🌐 {blueprint, ziarno, id, pl} → {ok, nakladka} — ten sam pokój po angielsku (proces EN, polskie hasła)
         nakladkaEn: (o) => uruchom({ tryb: 'nakladkaEn', jezyk: 'en', ...o }),
+        // 📜🔮 ACH SQUER C: cechy przedmiotu z gry i walidacja zagadek/wróżb Stada (services/ArenaStada.js)
+        arenaKatalog: () => uruchom({ tryb: 'arenaKatalog' }),
+        arenaSprawdz: (paczka) => uruchom({ tryb: 'arenaSprawdz', paczka }),
     };
 }
 

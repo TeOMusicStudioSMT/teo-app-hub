@@ -2,6 +2,7 @@
  * 🏗️ Generator pokojów RooM dla mostu (Budowniczy Pokojów) — OSOBNY proces, bo kod gry (.ts) czyta `location`
  * i nie powinien żyć w procesie mostu. Wejście (stdin, JSON): {tryb: 'katalog'} albo {tryb: 'zbuduj', blueprint, ziarno, id}
  *   albo {tryb: 'nakladkaEn', jezyk: 'en', blueprint, ziarno, id, pl} (pl = polski manifest → `<pokój>.en.json`).
+ *   albo {tryb: 'arenaKatalog'} / {tryb: 'arenaSprawdz', paczka} (ACH SQUER C — zagadki i wróżby Stada).
  * Wyjście (stdout, JSON): katalog {motywy:[{id,nazwa}], mechaniki:[{id,nazwa}]} albo wynik zbudujZBlueprintu gry.
  * Gra: OTAKOS_SWIATY_GRA albo ../_OtakOs_Apki/swiaty-katedry obok mostu.
  */
@@ -30,5 +31,17 @@ if (z.tryb === 'katalog') {
 } else if (z.tryb === 'nakladkaEn') {
     const k = await imp('towarzysz/ksiegaAI.ts');
     wynik = k.nakladkaEnZBlueprintu(z.blueprint, z.ziarno, z.id, z.pl);
+} else if (z.tryb === 'arenaKatalog') {
+    // 📜🔮 ACH SQUER C: cechy przedmiotu i rodzaje wróżb z KODU GRY (jedno źródło prawdy)
+    const za = await imp('arena/zasady.ts'), st = await imp('arena/stado.ts');
+    wynik = { cechy: za.CECHY, slowa: za.SLOWA, rodzajeWrozb: st.RODZAJE_WROZB };
+} else if (z.tryb === 'arenaSprawdz') {
+    // {paczka: {zagadki, wrozby}} → każdy wpis: czysty albo błędy (tym samym `sprawdzZagadke` co gra)
+    const st = await imp('arena/stado.ts');
+    const p = z.paczka ?? {};
+    wynik = {
+        zagadki: (Array.isArray(p.zagadki) ? p.zagadki : []).map((x) => st.sprawdzZagadke(x)),
+        wrozby: (Array.isArray(p.wrozby) ? p.wrozby : []).map((x) => st.sprawdzWrozbe(x)),
+    };
 } else wynik = { ok: false, bledy: ['nieznany tryb'] };
 process.stdout.write(JSON.stringify(wynik));

@@ -296,6 +296,7 @@ import { utworzKsiegeAI, zamontujTrasyKsiegiAI } from './services/KsiegaAI.js';
 import { utworzNocnyBieg, zamontujTrasyNocnegoBiegu } from './services/NocnyBieg.js';
 import { utworzMuzykeFlash, zamontujTrasyMuzykiFlash } from './services/MuzykaFlash.js';
 import { utworzBudowniczego, zamontujTrasyBudowniczego, generatorWProcesie } from './services/BudowniczyPokojow.js';
+import { utworzArenaStada, zamontujTrasyArenyStada } from './services/ArenaStada.js';
 import { utworzPokojZBiegu, zamontujTrasyPokojuZBiegu } from './services/PokojZBiegu.js';
 import { utworzPostacie } from './services/PostacieBudowniczego.js';
 import { utworzStadoSwiatow, zamontujTrasyStada } from './services/StadoSwiatow.js';
@@ -17234,6 +17235,17 @@ const Budowniczy = utworzBudowniczego({
     pokojeSwiata: pokojeSwiataBudowniczego,
 });
 zamontujTrasyBudowniczego(app, Budowniczy);
+// 📜🔮 Arena Stada (services/ArenaStada.js, ACH SQUER C): Budowniczy pisze zagadki i wróżby Kuli → 📥 Izba → ✓ = public/arena/stado.json gry
+const ArenaStada = utworzArenaStada({
+    katalog: path.join(ANTIGRAVITY_DIR, 'arena-stada'), gra: PokojeSwiatow.katalog(), szyna: Szyna,
+    generator: generatorWProcesie({ skrypt: path.join(process.cwd(), 'scripts', 'budowniczy', 'generator.mjs') }),
+    pisz: pisanieBudowniczego,
+    model: () => TrybKatedry.modelDla(ModeleAgentow.modelZPamieci('budowniczy') || modelMechanika()),
+    karta: async () => (await Persony.karta('budowniczy'))?.tresc ?? null,
+    czyWyklute: async () => ((await stanDlaTelefonu()).gatunki ?? []).some((g) => g.id === 'budowniczy' && g.wyklute),
+});
+zamontujTrasyArenyStada(app, ArenaStada);
+Izba.zarejestruj(ArenaStada.zrodloIzby);
 // 🏃 Pokój z biegu (services/PokojZBiegu.js, playbook services/PLAYBOOK_POKOJ_Z_BIEGU.md): Nocny Bieg → projekt z danych biegu → 📥 Izba.
 // Start sam wybiera pokój (nowe z projekty-ai najpierw). Robota Nocnej Zmiany `pokoj-z-biegu`.
 const PokojZBiegu = utworzPokojZBiegu({ katalog: path.join(ANTIGRAVITY_DIR, 'pokoj-z-biegu'), bieg: NocnyBieg, ksiega: KsiegaAI, budowniczy: Budowniczy, pokojeSwiata: pokojeSwiataBudowniczego, szyna: Szyna });

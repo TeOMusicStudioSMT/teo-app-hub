@@ -76,6 +76,7 @@ export const SCIEZKI_TYLKO_LOKALNE = [
     '/api/nocny-bieg',   // 🌙 Nocny Bieg RooM: otwiera przeglądarkę, wydaje model — tylko przy maszynie
     '/api/muzyka-flash', // 🎼 ACE-Music Flash: włącza usługę i zajmuje kartę na minuty — tylko przy maszynie
     '/api/budowniczy',   // 🏗️ Budowniczy Pokojów: wydaje model i stawia pokoje — tylko przy maszynie
+    '/api/arena-stado',   // 📜🔮 Arena Stada (ACH SQUER C): wydaje model, pisze plik gry — przy maszynie; ✓/✕ z telefonu idzie przez Izbę zgód
     '/api/eskapady',   // 🎬 Studio Eskapad AI: nagrania biegów Towarzysza do kolejki Zebra/montaż/Impresariat — przy maszynie
     // Stado należy do Katedry: telefon (StoL) PATRZY — nie publikuje migawki, nie paruje
     // innych urządzeń i nie odłącza ich. Jego jedyne zdalne wejście to /api/stado/paruj.

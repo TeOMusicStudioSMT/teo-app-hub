@@ -149,6 +149,7 @@ export const ROBOTY = {
     // 🏗️ Budowniczy Pokojów: raz na dzień / tydzień liczy sam most — drugi raz = „nic” (nie błąd); wynik czeka w 📥 Izbie zgód
     'budowniczy-pokoj':   { opis: 'Budowniczy: pokój dnia do puli RooM (generator gry → Izba zgód)', metoda: 'POST', sciezka: '/api/budowniczy/pokoj', pola: [] },
     'budowniczy-dodatek': { opis: 'Budowniczy: dodatek dnia do istniejącego pokoju (Stado Światów → Izba zgód)', metoda: 'POST', sciezka: '/api/budowniczy/dodatek', pola: ['swiat', 'pokoj'] },
+    'arena-stado':        { opis: 'Arena Stada: zagadki i wróżby Kuli dla ACH SQUER (Budowniczy → Izba zgód)', metoda: 'POST', sciezka: '/api/arena-stado/zaproponuj', pola: [] },
     'budowniczy-postac':  { opis: 'Budowniczy: postać tygodnia — zaczepiacz albo przewodnik questa (Izba zgód)', metoda: 'POST', sciezka: '/api/budowniczy/postac', pola: ['swiat', 'pokoj'] },
     'projekt-stada-rundy': { opis: 'Projekt Stada: rundy doskonalenia (stado dokłada cegiełki, Sędzia ocenia)', metoda: 'POST', sciezka: '/api/stado/projekt/:projektStada/runda', pola: ['projektStada', 'rundy', 'petla'], wymagane: ['projektStada'], polaInaczej: { rundy: { etykieta: 'rund doskonalenia (1–5)', typ: 'liczba' } }, czekajNa: 'sondaz' },
 };
