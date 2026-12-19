@@ -17192,14 +17192,18 @@ zamontujTrasySlowa(app, SlowoSculty);
 const KsiegaAI = utworzKsiegeAI({ katalog: path.join(ANTIGRAVITY_DIR, 'ksiega-ai'), pokoje: PokojeSwiatow, szyna: Szyna });
 zamontujTrasyKsiegiAI(app, KsiegaAI);
 // 🌙 Nocny Bieg (services/NocnyBieg.js): świeża przeglądarka gra RooM jako Towarzysz (nagrywa), Zebra montuje, Księga dostaje wpis.
-// Bez okna = swiftshader (procesor); `okno: true` = widoczne okno z kartą. Robota Nocnej Zmiany `nocny-bieg`.
+// Bez okna rysuje KARTA (Windows: ANGLE D3D11) — swiftshader dawał ~4 kl./s i „lagi” w pełnym nagraniu (2026-12-19,
+// zmierzone: 4 → 59 kl./s); `OTAKOS_NOCNY_GL=swiftshader` wraca do procesora. `okno: true` = widoczne okno z kartą.
+const glNocnegoBiegu = () => (process.platform === 'win32' && process.env.OTAKOS_NOCNY_GL !== 'swiftshader')
+    ? ['--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist']
+    : ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'];
 const NocnyBieg = utworzNocnyBieg({
     katalog: path.join(ANTIGRAVITY_DIR, 'nocny-bieg'), adresMostu: `http://127.0.0.1:${PORT}`, szyna: Szyna,
     zebra: { zlec: (id, o) => EskapadyZebra.zlec(id, o), paczka: (id) => EskapadyZebra.paczka(id) }, ksiega: KsiegaAI,
     otworz: async ({ okno }) => (await import('puppeteer')).default.launch({
         headless: !okno, defaultViewport: null,
         args: ['--no-sandbox', '--autoplay-policy=no-user-gesture-required', '--window-size=1280,800',
-            ...(okno ? [] : ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'])],
+            ...(okno ? [] : glNocnegoBiegu())],
     }),
 });
 zamontujTrasyNocnegoBiegu(app, NocnyBieg);

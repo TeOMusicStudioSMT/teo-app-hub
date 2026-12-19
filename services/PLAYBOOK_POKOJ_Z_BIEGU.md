@@ -83,6 +83,11 @@ Wyniki rano: propozycje w 📥 Izbie, filmy w `_OtakOs_Wymiar/produkcje/eskapady
 - **Za trudny pokój = sygnał.** „Jeszcze nie teraz — najpierw rozwiąż pierwszą zagadkę” przez cały bieg i 0 odkryć
   znaczy, że mały model nie przejdzie pokoju; to dane dla generatora, nie powód do budowy następnego takiego samego.
 
+- **Ciche i „zacinające się” pełne nagrania (2026-12-19).** Dwie przyczyny naraz: muzyka pokoju czekała na kliknięcie,
+  którego w biegu nikt nie robi (gra: `muzyka.zagrajBezGestu()` przy `?nocny=1`), a przeglądarka bez okna rysowała
+  procesorem (swiftshader, ~4 kl./s) — most daje jej teraz kartę (ANGLE D3D11, ~60 kl./s). Rano sprawdź pełne nagranie:
+  `ffmpeg -i plik -af volumedetect -f null NUL` (−91 dB = cisza) zanim dasz ✓ publikacji.
+
 ## Znane granice
 
 - Projekt pisze mały model na końcu biegu — bywa, że blueprint odpada (wpis zostaje). Gra dopasowuje etykiety do id

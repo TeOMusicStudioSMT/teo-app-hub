@@ -10,7 +10,8 @@
  * ⚠️ JEDEN NARAZ: bieg zajmuje przeglądarkę, model i nagrywarkę. Drugi = 409.
  * ⚠️ GRA NIE DOSTAJE KLUCZY: silniki chmury idą przez most i Skarbiec (`/api/towarzysz/*`), lokalny przez Ollamę mostu.
  *    Do przeglądarki wkładamy tylko ustawienia Towarzysza (silnik, model, „sparowano”) — i tylko na origin mostu.
- * ⚠️ PRZEGLĄDARKA BEZ OKNA RYSUJE PROCESOREM (swiftshader) — obraz bywa wolny. `okno: true` = widoczne okno z kartą.
+ * ⚠️ PRZEGLĄDARKA BEZ OKNA: na Windows rysuje kartą (ANGLE D3D11, ~60 kl./s); swiftshader (procesor) dawał ~4 kl./s i
+ *    pełne nagranie „z lagami” — `OTAKOS_NOCNY_GL=swiftshader` wraca do niego. `okno: true` = widoczne okno z kartą.
  * ⚠️ DUCH PO RESTARCIE: bieg „robi” bez pracy w pamięci = błąd z powodem (przeglądarka padła razem z mostem).
  * Sondaż dla Nocnej Zmiany: `GET /api/nocny-bieg/:id` → `stan: trwa | gotowe | blad` (kształt `czekajNa: 'sondaz'`).
  */
