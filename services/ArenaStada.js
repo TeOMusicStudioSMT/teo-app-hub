@@ -35,8 +35,10 @@ export function promptPaczki({ katalog, tytuly = [], dzien, zagadek = ZAGADEK, r
         `Napisz ${zagadek} ZAGADKI rundy: tytuł (3–60 znaków) i wiersz 1–2 zdania (20–320 znaków) PL i EN. Wiersz to klimat i trop rodzaju/żywiołu —`,
         'NIE nazywaj ŻADNEGO tworzywa: ani materiału celu, ani innego (złoty, srebrny, kryształ, drewno, metal, żelazo, rdza, kamień, gold, silver, wood, metal, iron, rust, stone…) —',
         'inny materiał w wierszu to fałszywy trop. Mów o kształcie, użyciu, żywiole, miejscu. Różne cele, bez powtórek. Pisz poprawną polszczyzną (ą, ę, ó, ś, ź, ż).',
-        rodzaje.length ? `Napisz ${rodzaje.length} WRÓŻB Kuli — DOKŁADNIE po jednej na każde zdarzenie: ${rodzaje.join(', ')}. Jedno krótkie zdanie (8–140 znaków) PL i EN, nastrój przed zdarzeniem.` : 'Wróżb już nie trzeba (oddaj "wrozby": []).',
-        'Wróżba BEZ liczb i liczebników (ile pól, ile tur — Kula za każdym razem daje inaczej). Zdarzenia: podpowiedz = szept o celu, nagroda = premia ruchu, pulapka = utrata tury, skrot = przeniesienie, przedmiot = znalezisko.',
+        rodzaje.length ? `Napisz ${rodzaje.length} WRÓŻB Kuli — DOKŁADNIE po jednej do każdego zdarzenia: ${rodzaje.join(', ')} (to tylko id w polu "rodzaj").` : 'Wróżb już nie trzeba (oddaj "wrozby": []).',
+        'Wróżba to OBRAZ NASTROJU tuż przed zdarzeniem — pełne zdanie (co najmniej 4 słowa, 8–140 znaków) PL i EN: dźwięk, światło, cień, zapach, posadzka, Kula.',
+        'Wróżba NIE nazywa zdarzenia ani zasad gry (tura, ruch, pole, cel, premia, nagroda, pułapka, skrót, podpowiedź, przeniesienie, znalezisko…) i nie ma liczb — gracz ma przeczuwać, nie wiedzieć.',
+        'Przykład tonu (nie przepisuj): {"rodzaj": "pulapka", "pl": "Posadzka nagle cichnie, jakby wstrzymała oddech.", "en": "The floor falls silent, as if holding its breath."}.',
         tytuly.length ? `Na arenie są już zagadki (nie powtarzaj tytułów): ${tytuly.slice(0, 40).join('; ')}` : 'Na arenie nie ma jeszcze zagadek Stada.',
         'Oddaj TYLKO JSON: {"zagadki": [{"tytul": "", "tytulEn": "", "wiersz": "", "wierszEn": "", "cel": {"rodzaj": "<id>", "material": "<id>", "zywiol": "<id>"}}], "wrozby": [{"rodzaj": "<id>", "pl": "", "en": ""}]}',
     ].join('\n');

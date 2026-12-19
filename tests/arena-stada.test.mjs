@@ -15,7 +15,7 @@ const generator = generatorWProcesie({ skrypt: path.join(process.cwd(), 'scripts
 const zagadka = (tytul, cel, wiersz = 'Kto nosi wodę na czole, ten słyszy, jak śpiewa studnia pod Katedrą.') => ({ tytul, tytulEn: `${tytul} EN`, wiersz, wierszEn: 'Who wears water on the brow hears the well sing beneath the Cathedral.', cel });
 const wrozba = (rodzaj, pl) => ({ rodzaj, pl, en: `${pl} (en)` });
 const DOBRE = [zagadka('Korona Źródła', { rodzaj: 'korona', material: 'srebro', zywiol: 'woda' }), zagadka('Lampa Wiatru', { rodzaj: 'lampa', material: 'drewno', zywiol: 'powietrze' }), zagadka('Róża Płomienia', { rodzaj: 'roza', material: 'zloto', zywiol: 'ogien' })];
-const WROZBY = ['podpowiedz', 'nagroda', 'pulapka', 'skrot', 'przedmiot'].map((r, i) => wrozba(r, `Posadzka szepcze o zdarzeniu ${r}.`));
+const WROZBY = ['podpowiedz', 'nagroda', 'pulapka', 'skrot', 'przedmiot'].map((r, i) => wrozba(r, `Posadzka szepcze cicho o ${['dzwonach', 'skrzydłach', 'popiele', 'cieniach', 'iskrach'][i]}.`));
 
 async function srodowisko(odpowiedzi) {
     const kat = await fs.mkdtemp(path.join(os.tmpdir(), 'arena-stada-'));
@@ -77,13 +77,13 @@ test('paczka: model bez ani jednego dobrego wpisu = błąd, nic do Izby; ✕ nie
 test('wróżby: po jednej na zdarzenie Kuli — dubel odpada, brakujące idą w poprawkę; fałszywy trop i liczba odpadają', { skip: !maGre && 'brak gry obok mostu' }, async () => {
     const trop = zagadka('Klucz Zapomnianej Bramy', { rodzaj: 'klucz', material: 'drewno', zywiol: 'ziemia' }, 'Metalowe zęby pilnują dostępu do zapomnianej bramy.');
     const { A, prompty } = await srodowisko([
-        JSON.stringify({ zagadki: [...DOBRE.slice(0, 2), trop], wrozby: [WROZBY[0], wrozba('podpowiedz', 'Druga podpowiedź z rzędu.'), WROZBY[1], wrozba('skrot', 'Cień przenosi cię dwa pola.')] }),
+        JSON.stringify({ zagadki: [...DOBRE.slice(0, 2), trop], wrozby: [WROZBY[0], wrozba('podpowiedz', 'Kula mruga drugi raz z rzędu.'), WROZBY[1], wrozba('skrot', 'Cień przenosi cię dwa pola.')] }),
         JSON.stringify({ zagadki: [DOBRE[2]], wrozby: [WROZBY[2], WROZBY[3], WROZBY[4]] }),
     ]);
     const { propozycja } = await A.zaproponuj();
     assert.equal(propozycja.stan, 'do_zgody', propozycja.powod);
     assert.deepEqual(propozycja.wrozby.map((w) => w.rodzaj).sort(), ['nagroda', 'podpowiedz', 'przedmiot', 'pulapka', 'skrot']);
     assert.equal(propozycja.zagadki.length, 3);
-    assert.match(prompty[1], /po jednej na każde zdarzenie: pulapka, skrot, przedmiot/);
+    assert.match(prompty[1], /po jednej do każdego zdarzenia: pulapka, skrot, przedmiot/);
     assert.match(prompty[1], /tworzywie/); assert.match(prompty[1], /liczbę/); assert.match(prompty[1], /już jest/);
 });
