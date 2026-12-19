@@ -413,13 +413,22 @@ test('seria na YouTube: playlista, numer odcinka, podejście i tytuł z faktów'
     assert.deepEqual(numeracjaOdcinka(w[3], w), { nr: 2, podejscie: 3 }, 'następny numer serii, trzecie podejście e4b do karczmy');
     assert.deepEqual(numeracjaOdcinka(w[2], w), { nr: 2, podejscie: 1 }, 'inny model = własne podejścia');
     assert.deepEqual(numeracjaOdcinka(w[1], w), { nr: 1, podejscie: 2 }, 'nadany numer zostaje');
+    // 🌍 seria EN liczy się od 1 i ma własne podejścia (polskie odcinki jej nie podbijają)
+    const en = { id: 'esk-20261219-100000-karczma-eeeeee', pokoj: 'karczma', model: 'gemma4:e4b', jezyk: 'en', pelne: { jezyk: 'en' } };
+    assert.deepEqual(numeracjaOdcinka(en, [...w, en]), { nr: 1, podejscie: 1 });
+    assert.deepEqual(numeracjaOdcinka(w[3], [...w, { ...en, odcinek: 7 }]), { nr: 2, podejscie: 3 }, 'EN #7 nie przesuwa polskiej serii');
     const katalog = await fs.mkdtemp(path.join(os.tmpdir(), 'eskapady-zebra6-'));
     try {
         const Z = utworzEskapadyZebry({ eskapady: utworzEskapady({ katalog }), katalogMontazy: async () => katalog, chat: atrapaModelu().chat, ffmpeg: ffmpegPath });
-        assert.deepEqual(await Z.ustawienia(), { playlista: null });
+        assert.deepEqual(await Z.ustawienia(), { playlista: null, playlistaEn: null });
         await assert.rejects(Z.ustaw({ playlista: 'https://www.youtube.com/watch?v=abc' }), /playlistę YouTube/);
-        assert.deepEqual(await Z.ustaw({ playlista: `https://www.youtube.com/playlist?list=${pelne}` }), { playlista: pelne });
-        assert.deepEqual(await Z.ustawienia(), { playlista: pelne });
-        assert.deepEqual(await Z.ustaw({ playlista: '' }), { playlista: null });
+        assert.deepEqual(await Z.ustaw({ playlista: `https://www.youtube.com/playlist?list=${pelne}` }), { playlista: pelne, playlistaEn: null });
+        assert.deepEqual(await Z.ustawienia(), { playlista: pelne, playlistaEn: null });
+        // 🌍 seria EN: osobne pole, zapis jednego nie rusza drugiego; odcinek EN bez playlisty EN nie idzie na polską
+        assert.equal(await Z.playlistaSerii('en'), null, 'EN bez własnej playlisty = żadna');
+        assert.deepEqual(await Z.ustaw({ playlistaEn: 'PLZgRu8G1cgEn' }), { playlista: pelne, playlistaEn: 'PLZgRu8G1cgEn' });
+        assert.equal(await Z.playlistaSerii('en'), 'PLZgRu8G1cgEn');
+        assert.equal(await Z.playlistaSerii('pl'), pelne);
+        assert.deepEqual(await Z.ustaw({ playlista: '' }), { playlista: null, playlistaEn: 'PLZgRu8G1cgEn' });
     } finally { await fs.rm(katalog, { recursive: true, force: true }); }
 });

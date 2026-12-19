@@ -371,11 +371,19 @@ export function tytulOdcinka({ nr, pokoj, model, podejscie, jezyk = 'pl' }) {
     return `${en ? 'AI Escapade' : 'Eskapada AI'} #${nr} · ${pokoj} · ${model || (en ? 'AI Companion' : 'Towarzysz AI')} · ${en ? 'attempt' : 'podejście'} ${podejscie}`.slice(0, 100);
 }
 
-/** Numer odcinka (raz nadany zostaje) i podejście = która to eskapada tego modelu w tym pokoju (po kolei, id rosną z czasem). */
+/** 🌍 Język odcinka = język filmu (pełne → komentarz → bieg). Czyste (test). */
+export const jezykOdcinka = (p) => ((p?.pelne?.jezyk ?? p?.zebra?.jezyk ?? p?.jezyk) === 'en' ? 'en' : 'pl');
+
+/**
+ * Numer odcinka (raz nadany zostaje) i podejście = która to eskapada tego modelu w tym pokoju (po kolei, id rosną z czasem).
+ * 🌍 Seria PL i seria EN liczą się OSOBNO (Suweren 2026-12-19: osobna playlista EN, „AI Escapade #1” od początku).
+ */
 export function numeracjaOdcinka(p, wszystkie) {
-    const nr = p.odcinek ?? Math.max(0, ...wszystkie.map((x) => Number(x.odcinek) || 0)) + 1;
+    const j = jezykOdcinka(p);
+    const seria = wszystkie.filter((x) => jezykOdcinka(x) === j);
+    const nr = p.odcinek ?? Math.max(0, ...seria.map((x) => Number(x.odcinek) || 0)) + 1;
     const model = (x) => x.model || x.silnik || '';
-    const podejscie = p.podejscie ?? wszystkie.filter((x) => x.pokoj === p.pokoj && model(x) === model(p) && x.id <= p.id).length;
+    const podejscie = p.podejscie ?? seria.filter((x) => x.pokoj === p.pokoj && model(x) === model(p) && x.id <= p.id).length;
     return { nr, podejscie: Math.max(1, podejscie) };
 }
 
@@ -896,19 +904,32 @@ export function utworzEskapadyZebry(o) {
         return { ...p, pelne: { ...p.pelne, publikacja: { ...p.pelne.publikacja, etap: s.etap, tytul: s.tytul ?? p.pelne.publikacja.tytul, url: s.url ?? null, blad: s.blad ?? null } } };
     }
 
-    /** 📋 Ustawienia serii (playlista odcinków) — `zebra-ustawienia.json` obok paczek eskapad. */
+    /**
+     * 📋 Ustawienia serii — `zebra-ustawienia.json` obok paczek eskapad: `playlista` (seria PL) i `playlistaEn` (seria EN).
+     * Zapis zmienia tylko podane pole. Odcinek EN bez playlisty EN nie idzie na polską (null = żadna playlista).
+     */
     const plikUstawien = () => path.join(E.katalog, 'zebra-ustawienia.json');
     async function ustawienia() {
         const u = await fs.readFile(plikUstawien(), 'utf8').then((t) => JSON.parse(t), () => ({}));
-        return { playlista: idPlaylisty(u.playlista) };
+        return { playlista: idPlaylisty(u.playlista), playlistaEn: idPlaylisty(u.playlistaEn) };
     }
-    async function ustaw({ playlista } = {}) {
-        const pusta = playlista === null || String(playlista ?? '').trim() === '';
-        const id = pusta ? null : idPlaylisty(playlista);
-        if (!pusta && !id) throw new Error('To nie wygląda na playlistę YouTube — wklej link z „list=PL…”.');
+    async function ustaw(b = {}) {
+        const u = await ustawienia();
+        for (const k of ['playlista', 'playlistaEn']) {
+            if (!(k in b)) continue;
+            const pusta = b[k] === null || String(b[k] ?? '').trim() === '';
+            const id = pusta ? null : idPlaylisty(b[k]);
+            if (!pusta && !id) throw new Error('To nie wygląda na playlistę YouTube — wklej link z „list=PL…”.');
+            u[k] = id;
+        }
         await fs.mkdir(E.katalog, { recursive: true });
-        await fs.writeFile(plikUstawien(), JSON.stringify({ playlista: id }, null, 2));
-        return { playlista: id };
+        await fs.writeFile(plikUstawien(), JSON.stringify(u, null, 2));
+        return u;
+    }
+    /** 📋 Playlista serii dla języka filmu (Impresariat po wysyłce). */
+    async function playlistaSerii(jezyk) {
+        const u = await ustawienia();
+        return (jezyk === 'en' ? u.playlistaEn : u.playlista) ?? null;
     }
 
     async function lista() {
@@ -938,7 +959,7 @@ export function utworzEskapadyZebry(o) {
         return f?.plik && fsSync.existsSync(f.plik) ? f.plik : null;
     }
 
-    return { zlec, popraw, pelne, doYouTube, naTeostory, ustawienia, ustaw, paczka, lista, plikFilmu, plikPelnego, wRobocie, czekaj: () => kolejka };
+    return { zlec, popraw, pelne, doYouTube, naTeostory, ustawienia, ustaw, playlistaSerii, paczka, lista, plikFilmu, plikPelnego, wRobocie, czekaj: () => kolejka };
 }
 
 export function zamontujTrasyEskapadZebry(app, Z) {
@@ -963,4 +984,4 @@ export function zamontujTrasyEskapadZebry(app, Z) {
     });
 }
 
-export default { etapEskapady, idPlaylisty, tytulOdcinka, numeracjaOdcinka, ksiegaEskapady, argumentyPelnego, kontekstPelnego, argumentyKlocka, argumentyOprawy, tekstyOprawy, utworzEskapadyZebry, zamontujTrasyEskapadZebry, momentyBiegu, planMontazu, odczytajKomentarz, promptKomentarza, kwestieKomentarza };
+export default { etapEskapady, jezykOdcinka, idPlaylisty, tytulOdcinka, numeracjaOdcinka, ksiegaEskapady, argumentyPelnego, kontekstPelnego, argumentyKlocka, argumentyOprawy, tekstyOprawy, utworzEskapadyZebry, zamontujTrasyEskapadZebry, momentyBiegu, planMontazu, odczytajKomentarz, promptKomentarza, kwestieKomentarza };

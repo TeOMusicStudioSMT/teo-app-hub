@@ -5,7 +5,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import express from 'express';
-import { utworzNocnyBieg, zamontujTrasyNocnegoBiegu, oczyscParametry, zapytanieGry, ustawieniaGry, biegDomkniety } from '../services/NocnyBieg.js';
+import { utworzNocnyBieg, zamontujTrasyNocnegoBiegu, oczyscParametry, zapytanieGry, ustawieniaGry, biegDomkniety, jezykNaZmiane } from '../services/NocnyBieg.js';
 
 test('parametry: domyślne, granice, odmowy', () => {
     const p = oczyscParametry({ model: 'gemma4:e4b' });
@@ -131,4 +131,21 @@ test('trasy: start, sondaż, 404, zły body', async () => {
         const l = await (await fetch(`${baza}/api/nocny-bieg`)).json();
         assert.equal(l.biegi.length, 1);
     } finally { srv.close(); }
+});
+
+test('🌍 język na zmianę: przeciwny do ostatniego biegu, bez historii EN; zapisany w parametrach biegu', async () => {
+    assert.equal(jezykNaZmiane([]), 'en');
+    assert.equal(jezykNaZmiane([{ parametry: { jezyk: 'en' } }, { parametry: { jezyk: 'pl' } }]), 'en');
+    assert.equal(jezykNaZmiane([{ parametry: { jezyk: 'pl' } }, { parametry: { jezyk: 'en' } }, {}]), 'pl', 'bieg bez parametrów pominięty');
+    const kat = await fs.mkdtemp(path.join(os.tmpdir(), 'nocny-'));
+    await fs.writeFile(path.join(kat, 'biegi.json'), JSON.stringify([{ id: 'nb-20261218-100000-abcdef', stan: 'gotowe', parametry: { jezyk: 'pl' } }]));
+    const N = utworzNocnyBieg({ katalog: kat, adresMostu: 'http://127.0.0.1:3001', otworz: atrapaPrzegladarki([{ stan: 'blad', bledy: ['koniec testu'] }], {}), odstepMs: 1 });
+    const b = await N.zacznij({ model: 'm', jezyk: 'na-zmiane' });
+    assert.equal(b.parametry.jezyk, 'en'); assert.equal(b.parametry.jezykNaZmiane, true);
+    assert.ok(zapytanieGry(b.parametry).includes('jezyk=en'));
+    await czekajNa(N, b.id);
+    const b2 = await N.zacznij({ model: 'm', jezyk: 'na-zmiane' });
+    assert.equal(b2.parametry.jezyk, 'pl', 'następny wraca do PL');
+    await czekajNa(N, b2.id);
+    await fs.rm(kat, { recursive: true, force: true });
 });

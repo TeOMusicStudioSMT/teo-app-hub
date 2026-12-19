@@ -26,6 +26,16 @@ const SLOWO = /^[a-z0-9][a-z0-9-]{0,63}$/;
 const ID = /^nb-\d{8}-\d{6}-[a-f0-9]{6}$/;
 export const MAX_BIEGOW = 50;
 
+/**
+ * 🌍 Język „na zmianę” (Suweren 2026-12-19: filmy „w wersji angielskiej dla szerszego grona” — PL i EN na przemian):
+ * przeciwny do języka ostatniego biegu; bez historii EN. Czyste (test). `biegi` w kolejności zapisu (najstarszy pierwszy).
+ */
+export const JEZYKI_BIEGU = ['na-zmiane', 'pl', 'en'];
+export function jezykNaZmiane(biegi = []) {
+    const ostatni = [...biegi].reverse().find((b) => ['pl', 'en'].includes(b?.parametry?.jezyk))?.parametry.jezyk;
+    return ostatni === 'en' ? 'pl' : 'en';
+}
+
 /** Parametry biegu z zapytania — czyste (test). Zły świat/pokój/silnik = wyjątek z powodem. */
 export function oczyscParametry(b = {}) {
     const swiat = String(b.swiat ?? SWIAT_DOMYSLNY).trim(), pokoj = String(b.pokoj ?? POKOJ_DOMYSLNY).trim();
@@ -124,14 +134,15 @@ export function utworzNocnyBieg(cfg) {
     }
 
     async function zacznij(body) {
-        const p = oczyscParametry(body);
+        const p = oczyscParametry(body?.jezyk === 'na-zmiane' ? { ...body, jezyk: jezykNaZmiane(await czytaj()) } : body);
+        if (body?.jezyk === 'na-zmiane') p.jezykNaZmiane = true;
         if (wPamieci.size) throw Object.assign(new Error('Nocny Bieg już trwa — jeden naraz.'), { kod: 409 });
         const d = teraz(), dzien = d.toISOString().replace(/\D/g, '');
         const id = `nb-${dzien.slice(0, 8)}-${dzien.slice(8, 14)}-${crypto.randomBytes(3).toString('hex')}`;
         const b = { id, stan: 'robi', etap: 'start', parametry: p, start: d.toISOString(), kroki: 0, odcinki: [], koniec: null, final: null, montaze: [], wpis: null, projekt: null, powod: null, podsumowanie: null };
         wPamieci.add(id);
         await dodaj(b);
-        nadaj(`🌙 ruszył: ${p.swiat}/${p.pokoj} · ${p.silnik}${p.model ? ` · ${p.model}` : ''} · limit ${p.limit} kroków`);
+        nadaj(`🌙 ruszył: ${p.swiat}/${p.pokoj} · ${p.silnik}${p.model ? ` · ${p.model}` : ''} · limit ${p.limit} kroków · ${p.jezyk.toUpperCase()}${p.jezykNaZmiane ? ' (na zmianę)' : ''}`);
         void przebieg(id, p).finally(() => wPamieci.delete(id));
         return b;
     }
@@ -241,4 +252,4 @@ export function zamontujTrasyNocnegoBiegu(app, N) {
     app.get('/api/nocny-bieg/:id', async (req, res) => { try { res.json({ success: true, ...(await N.sondaz(req.params.id)) }); } catch (e) { blad(res, e); } });
 }
 
-export default { utworzNocnyBieg, zamontujTrasyNocnegoBiegu, oczyscParametry, zapytanieGry, ustawieniaGry, biegDomkniety, SILNIKI };
+export default { jezykNaZmiane, JEZYKI_BIEGU, utworzNocnyBieg, zamontujTrasyNocnegoBiegu, oczyscParametry, zapytanieGry, ustawieniaGry, biegDomkniety, SILNIKI };
