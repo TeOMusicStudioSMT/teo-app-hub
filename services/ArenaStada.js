@@ -26,16 +26,17 @@ const blad = (kod, message, dodatki = {}) => Object.assign(new Error(message), {
 const klucz = (s) => String(s ?? '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/ł/g, 'l').replace(/[^a-z0-9]+/g, ' ').trim();
 
 /** Prompt paczki — czyste (test). */
-export function promptPaczki({ katalog, tytuly = [], dzien, zagadek = ZAGADEK, wrozb = WROZB }) {
+export function promptPaczki({ katalog, tytuly = [], dzien, zagadek = ZAGADEK, rodzaje = katalog.rodzajeWrozb }) {
     const lista = (c) => katalog.cechy[c].map((id) => `${id} (${katalog.slowa?.[id] ?? id})`).join(', ');
     return [
         `Dzień: ${dzien}. Piszesz treści do ACH SQUER — areny 8×8 w grze RooM Companion. Gracz wytwarza przedmiot i kładzie go na Piedestale;`,
         'przedmiot ma trzy cechy. Rodzaj i żywioł gracz zna z tytułu zagadki, MATERIAŁ odkrywa dopiero na pieczęci 1 (Runa Materiału).',
         `CECHY (używaj WYŁĄCZNIE tych id): rodzaj: ${lista('rodzaj')}; material: ${lista('material')}; zywiol: ${lista('zywiol')}.`,
         `Napisz ${zagadek} ZAGADKI rundy: tytuł (3–60 znaków) i wiersz 1–2 zdania (20–320 znaków) PL i EN. Wiersz to klimat i trop rodzaju/żywiołu —`,
-        'NIE nazywaj materiału ani słów od niego (złoty, srebrny, kryształowy, drewniany, gold, silver, crystal, wood…). Różne cele, bez powtórek.',
-        `Napisz ${wrozb} WRÓŻB Kuli (Magiczna Kula na arenie): jedno krótkie zdanie (8–140 znaków) PL i EN, nastrój przed zdarzeniem, bez liczb i zasad.`,
-        `Rodzaj wróżby to zdarzenie, które zapowiada: ${katalog.rodzajeWrozb.join(', ')} (podpowiedz = szept o celu, nagroda = premia ruchu, pulapka = utrata tury, skrot = przeniesienie, przedmiot = znalezisko).`,
+        'NIE nazywaj ŻADNEGO tworzywa: ani materiału celu, ani innego (złoty, srebrny, kryształ, drewno, metal, żelazo, rdza, kamień, gold, silver, wood, metal, iron, rust, stone…) —',
+        'inny materiał w wierszu to fałszywy trop. Mów o kształcie, użyciu, żywiole, miejscu. Różne cele, bez powtórek. Pisz poprawną polszczyzną (ą, ę, ó, ś, ź, ż).',
+        rodzaje.length ? `Napisz ${rodzaje.length} WRÓŻB Kuli — DOKŁADNIE po jednej na każde zdarzenie: ${rodzaje.join(', ')}. Jedno krótkie zdanie (8–140 znaków) PL i EN, nastrój przed zdarzeniem.` : 'Wróżb już nie trzeba (oddaj "wrozby": []).',
+        'Wróżba BEZ liczb i liczebników (ile pól, ile tur — Kula za każdym razem daje inaczej). Zdarzenia: podpowiedz = szept o celu, nagroda = premia ruchu, pulapka = utrata tury, skrot = przeniesienie, przedmiot = znalezisko.',
         tytuly.length ? `Na arenie są już zagadki (nie powtarzaj tytułów): ${tytuly.slice(0, 40).join('; ')}` : 'Na arenie nie ma jeszcze zagadek Stada.',
         'Oddaj TYLKO JSON: {"zagadki": [{"tytul": "", "tytulEn": "", "wiersz": "", "wierszEn": "", "cel": {"rodzaj": "<id>", "material": "<id>", "zywiol": "<id>"}}], "wrozby": [{"rodzaj": "<id>", "pl": "", "en": ""}]}',
     ].join('\n');
@@ -105,18 +106,21 @@ export function utworzArenaStada(cfg) {
         const system = `${karta}\n\nTERAZ PISZESZ ZAGADKI I WRÓŻBY ARENY ACH SQUER. Odpowiadasz tylko JSON-em.`;
         const baza = promptPaczki({ katalog, tytuly, dzien: DZIEN(teraz()) });
         const zebrane = { zagadki: [], wrozby: [] };
+        const brakujace = () => katalog.rodzajeWrozb.filter((r) => !zebrane.wrozby.some((w) => w.rodzaj === r));
         let prompt = baza, bledy = [];
         for (let proba = 0; proba < 2; proba++) {
             const j = wyciagnijJson(await cfg.pisz({ system, prompt, model }));
             if (!j) { bledy = ['odpowiedź nie jest obiektem JSON']; }
             else {
                 const w = rozdzielWynik(await cfg.generator.arenaSprawdz(j));
-                zebrane.zagadki.push(...w.zagadki); zebrane.wrozby.push(...w.wrozby);
+                zebrane.zagadki.push(...w.zagadki);
+                // po jednej wróżbie na zdarzenie Kuli: druga do tego samego zdarzenia odpada, brakujące idą w poprawkę
+                for (const x of w.wrozby) if (brakujace().includes(x.rodzaj)) zebrane.wrozby.push(x); else w.bledy.push(`wróżba „${x.rodzaj}” już jest — potrzebne: ${brakujace().join(', ') || 'nic'}`);
                 bledy = w.bledy;
             }
-            const brakZ = Math.max(0, ZAGADEK - zebrane.zagadki.length), brakW = Math.max(0, WROZB - zebrane.wrozby.length);
-            if (!brakZ && !brakW) break;
-            prompt = `${promptPaczki({ katalog, tytuly: [...tytuly, ...zebrane.zagadki.map((z) => z.tytul)], dzien: DZIEN(teraz()), zagadek: brakZ, wrozb: brakW })}\n\nTWOJE POPRZEDNIE WPISY ODPADŁY: ${bledy.join(' | ') || 'brak JSON-a'}. Napisz brakujące od nowa (${brakZ} zagadek, ${brakW} wróżb), sam JSON.`;
+            const brakZ = Math.max(0, ZAGADEK - zebrane.zagadki.length), brakW = brakujace();
+            if (!brakZ && !brakW.length) break;
+            prompt = `${promptPaczki({ katalog, tytuly: [...tytuly, ...zebrane.zagadki.map((z) => z.tytul)], dzien: DZIEN(teraz()), zagadek: brakZ, rodzaje: brakW })}\n\nTWOJE POPRZEDNIE WPISY ODPADŁY: ${bledy.join(' | ') || 'brak JSON-a'}. Napisz brakujące od nowa (${brakZ} zagadek, wróżby: ${brakW.join(', ') || 'żadnych'}), sam JSON.`;
         }
         if (!zebrane.zagadki.length && !zebrane.wrozby.length) throw blad(422, `model dwa razy nie oddał ani jednej dobrej zagadki ani wróżby: ${bledy.slice(0, 4).join('; ')}`);
         return { ...zebrane, model, bledy };
