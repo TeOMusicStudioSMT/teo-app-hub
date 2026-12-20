@@ -6,14 +6,26 @@
  * potem ze zmiennej środowiskowej, potem z pliku Kibla udostępnionego mostowi (`kibel_<dostawca>.txt`).
  * Klucz nie wraca do przeglądarki — odpowiedzi mówią tylko „jest / skąd”. Trasy są tylko lokalne (StrazMostu),
  * bo każde wywołanie płaci kluczem Suwerena.
+ *
+ * ☁️🧠 Claude (D5 ACH SQUER, Suweren 2026-12-20: „gra Claude kontra Gemini”): oficjalne SDK `@anthropic-ai/sdk`
+ * (`fetch` z cfg — test podstawia atrapę; adres API na sztywno — ANTHROPIC_BASE_URL/AUTH_TOKEN z otoczenia mostu nie przekierują klucza), klucz z kafelka Skarbca „Klaudiusz (Anthropic)”, potem ANTHROPIC_API_KEY,
+ * potem kibel_anthropic.txt. Domyślnie `claude-opus-5-5`; myślenie zostaje włączone (tych modeli nie da się go
+ * wyłączyć), `effort: low` = szybka tura. JSON wymusza prośba systemowa (gra i tak czyta pierwszy obiekt JSON),
+ * `fallbacks: "default"` przejmuje zapytanie, gdy model odmówi; odmowa całego łańcucha = błąd z kategorią.
  */
+import Anthropic from '@anthropic-ai/sdk';
 
 /** Silnik gry → dostawca: kafelek Skarbca, zmienna środowiskowa, plik Kibla, adres API. */
 export const SILNIKI_CHMURY = {
     gemini: { skarbiec: 'gemini', env: 'GEMINI_API_KEY', kibel: 'kibel_gemini.txt', nazwa: 'Gemini' },
     groq: { skarbiec: 'groq', env: 'GROQ_API_KEY', kibel: 'kibel_groq.txt', nazwa: 'Groq', baza: 'https://api.groq.com/openai/v1' },
     gpt: { skarbiec: 'openai', env: 'OPENAI_API_KEY', kibel: 'kibel_openai.txt', nazwa: 'GPT (OpenAI)', baza: 'https://api.openai.com/v1' },
+    claude: { skarbiec: 'anthropic', env: 'ANTHROPIC_API_KEY', kibel: 'kibel_anthropic.txt', nazwa: 'Claude (Anthropic)' },
 };
+/** Claude: modele z `effort` (rodzina 5 i Opus/Sonnet 4.6+) i z serwerowym zapasem przy odmowie. */
+const Z_WYSILKIEM = /^claude-(opus|sonnet|fable|haiku|mythos)-(5|4-[6-9])/;
+const Z_ZAPASEM = /^claude-(fable-5|mythos-5|opus-5|sonnet-5-5)/;
+const PROSBA_JSON = 'Odpowiadasz WYŁĄCZNIE jednym obiektem JSON — bez bloków kodu i bez tekstu przed nim ani po nim.';
 
 const GEMINI_API = 'https://generativelanguage.googleapis.com/v1beta';
 /** Nie do gry: obrazy, mowa, embeddingi, moderacja, strażnicy. */
@@ -23,10 +35,11 @@ const ULUBIONE = {
     gemini: [/^gemini-4-neon$/, /^gemini-4-/, /flash(?!.*lite)/, /^gemini-/],
     groq: [/llama-3\.3-70b/, /gpt-oss-120b/, /qwen.*32b/, /llama.*70b/, /gpt-oss/, /llama/],
     gpt: [/^gpt-[\d.]+-mini$/, /^gpt-[\d.]+o?-mini$/, /^gpt-.*mini/, /^gpt-[\d.]+$/, /^gpt-/],
+    claude: [/^claude-opus-5-5$/, /^claude-opus-/, /^claude-sonnet-/, /^claude-/],
 };
 
 export function sprawdzSilnik(s) {
-    if (!SILNIKI_CHMURY[s]) throw new Error(`Nieznany silnik chmury „${s}” (gemini | groq | gpt).`);
+    if (!SILNIKI_CHMURY[s]) throw new Error(`Nieznany silnik chmury „${s}” (gemini | groq | gpt | claude).`);
     return SILNIKI_CHMURY[s];
 }
 
@@ -54,6 +67,15 @@ export function utworzSilnikiTowarzysza(cfg) {
         return k;
     }
 
+    const claudeKlient = (klucz) => new Anthropic({ apiKey: klucz, authToken: null, baseURL: 'https://api.anthropic.com', fetch: f, timeout: 120_000, maxRetries: 2 });
+    /** Błąd SDK po ludzku — klasa błędu, nie tekst. */
+    function bladClaude(e) {
+        if (e instanceof Anthropic.AuthenticationError || e instanceof Anthropic.PermissionDeniedError) return new Error(`Claude odrzucił klucz ze Skarbca (${e.status}).`);
+        if (e instanceof Anthropic.RateLimitError) return new Error('Claude: limit zapytań — chwila przerwy i ponów.');
+        if (e instanceof Anthropic.APIError) return new Error(`Claude: błąd ${e.status ?? ''}: ${String(e.message).slice(0, 200)}`);
+        return e;
+    }
+
     async function odpowiedz(r, s) {
         if (r.status === 401 || r.status === 403) throw new Error(`${SILNIKI_CHMURY[s].nazwa} odrzucił klucz ze Skarbca (${r.status}).`);
         if (!r.ok) { const b = await r.text().catch(() => ''); throw new Error(`${SILNIKI_CHMURY[s].nazwa}: błąd ${r.status}${b ? `: ${b.slice(0, 200)}` : ''}`); }
@@ -77,11 +99,15 @@ export function utworzSilnikiTowarzysza(cfg) {
         let lista = w && w.do > teraz() ? w.modele : null;
         if (!lista) {
             const d = SILNIKI_CHMURY[s];
-            const r = s === 'gemini'
+            if (s === 'claude') {
+                lista = [];
+                try { for await (const m of claudeKlient(klucz).models.list({ limit: 100 })) lista.push(String(m.id ?? '')); } catch (e) { throw bladClaude(e); }
+            }
+            const r = s === 'claude' ? null : s === 'gemini'
                 ? await f(`${GEMINI_API}/models?pageSize=200`, { headers: { 'x-goog-api-key': klucz }, signal: AbortSignal.timeout(15_000) })
                 : await f(`${d.baza}/models`, { headers: { Authorization: `Bearer ${klucz}` }, signal: AbortSignal.timeout(15_000) });
-            const j = await odpowiedz(r, s);
-            lista = s === 'gemini'
+            const j = r ? await odpowiedz(r, s) : null;
+            lista = s === 'claude' ? lista : s === 'gemini'
                 ? (j.models ?? []).filter((m) => (m.supportedGenerationMethods ?? ['generateContent']).includes('generateContent')).map((m) => String(m.name ?? '').replace(/^models\//, ''))
                 : (j.data ?? []).map((m) => String(m.id ?? ''));
             lista = lista.filter(Boolean).sort();
@@ -97,6 +123,21 @@ export function utworzSilnikiTowarzysza(cfg) {
         const l = await modele(s);
         const m = wybierzModelChmury(s, l.modele, String(model));
         if (!m) throw new Error(`${SILNIKI_CHMURY[s].nazwa} nie podał żadnego modelu do gry.`);
+        if (s === 'claude') {
+            let w;
+            try {
+                w = await claudeKlient(klucz).beta.messages.create({
+                    model: m, max_tokens: 16000,
+                    system: [system, json ? PROSBA_JSON : ''].filter(Boolean).join('\n\n') || undefined,
+                    messages: [{ role: 'user', content: String(prompt) }],
+                    ...(Z_WYSILKIEM.test(m) ? { output_config: { effort: 'low' } } : {}),
+                    ...(Z_ZAPASEM.test(m) ? { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' } : {}),
+                });
+            } catch (e) { throw bladClaude(e); }
+            if (w.stop_reason === 'refusal') throw new Error(`Claude odmówił odpowiedzi${w.stop_details?.category ? ` (${w.stop_details.category})` : ''}.`);
+            const tekst = (w.content ?? []).filter((b) => b.type === 'text').map((b) => b.text).join('');
+            return { tekst, model: w.model ?? m };
+        }
         if (s === 'gemini') {
             const j = await odpowiedz(await f(`${GEMINI_API}/models/${encodeURIComponent(m)}:generateContent`, {
                 method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': klucz }, signal: AbortSignal.timeout(120_000),

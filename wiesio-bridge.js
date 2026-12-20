@@ -4287,6 +4287,7 @@ async function kluczSilnikaTowarzysza(silnik) {
     if (zeSkarbca) return { klucz: String(zeSkarbca).trim(), zrodlo: 'skarbiec' };
     if (process.env[d.env]) return { klucz: process.env[d.env], zrodlo: 'env' };
     if (silnik === 'gemini') { const k = await getGeminiKey(); return k ? { klucz: k, zrodlo: 'kibel' } : null; }
+    if (silnik === 'claude') { const k = await getAnthropicKey(); return k ? { klucz: k, zrodlo: 'kibel' } : null; }   // .anthropic_key → kibel_anthropic.txt
     try { const k = (await fs.readFile(path.join(ANTIGRAVITY_DIR, d.kibel), 'utf8')).trim().match(/\S+/)?.[0]; if (k) return { klucz: k, zrodlo: 'kibel' }; } catch { /* brak pliku */ }
     return null;
 }
