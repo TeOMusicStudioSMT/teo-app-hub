@@ -507,7 +507,8 @@ export function ksiegaEskapady(p, { youtube, kadry = [], sekundy = null, portret
         opodysk: { tytul: `${en ? 'AI Escapade' : 'Eskapada AI'} · ${pokoj}`, media: [], film: { youtube, sekundy },
             // 🎮 „Zagraj w ten pokój” w Księdze: gra pod /apki/swiaty-katedry/ Katedry autora, tryb ksiega-solo (tylko ten pokój, jako człowiek)
             // 🧍 `cialo` = ciało Towarzysza z TEGO biegu — czytelnik gra nim, nie wybiera innego (Suweren 2026-12-19: „trzymać się historii”)
-            ...(/^[a-z0-9-]{1,60}$/.test(String(p.swiat ?? '')) && /^[a-z0-9-]{1,60}$/.test(String(p.pokoj ?? ''))
+            // ♟️ mecz ACH SQUER (swiat `ach-squer`, D4) to nie pokój RooM — bez linku „zagraj ten pokój”
+            ...(p.swiat !== 'ach-squer' && /^[a-z0-9-]{1,60}$/.test(String(p.swiat ?? '')) && /^[a-z0-9-]{1,60}$/.test(String(p.pokoj ?? ''))
                 ? { gra: { swiat: p.swiat, pokoj: p.pokoj, tryb: 'ksiega-solo', ...(/^[a-z0-9-]{1,40}$/.test(String(p.cialo ?? '')) ? { cialo: p.cialo } : {}) } } : {}) },
     };
 }
