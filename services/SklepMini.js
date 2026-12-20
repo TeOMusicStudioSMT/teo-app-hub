@@ -458,6 +458,30 @@ export function utworzSklepMini({ katalog, assety, chmura = null, stripe = null,
             return p;
         });
     }
+    /**
+     * ⏸ Wstrzymaj produkcję (Suweren 2026-12-20: „kliknąłem wszystkie w sklepie mini i generuje” — 18 Mini naraz, każdy
+     * do 70 kr.). Jedna propozycja (`id`) albo WSZYSTKIE w produkcji. Stan `utknela` = ↻ Wznów z nową zgodą; praca na
+     * karcie dla nich znika z kolejki GPU (ta, która właśnie się liczy, kończy się lokalnie — darmo — ale nie idzie dalej).
+     * Zlecenia już wysłane do Meshy NIE dają się cofnąć: kredyty zeszły przy założeniu, wynik trafi do Assetów 3D.
+     */
+    function wstrzymaj(id = null) {
+        return zmien(async (s) => {
+            const cele = s.propozycje.filter((p) => p.stan === 'w-produkcji' && (!id || p.id === id));
+            if (id && !cele.length) throw new Error('Wstrzymać można tylko propozycję w produkcji.');
+            const kiedy = new Date(teraz()).toISOString().slice(0, 10);
+            for (const p of cele) {
+                p.stan = 'utknela';
+                p.blad = p.krok
+                    ? `⏸ Wstrzymane przez Suwerena ${kiedy}. Zlecenie Meshy „${p.krok.rodzaj}” (${p.krok.kredyty} kr.) już wysłane — dokończy się w Assetach 3D; dalszych kroków nie będzie. „↻ Wznów” = nowa zgoda.`
+                    : `⏸ Wstrzymane przez Suwerena ${kiedy} — do Meshy nic więcej nie pójdzie. „↻ Wznów” = nowa zgoda.`;
+                dopisz(p, '⏸ wstrzymana przez Suwerena');
+            }
+            const ids = new Set(cele.map((p) => p.id));
+            const przed = s.gpu.kolejka.length;
+            s.gpu.kolejka = s.gpu.kolejka.filter((x) => !ids.has(x.cel));
+            return { wstrzymane: cele.map((p) => p.id), wMeshy: cele.filter((p) => p.krok).map((p) => ({ id: p.id, nazwa: p.nazwa, rodzaj: p.krok.rodzaj, kredyty: p.krok.kredyty })), zKolejkiGpu: przed - s.gpu.kolejka.length };
+        });
+    }
     /** ↻ Wznów utkniętą: nowa zgoda na to, co zostało z budżetu (płatny krok, który zginął, liczymy jako wydany). */
     function wznow(id, { zgodaKredyty } = {}) {
         return zmien(async (s) => {
@@ -534,7 +558,7 @@ export function utworzSklepMini({ katalog, assety, chmura = null, stripe = null,
             pakiety: s.pakiety.filter((p) => p.stan === 'do-akceptacji'),
         };
     }
-    return { stan, doZgody, plany, dzien, krok, startPetli, przyjmij, odrzuc, wznow, ustawRzadkosc, zrobPakiet, wystawPakiet, pakiet, plikPakietu, obrazPropozycji, publiczne };
+    return { stan, doZgody, plany, dzien, krok, startPetli, przyjmij, odrzuc, wstrzymaj, wznow, ustawRzadkosc, zrobPakiet, wystawPakiet, pakiet, plikPakietu, obrazPropozycji, publiczne };
 }
 
 // ── Trasy (montowane z mostu; testowalne na Expressie) ──
@@ -599,6 +623,8 @@ export function zamontujTrasySklepu(app, { sklep, stripe, adres, maxPobran = 5, 
     app.post('/api/sklep-mini/dzien', (req, res) => odp(res, sklep.dzien({ wymus: !!req.body?.wymus }).then((dzien) => ({ dzien }))));
     app.post('/api/sklep-mini/propozycje/:id/przyjmij', (req, res) => odp(res, sklep.przyjmij(req.params.id, req.body ?? {}).then((propozycja) => ({ propozycja }))));
     app.post('/api/sklep-mini/propozycje/:id/odrzuc', (req, res) => odp(res, sklep.odrzuc(req.params.id).then((propozycja) => ({ propozycja }))));
+    app.post('/api/sklep-mini/wstrzymaj', (_req, res) => odp(res, sklep.wstrzymaj()));
+    app.post('/api/sklep-mini/propozycje/:id/wstrzymaj', (req, res) => odp(res, sklep.wstrzymaj(req.params.id)));
     app.post('/api/sklep-mini/propozycje/:id/wznow', (req, res) => odp(res, sklep.wznow(req.params.id, req.body ?? {}).then((propozycja) => ({ propozycja }))));
     app.get('/api/sklep-mini/propozycje/:id/obraz', async (req, res) => { const p = await sklep.obrazPropozycji(req.params.id); return p ? res.sendFile(p) : res.status(404).end(); });
     app.get('/api/sklep-mini/pakiety/:id/okladka', (req, res) => { const p = sklep.plikPakietu(req.params.id, 'okladka.png'); return p ? res.sendFile(p) : res.status(404).end(); });

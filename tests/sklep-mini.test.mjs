@@ -259,6 +259,28 @@ test('Utknięcie: płatny krok przerwany restartem nie rusza sam drugi raz; wzno
     assert.equal(wz.budzet, 30 + BUDZET_PRODUKCJI);
 });
 
+test('⏸ Wstrzymaj: przyjęte Mini nie idą do Meshy, praca GPU znika z kolejki, wznowienie = nowa zgoda', async () => {
+    const kat = await tmp();
+    const w = await swiat(kat);
+    const teraz = () => Date.parse('2026-10-13T08:00:00Z');
+    const sklep = utworzSklepMini({ katalog: path.join(kat, 'sklep'), assety: w.api, chmura: w.chmura, pisz: w.pisz, spakuj: spakujKatalog, teraz, czytajKlipy: async () => [] });
+    for (let i = 0; i < 8; i++) await sklep.krok();
+    const [p] = (await sklep.stan()).propozycje;
+    await sklep.przyjmij(p.id, { zgodaKredyty: BUDZET_PRODUKCJI });
+    await assert.rejects(sklep.wstrzymaj('p-nieistnieje'), /tylko propozycję w produkcji/);
+    const wynik = await sklep.wstrzymaj();
+    assert.deepEqual(wynik.wstrzymane, [p.id]);
+    assert.deepEqual(wynik.wMeshy, []);
+    const po = (await sklep.stan()).propozycje.find((x) => x.id === p.id);
+    assert.equal(po.stan, 'utknela');
+    assert.match(po.blad, /Wstrzymane przez Suwerena/);
+    for (let i = 0; i < 6; i++) await sklep.krok();
+    assert.equal(w.zlecone.length, 0, 'wstrzymana nic nie zleca w Meshy');
+    assert.deepEqual((await sklep.wstrzymaj()).wstrzymane, [], 'drugi raz — nic do wstrzymania');
+    await assert.rejects(sklep.wznow(p.id, {}), /potwierdź kwotę/);
+    assert.equal((await sklep.wznow(p.id, { zgodaKredyty: BUDZET_PRODUKCJI })).stan, 'w-produkcji');
+});
+
 test('Straż wpuszcza bez klucza tylko zakup, okładkę, odbiór i pobranie sklepu', () => {
     const req = (method, p) => ({ method, path: p });
     assert.equal(czyWizytowka(req('POST', '/wizytowka/sklep/pk-0123abcd/kup')), true);
