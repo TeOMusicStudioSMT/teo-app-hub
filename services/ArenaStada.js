@@ -8,6 +8,9 @@
  *
  * ⚠️ WALIDACJA TO KOD GRY: `sprawdzZagadke`/`sprawdzWrozbe` z `src/arena/stado.ts`, liczone w procesie generatora
  *    (`scripts/budowniczy/generator.mjs`, tryby arenaKatalog / arenaSprawdz) — most ich nie przepisuje.
+ * ⚠️ TWORZYWA MODEL NIE ZNA (Suweren 2026-12-20: modele uparcie wpisywały „złoty”, „kryształowej” w wiersz): prompt nie ma
+ *    listy materiałów ani pola `material`; most dobiera tworzywo PO odpowiedzi (`dobierzTworzywa`: hasz dnia i tytułu),
+ *    materiał od modelu nadpisuje. Zakaz słów-tworzyw w wierszu dalej pilnuje gra.
  * ⚠️ RAZ NA DZIEŃ liczy most (`stan.json`); drugi raz = `{nic: true, powod}` (kształt Nocnej Zmiany). `wymus` omija.
  * ⚠️ Model mówi tylko JSON-em. Wpisy, które odpadły, idą w jedną poprawkę z błędami; zostaje to, co przeszło
  *    (paczka bez ani jednej zagadki i wróżby = błąd wprost, nic do Izby).
@@ -30,8 +33,8 @@ export function promptPaczki({ katalog, tytuly = [], dzien, zagadek = ZAGADEK, r
     const lista = (c) => katalog.cechy[c].map((id) => `${id} (${katalog.slowa?.[id] ?? id})`).join(', ');
     return [
         `Dzień: ${dzien}. Piszesz treści do ACH SQUER — areny 8×8 w grze RooM Companion. Gracz wytwarza przedmiot i kładzie go na Piedestale;`,
-        'przedmiot ma trzy cechy. Rodzaj i żywioł gracz zna z tytułu zagadki, MATERIAŁ odkrywa dopiero na pieczęci 1 (Runa Materiału).',
-        `CECHY (używaj WYŁĄCZNIE tych id): rodzaj: ${lista('rodzaj')}; material: ${lista('material')}; zywiol: ${lista('zywiol')}.`,
+        'przedmiot ma trzy cechy: rodzaj, żywioł i tworzywo. Ty wybierasz RODZAJ i ŻYWIOŁ celu; tworzywo dobiera Katedra i jest tajemnicą — nie znasz go i nie zgadujesz.',
+        `CECHY (używaj WYŁĄCZNIE tych id): rodzaj: ${lista('rodzaj')}; zywiol: ${lista('zywiol')}.`,
         `Napisz ${zagadek} ZAGADKI rundy: tytuł (3–60 znaków) i wiersz 1–2 zdania (20–320 znaków) PL i EN. Wiersz to klimat i trop rodzaju/żywiołu —`,
         'NIE nazywaj ŻADNEGO tworzywa: ani materiału celu, ani innego (złoty, srebrny, kryształ, drewno, metal, żelazo, rdza, kamień, gold, silver, wood, metal, iron, rust, stone…) —',
         'inny materiał w wierszu to fałszywy trop. Mów o kształcie, użyciu, żywiole, miejscu. Różne cele, bez powtórek. Pisz poprawną polszczyzną (ą, ę, ó, ś, ź, ż).',
@@ -40,8 +43,19 @@ export function promptPaczki({ katalog, tytuly = [], dzien, zagadek = ZAGADEK, r
         'Wróżba NIE nazywa zdarzenia ani zasad gry (tura, ruch, pole, cel, premia, nagroda, pułapka, skrót, podpowiedź, przeniesienie, znalezisko…) i nie ma liczb — gracz ma przeczuwać, nie wiedzieć.',
         'Przykład tonu (nie przepisuj): {"rodzaj": "pulapka", "pl": "Posadzka nagle cichnie, jakby wstrzymała oddech.", "en": "The floor falls silent, as if holding its breath."}.',
         tytuly.length ? `Na arenie są już zagadki (nie powtarzaj tytułów): ${tytuly.slice(0, 40).join('; ')}` : 'Na arenie nie ma jeszcze zagadek Stada.',
-        'Oddaj TYLKO JSON: {"zagadki": [{"tytul": "", "tytulEn": "", "wiersz": "", "wierszEn": "", "cel": {"rodzaj": "<id>", "material": "<id>", "zywiol": "<id>"}}], "wrozby": [{"rodzaj": "<id>", "pl": "", "en": ""}]}',
+        'Oddaj TYLKO JSON: {"zagadki": [{"tytul": "", "tytulEn": "", "wiersz": "", "wierszEn": "", "cel": {"rodzaj": "<id>", "zywiol": "<id>"}}], "wrozby": [{"rodzaj": "<id>", "pl": "", "en": ""}]}',
     ].join('\n');
+}
+
+/** 🔒 Tworzywo celu dobiera most, nie model — hasz dnia i tytułu, materiał od modelu nadpisany — czyste (test). */
+export function dobierzTworzywa(paczka, materialy, dzien) {
+    if (!paczka || typeof paczka !== 'object' || !Array.isArray(materialy) || !materialy.length) return paczka;
+    const zagadki = (Array.isArray(paczka.zagadki) ? paczka.zagadki : []).map((z) => {
+        if (!z || typeof z !== 'object') return z;
+        const h = crypto.createHash('sha256').update(`${dzien}|${klucz(z.tytul)}`).digest().readUInt32BE(0);
+        return { ...z, cel: { ...(z.cel && typeof z.cel === 'object' ? z.cel : {}), material: materialy[h % materialy.length] } };
+    });
+    return { ...paczka, zagadki };
 }
 
 /** Wynik walidacji gry → przyjęte + błędy z numerami (do poprawki modelu) — czyste (test). */
@@ -111,7 +125,7 @@ export function utworzArenaStada(cfg) {
         const brakujace = () => katalog.rodzajeWrozb.filter((r) => !zebrane.wrozby.some((w) => w.rodzaj === r));
         let prompt = baza, bledy = [];
         for (let proba = 0; proba < 2; proba++) {
-            const j = wyciagnijJson(await cfg.pisz({ system, prompt, model }));
+            const j = dobierzTworzywa(wyciagnijJson(await cfg.pisz({ system, prompt, model })), katalog.cechy.material, DZIEN(teraz()));
             if (!j) { bledy = ['odpowiedź nie jest obiektem JSON']; }
             else {
                 const w = rozdzielWynik(await cfg.generator.arenaSprawdz(j));
@@ -206,4 +220,4 @@ export function zamontujTrasyArenyStada(app, A) {
     app.post('/api/arena-stado/:id/:akcja', (req, res) => odp(res, () => A.decyduj(req.params.id, req.params.akcja, req.body ?? {})));
 }
 
-export default { utworzArenaStada, zamontujTrasyArenyStada, promptPaczki, rozdzielWynik, dolozDoPliku };
+export default { utworzArenaStada, zamontujTrasyArenyStada, promptPaczki, rozdzielWynik, dolozDoPliku, dobierzTworzywa };
