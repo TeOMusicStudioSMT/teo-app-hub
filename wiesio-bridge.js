@@ -17204,7 +17204,7 @@ const glNocnegoBiegu = () => (process.platform === 'win32' && process.env.OTAKOS
     ? ['--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist']
     : ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'];
 // 🎼 Sztafeta muzyczna (Krok M1): lokalny ACE-Music Flash włączany na czas utworu → album „RooM Companion” + lekki katalog gry
-const MuzykaFlash = utworzMuzykeFlash({ katalogMuzyki: MUSIC_DIR, katalogGry: path.join(APKI_DIR, 'swiaty-katedry'), oddajKarte: (poCo) => Karta.przedRenderem(poCo) });
+const MuzykaFlash = utworzMuzykeFlash({ katalogMuzyki: MUSIC_DIR, katalogGry: path.join(APKI_DIR, 'swiaty-katedry'), katalogiGryAch: [path.join(APKI_DIR, 'ach-squer'), path.join(APKI_DIR, 'swiaty-katedry')], oddajKarte: (poCo) => Karta.przedRenderem(poCo) });
 zamontujTrasyMuzykiFlash(app, MuzykaFlash);
 const NocnyBieg = utworzNocnyBieg({
     katalog: path.join(ANTIGRAVITY_DIR, 'nocny-bieg'), adresMostu: `http://127.0.0.1:${PORT}`, szyna: Szyna,

@@ -5,7 +5,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import express from 'express';
-import { utworzMuzykeFlash, zamontujTrasyMuzykiFlash, katalogUtworu, captionUtworu, ALBUM } from '../services/MuzykaFlash.js';
+import { utworzMuzykeFlash, zamontujTrasyMuzykiFlash, katalogUtworu, captionUtworu, czytajAlbum, dopiszDoListyAch, ALBUM, ALBUM_ACH } from '../services/MuzykaFlash.js';
 
 const json = (o, status = 200) => ({ ok: status < 400, status, json: async () => o, arrayBuffer: async () => new ArrayBuffer(0) });
 
@@ -106,4 +106,48 @@ test('trasy: zlecenie w tle, stan, za krótki opis = 400', async () => {
         assert.equal(s.zlecenia[0].utwor.sekundy, 10);   // dolna granica
         assert.equal(s.usluga.readiness, 'ready');
     } finally { serwer.close(); }
+});
+
+test('🎼 D3: album ACH SQUER — utwór do albumu Katedry i do listy areny obu gier (public i dist), RooM nietknięty', async () => {
+    assert.equal(czytajAlbum(undefined), ALBUM); assert.equal(czytajAlbum('ACH SQUER'), ALBUM_ACH); assert.equal(czytajAlbum('../x'), null);
+    assert.deepEqual(dopiszDoListyAch({ menu: { plik: '01.mp3' }, arena: [{ plik: '02.mp3' }, { plik: '05.mp3', tytul: 'stary' }] }, { plik: '05.mp3', tytul: 'nowy' }),
+        { menu: { plik: '01.mp3' }, arena: [{ plik: '02.mp3' }, { plik: '05.mp3', tytul: 'nowy' }] });
+    assert.deepEqual(dopiszDoListyAch(null, { plik: '01.mp3', tytul: 'a' }), { menu: null, arena: [{ plik: '01.mp3', tytul: 'a' }] });
+    const { d, muz, gra } = await katalogi();
+    const ach = path.join(d, 'ach-squer');
+    await fs.mkdir(path.join(ach, 'public', 'katalog', 'muzyka', 'ach-squer'), { recursive: true });
+    await fs.mkdir(path.join(ach, 'dist'), { recursive: true });
+    await fs.writeFile(path.join(ach, 'public', 'katalog', 'muzyka', 'ach-squer', 'lista.json'), JSON.stringify({ menu: { plik: '01.mp3', tytul: 'Lobby' }, arena: [] }));
+    await fs.mkdir(path.join(muz, ALBUM_ACH, '004_Piedestal'), { recursive: true });
+    const a = atrapa();
+    const m = utworzMuzykeFlash({ katalogMuzyki: muz, katalogGry: gra, katalogiGryAch: [ach, path.join(d, 'nie-ma')], fetch: a.fetch, uruchom: a.uruchom, spij: async () => {} });
+    const w = await m.zrobUtwor({ opis: 'dark forge groove, hand drums', tytul: 'Kuźnia Nocą', sekundy: 60, album: ALBUM_ACH, zrodlo: { reka: 'pracownia-dzwieku' } });
+    assert.equal(w.nr, 5); assert.equal(w.album, ALBUM_ACH); assert.equal(w.rola, 'arena'); assert.equal(w.tytulPokaz, 'Kuźnia Nocą');
+    assert.equal(w.adres, 'muzyka:ACH SQUER/005_Kuznia Noca/original.mp3');
+    assert.equal(w.katalogGry.plik, '05.mp3'); assert.equal(w.katalogGry.gdzie.length, 2);
+    for (const baza of ['public', 'dist']) {
+        const l = JSON.parse(await fs.readFile(path.join(ach, baza, 'katalog', 'muzyka', 'ach-squer', 'lista.json'), 'utf8'));
+        assert.deepEqual(l.arena.at(-1), { plik: '05.mp3', tytul: 'Kuźnia Nocą' });
+        assert.equal(await fs.readFile(path.join(ach, baza, 'katalog', 'muzyka', 'ach-squer', '05.mp3'), 'utf8'), 'ID3mp3');
+    }
+    assert.equal(JSON.parse(await fs.readFile(path.join(ach, 'public', 'katalog', 'muzyka', 'ach-squer', 'lista.json'), 'utf8')).menu.tytul, 'Lobby');
+    const pj = JSON.parse(await fs.readFile(path.join(gra, 'public', 'katalog', 'pliki.json'), 'utf8'));
+    assert.equal(Object.keys(pj.muzyka).length, 1, 'spis RooM bez zmian');
+    await assert.rejects(m.zrobUtwor({ opis: 'calm ambient pads', album: 'Inny' }), /Nieznany album/);
+});
+
+test('🎼 D3 trasy: zły album = 400, kolejka najwyżej 3 utwory', async () => {
+    const { muz } = await katalogi();
+    const a = atrapa({ status: ['running'] });
+    const M = utworzMuzykeFlash({ katalogMuzyki: muz, fetch: a.fetch, uruchom: a.uruchom, spij: () => new Promise((ok) => setTimeout(ok, 5)), limitUtworuMs: 200 });
+    const app = express(); app.use(express.json()); zamontujTrasyMuzykiFlash(app, M);
+    const serwer = app.listen(0); const adres = `http://127.0.0.1:${serwer.address().port}`;
+    const post = (b) => fetch(`${adres}/api/muzyka-flash/utwor`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) });
+    try {
+        assert.equal((await post({ opis: 'calm harp and strings', album: 'zly' })).status, 400);
+        for (let i = 0; i < 3; i++) assert.equal((await post({ opis: 'calm harp and strings', album: 'ACH SQUER', zrodlo: 'pracownia' })).status, 200);
+        assert.equal((await post({ opis: 'calm harp and strings', album: 'ACH SQUER' })).status, 429);
+        const s = await (await fetch(`${adres}/api/muzyka-flash`)).json();
+        assert.deepEqual(s.albumy, ['RooM Companion', 'ACH SQUER']); assert.equal(s.zlecenia[0].album, 'ACH SQUER');
+    } finally { serwer.close(); await new Promise((ok) => setTimeout(ok, 700)); }
 });

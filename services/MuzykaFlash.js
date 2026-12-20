@@ -10,6 +10,9 @@
  *    odpaloną ręką Suwerena zostawia w spokoju).
  * ⚠️ ZMIERZONE 2026-12-19 (RTX 3060 Laptop 6 GB, `--staged` + ACEMUSIC_LOW_VRAM=1): zimny start 10 min 49 s,
  *    60 s muzyki w 326 s, szczyt 4,3 GB. Stąd długie limity niżej — to nie zawieszenie, to ta maszyna.
+ * 🎼 ALBUMY (D3, Suweren 2026-12-20: „budynek gdzie zadaniem będzie stworzenie nowego utworu do tła rozgrywki i to pójdzie
+ *    do katalogu własnej katedry”): `RooM Companion` (sztafeta biegów, spis pliki.json gry) i `ACH SQUER` (Pracownia Dźwięku
+ *    areny: utwór wpada do albumu Katedry, a kopia do `katalog/muzyka/ach-squer/NN.mp3` + lista.json gry → rotacja areny).
  * ⚠️ LICENCJA (ACE Music v1 Flash Community License): utwory wolno używać komercyjnie, licencjodawca nie rości do nich
  *    praw; nie wolno naśladować głosu prawdziwego artysty ani trenować na nich innych modeli. Zapisane w meta.json.
  */
@@ -20,6 +23,17 @@ import os from 'node:os';
 import { execFile } from 'node:child_process';
 
 export const ALBUM = 'RooM Companion';
+export const ALBUM_ACH = 'ACH SQUER';
+export const ALBUMY = [ALBUM, ALBUM_ACH];
+/** Album z zapytania — czyste (test): tylko znane, domyślnie RooM Companion. */
+export const czytajAlbum = (a) => (a === undefined || a === null || a === '' ? ALBUM : ALBUMY.includes(a) ? a : null);
+
+/** Wpis utworu na liście muzyki ACH (lista.json gry) — czyste (test): dopisuje do areny, bez dubli tego samego pliku. */
+export function dopiszDoListyAch(lista, utwor) {
+    const l = lista && typeof lista === 'object' ? lista : {};
+    const arena = (Array.isArray(l.arena) ? l.arena : []).filter((u) => u?.plik !== utwor.plik);
+    return { menu: l.menu ?? null, arena: [...arena, utwor] };
+}
 export const LICENCJA = 'ACE Music v1 Flash Community License — komercyjnie dozwolone, bez praw licencjodawcy do utworu; bez naśladowania prawdziwych artystów';
 export const ADRES_FLASH = 'http://127.0.0.1:23765';
 export const EXE_FLASH = path.join(os.homedir(), '.local', 'bin', 'acemusic.exe');
@@ -39,7 +53,7 @@ export function captionUtworu(opis) {
 }
 
 /**
- * @param {{ katalogMuzyki: string, katalogGry?: string|null, exe?: string, adres?: string, fetch?: typeof fetch,
+ * @param {{ katalogMuzyki: string, katalogGry?: string|null, katalogiGryAch?: string[], exe?: string, adres?: string, fetch?: typeof fetch,
  *   uruchom?: (args: string[]) => Promise<void>, oddajKarte?: (poCo:string)=>Promise<unknown>, spij?: (ms:number)=>Promise<void>, teraz?: () => Date,
  *   limitStartuMs?: number, limitUtworuMs?: number, sekundy?: number }} cfg
  */
@@ -99,8 +113,8 @@ export function utworzMuzykeFlash(cfg) {
     }
 
     /** Następny numer albumu (po istniejących katalogach NNN_*). */
-    async function nastepnyNumer() {
-        const dir = path.join(cfg.katalogMuzyki, ALBUM);
+    async function nastepnyNumer(album = ALBUM) {
+        const dir = path.join(cfg.katalogMuzyki, album);
         const n = (await fs.readdir(dir).catch(() => [])).map((d) => Number(/^(\d{3})_/.exec(d)?.[1] ?? 0));
         return Math.max(0, ...n) + 1;
     }
@@ -122,11 +136,31 @@ export function utworzMuzykeFlash(cfg) {
         return wzgl;
     }
 
+    /** ♟️ Kopia do katalogu gier z ACH SQUER (samodzielna gra + strona ACH w RooM): NN.mp3 = numer albumu, wpis w lista.json. */
+    async function doKataloguAch(bufor, nr, tytul) {
+        const plik = `${String(nr).padStart(2, '0')}.mp3`;
+        const gdzie = [];
+        for (const gra of cfg.katalogiGryAch ?? []) {
+            for (const baza of ['public', 'dist']) {
+                if (!fsSync.existsSync(path.join(gra, baza))) continue;
+                const kat = path.join(gra, baza, 'katalog', 'muzyka', 'ach-squer');
+                await fs.mkdir(kat, { recursive: true });
+                await fs.writeFile(path.join(kat, plik), bufor);
+                const lj = path.join(kat, 'lista.json');
+                const l = dopiszDoListyAch(JSON.parse(await fs.readFile(lj, 'utf8').catch(() => '{}')), { plik, tytul });
+                await fs.writeFile(lj, `${JSON.stringify(l, null, 2)}\n`);
+                gdzie.push(path.relative(path.dirname(gra), kat));
+            }
+        }
+        return gdzie.length ? { plik, gdzie } : null;
+    }
+
     /**
      * 🎵 Utwór sztafety: opis brzmienia → mp3 w albumie `RooM Companion/NNN_<tytuł>/original.mp3` + meta.json
      * → adres `muzyka:…` (manifest pokoju, `?muzyka=` następnego biegu). Jeden naraz (karta).
      */
-    function zrobUtwor({ opis, tytul, sekundy = cfg.sekundy ?? 120, seed = null, zrodlo = null }) {
+    function zrobUtwor({ opis, tytul, sekundy = cfg.sekundy ?? 120, seed = null, zrodlo = null, album = ALBUM }) {
+        if (!ALBUMY.includes(album)) return Promise.reject(new Error(`Nieznany album: ${album}`));
         const caption = captionUtworu(opis);
         if (!caption) return Promise.reject(new Error('Opis muzyki za krótki (co najmniej 10 znaków).'));
         const praca = async () => {
@@ -136,15 +170,18 @@ export function utworzMuzykeFlash(cfg) {
             try {
                 const ziarno = Number.isInteger(seed) ? seed : Math.floor(Math.random() * 2 ** 31);
                 const { bufor, sesja } = await utwor({ caption, sekundy, seed: ziarno });
-                const nr = await nastepnyNumer();
+                const nr = await nastepnyNumer(album);
                 const nazwa = katalogUtworu(nr, tytul);
-                const dir = path.join(cfg.katalogMuzyki, ALBUM, nazwa);
+                const dir = path.join(cfg.katalogMuzyki, album, nazwa);
                 await fs.mkdir(dir, { recursive: true });
                 await fs.writeFile(path.join(dir, 'original.mp3'), bufor);
-                const adresMuzyki = `muzyka:${ALBUM}/${nazwa}/original.mp3`;
-                const meta = { nr, tytul: String(tytul ?? '').slice(0, 60) || null, caption, sekundy, seed: ziarno, silnik: 'ACE-Music V1 Flash', sesja, licencja: LICENCJA, zrodlo, adres: adresMuzyki, czas: teraz().toISOString(), liczylS: Math.round((Date.now() - t0) / 1000) };
+                const adresMuzyki = `muzyka:${album}/${nazwa}/original.mp3`;
+                const tytulPokaz = String(tytul ?? '').replace(/[<>\u0000-\u001f]/g, '').trim().slice(0, 60) || null;
+                const meta = { nr, album, tytul: tytulPokaz, ...(album === ALBUM_ACH ? { tytulPokaz, rola: 'arena' } : {}), caption, sekundy, seed: ziarno, silnik: 'ACE-Music V1 Flash', sesja, licencja: LICENCJA, zrodlo, adres: adresMuzyki, czas: teraz().toISOString(), liczylS: Math.round((Date.now() - t0) / 1000) };
                 await fs.writeFile(path.join(dir, 'meta.json'), `${JSON.stringify(meta, null, 2)}\n`);
-                meta.katalogGry = await doKataloguGry(adresMuzyki, bufor, nr).catch((e) => `błąd: ${e.message}`);
+                meta.katalogGry = album === ALBUM_ACH
+                    ? await doKataloguAch(bufor, nr, tytulPokaz ?? nazwa.slice(4)).catch((e) => `błąd: ${e.message}`)
+                    : await doKataloguGry(adresMuzyki, bufor, nr).catch((e) => `błąd: ${e.message}`);
                 return meta;
             } finally {
                 if (wlaczona) await uruchom(['service', 'stop', '--quiet']).catch(() => {});
@@ -159,10 +196,13 @@ export function utworzMuzykeFlash(cfg) {
     const zlecenia = [];
     function zlec(o) {
         if (!captionUtworu(o?.opis)) throw Object.assign(new Error('Opis muzyki za krótki (co najmniej 10 znaków).'), { kod: 400 });
+        const album = czytajAlbum(o?.album);
+        if (!album) throw Object.assign(new Error(`Nieznany album (są: ${ALBUMY.join(', ')}).`), { kod: 400 });
+        if (zlecenia.filter((x) => x.stan === 'robi').length >= 3) throw Object.assign(new Error('W kolejce są już 3 utwory — poczekaj, aż któryś się skończy.'), { kod: 429 });
         const s = Math.round(Number(o.sekundy));
-        const z = { id: `mf-${Date.now().toString(36)}`, stan: 'robi', opis: String(o.opis).slice(0, 300), tytul: String(o.tytul ?? '').slice(0, 60) || null, start: teraz().toISOString(), utwor: null, powod: null };
+        const z = { id: `mf-${Date.now().toString(36)}`, album, stan: 'robi', opis: String(o.opis).slice(0, 300), tytul: String(o.tytul ?? '').slice(0, 60) || null, start: teraz().toISOString(), utwor: null, powod: null };
         zlecenia.unshift(z); zlecenia.length = Math.min(zlecenia.length, 20);
-        zrobUtwor({ opis: z.opis, tytul: z.tytul, sekundy: Number.isFinite(s) ? Math.min(240, Math.max(10, s)) : undefined, zrodlo: { reka: 'trasa' } })
+        zrobUtwor({ opis: z.opis, tytul: z.tytul, sekundy: Number.isFinite(s) ? Math.min(240, Math.max(10, s)) : undefined, zrodlo: { reka: o?.zrodlo === 'pracownia' ? 'pracownia-dzwieku' : 'trasa' }, album })
             .then((m) => { z.stan = 'gotowe'; z.utwor = m; }, (e) => { z.stan = 'blad'; z.powod = e.message; });
         return z;
     }
@@ -172,10 +212,10 @@ export function utworzMuzykeFlash(cfg) {
 
 /** Trasy (Straż `/api/muzyka-flash`: tylko maszyna). */
 export function zamontujTrasyMuzykiFlash(app, M) {
-    app.get('/api/muzyka-flash', async (_req, res) => res.json({ success: true, usluga: await M.info(), album: ALBUM, zlecenia: M.zlecenia() }));
+    app.get('/api/muzyka-flash', async (_req, res) => res.json({ success: true, usluga: await M.info(), album: ALBUM, albumy: ALBUMY, zlecenia: M.zlecenia() }));
     app.post('/api/muzyka-flash/utwor', (req, res) => {
         try { res.json({ success: true, zlecenie: M.zlec(req.body ?? {}) }); } catch (e) { res.status(e.kod ?? 500).json({ success: false, message: e.message }); }
     });
 }
 
-export default { zamontujTrasyMuzykiFlash, utworzMuzykeFlash, katalogUtworu, captionUtworu, ALBUM, LICENCJA };
+export default { zamontujTrasyMuzykiFlash, utworzMuzykeFlash, katalogUtworu, captionUtworu, czytajAlbum, dopiszDoListyAch, ALBUM, ALBUM_ACH, ALBUMY, LICENCJA };
