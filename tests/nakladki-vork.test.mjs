@@ -81,3 +81,17 @@ test('prawdziwy vork: belka PNG z alfą i drugi raz ze schowka', { skip: !vork &
     const b = await N.belka({ tekst: 'Zażółć gęślą jaźń', kto: 'Test' });
     assert.equal(b.zeSchowka, true); assert.equal(b.plik, a.plik);
 });
+
+test('🧮 tokeny z gry przechodzą przez events.json do podsumowania nakładki; śmieci odpadają', async () => {
+    const { oczyscZdarzenia } = await import('../services/Eskapady.js');
+    const ev = oczyscZdarzenia({
+        wersja: 1, bieg: { model: 'gemma4:e4b' },
+        zdarzenia: [{ t: 0, typ: 'start' }, { t: 10, typ: 'ruch', krok: 1, ruch: 'idz(a)', zuzycie: { wejscie: 1200, wyjscie: 80, zapytania: 2 } }, { t: 20, typ: 'ruch', krok: 2, ruch: 'idz(b)', zuzycie: { wejscie: -5, wyjscie: 'x' } }],
+        wynik: { powod: 'stop', kroki: 2, odkrycia: 0, dlugoscMs: 30000, zuzycie: { wejscie: 2400, wyjscie: 160, zapytania: 3 } },
+    });
+    assert.deepEqual(ev.zdarzenia[1].zuzycie, { wejscie: 1200, wyjscie: 80, zapytania: 2 });
+    assert.equal(ev.zdarzenia[2].zuzycie, undefined);
+    assert.deepEqual(ev.wynik.zuzycie, { wejscie: 2400, wyjscie: 160, zapytania: 3 });
+    assert.deepEqual(tokenyBiegu(ev), { wejscie: 2400, wyjscie: 160, razem: 2560 });
+    assert.match(podsumowanieBiegu(ev), /2 560 tokenów \(2 400 wejście \/ 160 wyjście\)/);
+});

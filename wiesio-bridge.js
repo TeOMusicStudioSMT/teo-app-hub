@@ -1468,6 +1468,8 @@ app.post('/api/ollama/pisz', async (req, res) => {
             tekst: String(d.response || '').trim(),
             model: silnik,
             tokeny: (Number(d.eval_count) || 0) + (Number(d.prompt_eval_count) || 0),
+            // 🧮 ten sam kształt co /api/towarzysz/pisz — nagranie biegu i turniej liczą tokeny także lokalnego modelu
+            zuzycie: { wejscie: Number(d.prompt_eval_count) || 0, wyjscie: Number(d.eval_count) || 0, razem: (Number(d.eval_count) || 0) + (Number(d.prompt_eval_count) || 0), znane: Number.isFinite(Number(d.eval_count)), darmowy: true },
         });
     } catch (e) {
         const powod = e.name === 'AbortError' ? 'Ollama nie zdazyla (300 s).' : e.message;

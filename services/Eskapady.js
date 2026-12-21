@@ -46,6 +46,15 @@ const NOWY = '01-nagrywane';
 const tekst = (v, max) => (typeof v === 'string' ? v.slice(0, max) : '');
 
 /** Czyści events.json od gry — czyste (test). Zła struktura = wyjątek z powodem. */
+/** 🧮 Tokeny z gry (przy ruchu i w wyniku): tylko liczby całkowite ≥ 0 w rozsądnej granicy — inaczej brak. */
+export function tokenyZapisu(z) {
+    if (!z || typeof z !== 'object') return null;
+    const n = (x) => (Number.isInteger(x) && x >= 0 && x <= 1e9 ? x : null);
+    const we = n(z.wejscie), wy = n(z.wyjscie);
+    if (we === null || wy === null) return null;
+    return { wejscie: we, wyjscie: wy, ...(n(z.zapytania) !== null ? { zapytania: n(z.zapytania) } : {}) };
+}
+
 export function oczyscZdarzenia(w) {
     if (!w || typeof w !== 'object') throw new Error('events.json: oczekuję obiektu.');
     if (w.wersja !== 1) throw new Error('events.json: nieznana wersja (oczekuję 1).');
@@ -64,6 +73,8 @@ export function oczyscZdarzenia(w) {
         if (Number.isInteger(z.krok) && z.krok >= 0) c.krok = z.krok;
         if (typeof z.ok === 'boolean') c.ok = z.ok;
         if (typeof z.postep === 'boolean') c.postep = z.postep;
+        const zu = tokenyZapisu(z.zuzycie);
+        if (zu) c.zuzycie = zu;
         zdarzenia.push(c);
     }
     const g = w.bieg ?? {};
@@ -76,6 +87,7 @@ export function oczyscZdarzenia(w) {
         powod: ['koniec', 'wyjscie', 'stop', 'limit'].includes(w.wynik.powod) ? w.wynik.powod : 'stop',
         kroki: Number.isInteger(w.wynik.kroki) ? w.wynik.kroki : 0, odkrycia: Number.isInteger(w.wynik.odkrycia) ? w.wynik.odkrycia : 0,
         dlugoscMs: Number.isFinite(w.wynik.dlugoscMs) ? Math.round(w.wynik.dlugoscMs) : poprzedni, opis: tekst(w.wynik.opis, 300),
+        ...(tokenyZapisu(w.wynik.zuzycie) ? { zuzycie: tokenyZapisu(w.wynik.zuzycie) } : {}),
     } : null;
     return { wersja: 1, bieg, zdarzenia, wynik };
 }
