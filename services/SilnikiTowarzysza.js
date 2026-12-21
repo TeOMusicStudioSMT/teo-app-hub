@@ -206,9 +206,13 @@ export function utworzSilnikiTowarzysza(cfg) {
     }
 
     /** Jedno zapytanie: zły albo pusty model = domyślny z listy dostawcy (np. po przełączeniu z Ollamy). */
-    async function pisz({ silnik: s, model = '', system = '', prompt = '', json = true, mecz = '' } = {}) {
+    async function pisz({ silnik: s, model = '', system = '', prompt = '', wiadomosci = null, json = true, mecz = '' } = {}) {
         const { klucz } = await kluczDla(s);
-        if (!String(prompt).trim()) throw new Error('Pusta prośba.');
+        // 🆓 Darmowa pula Katedry niesie całą rozmowę (role user/assistant); gra — jedną prośbę
+        const rozmowa = Array.isArray(wiadomosci) && wiadomosci.length
+            ? wiadomosci.map((m) => ({ role: m.role === 'assistant' ? 'assistant' : 'user', content: String(m.content ?? '') }))
+            : [{ role: 'user', content: String(prompt) }];
+        if (!rozmowa.some((m) => m.content.trim())) throw new Error('Pusta prośba.');
         const d = SILNIKI_CHMURY[s];
         const l = await modele(s);
         const m = wybierzModelChmury(s, l.modele, String(model));
@@ -220,7 +224,7 @@ export function utworzSilnikiTowarzysza(cfg) {
                 w = await claudeKlient(klucz).beta.messages.create({
                     model: m, max_tokens: 16000,
                     system: [system, json ? PROSBA_JSON : ''].filter(Boolean).join('\n\n') || undefined,
-                    messages: [{ role: 'user', content: String(prompt) }],
+                    messages: rozmowa,
                     ...(Z_WYSILKIEM.test(m) ? { output_config: { effort: 'low' } } : {}),
                     ...(Z_ZAPASEM.test(m) ? { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' } : {}),
                 });
@@ -232,7 +236,7 @@ export function utworzSilnikiTowarzysza(cfg) {
         if (s === 'gemini') {
             const j = await odpowiedz(await f(`${GEMINI_API}/models/${encodeURIComponent(m)}:generateContent`, {
                 method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': klucz }, signal: AbortSignal.timeout(120_000),
-                body: JSON.stringify({ ...(system ? { systemInstruction: { parts: [{ text: system }] } } : {}), contents: [{ role: 'user', parts: [{ text: prompt }] }], generationConfig: { temperature: 0.4, ...(json ? { responseMimeType: 'application/json' } : {}) } }),
+                body: JSON.stringify({ ...(system ? { systemInstruction: { parts: [{ text: system }] } } : {}), contents: rozmowa.map((m) => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: [{ text: m.content }] })), generationConfig: { temperature: 0.4, ...(json ? { responseMimeType: 'application/json' } : {}) } }),
             }), s);
             return wynik(j.candidates?.[0]?.content?.parts?.map((x) => x.text ?? '').join('') ?? '', m, zuzycieOdpowiedzi(s, j));
         }
@@ -240,7 +244,7 @@ export function utworzSilnikiTowarzysza(cfg) {
         const sys = [system, json && d.bezJsonFormat ? PROSBA_JSON : ''].filter(Boolean).join('\n\n');
         const j = await odpowiedz(await f(`${baza}/chat/completions`, {
             method: 'POST', headers: naglowki(token), signal: AbortSignal.timeout(120_000),
-            body: JSON.stringify({ model: m, ...(s === 'gpt' ? {} : { temperature: 0.4 }), messages: [...(sys ? [{ role: 'system', content: sys }] : []), { role: 'user', content: prompt }], ...(json && !d.bezJsonFormat ? { response_format: { type: 'json_object' } } : {}) }),
+            body: JSON.stringify({ model: m, ...(s === 'gpt' ? {} : { temperature: 0.4 }), messages: [...(sys ? [{ role: 'system', content: sys }] : []), ...rozmowa], ...(json && !d.bezJsonFormat ? { response_format: { type: 'json_object' } } : {}) }),
         }), s);
         return wynik(j.choices?.[0]?.message?.content ?? '', String(j.model || m), zuzycieOdpowiedzi(s, j));
     }

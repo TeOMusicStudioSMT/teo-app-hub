@@ -12,6 +12,10 @@
  * Katedra wraca do lokalnych modeli sama i mówi dlaczego (stan.powod). Bez klucza chmury = lokalnie + powód.
  * Stan: `_OtakOs_Wymiar/tryb-katedry.json` {tryb: 'lokalnie'|'chmura', dostawca: 'auto'|'anthropic'|'gemini',
  * model?, limitTokenow, dzien, tokeny, wywolan}. Domyślnie `lokalnie` (0.00G).
+ *
+ * 🆓 Dostawca `darmowe` (Suweren 2026-12-21): wywołania idą do Darmowej Puli (services/DarmowaPula.js —
+ * na żywo Groq → OpenRouter :free → Gemini Flash → Kilo, w tle Nocnej Zmiany Kilo pierwszy). Darmowe progi
+ * nie liczą się do dziennego limitu płatnych tokenów; tokeny puli liczy most (`/api/towarzysz/zuzycie`).
  */
 import fs from 'fs/promises';
 import fsSync from 'fs';
@@ -25,7 +29,7 @@ const dzisiaj = (teraz) => new Date(teraz()).toISOString().slice(0, 10);
 /**
  * @param {{ katalog: string, klucz: (dostawca: 'anthropic'|'gemini') => string|null, ollamaBase: string, fetch?: Function, teraz?: () => number }} o
  */
-export function utworzTryb({ katalog, klucz, ollamaBase, fetch: f = globalThis.fetch, teraz = () => Date.now() }) {
+export function utworzTryb({ katalog, klucz, ollamaBase, fetch: f = globalThis.fetch, teraz = () => Date.now(), pula = () => null }) {
     const plik = path.join(katalog, 'tryb-katedry.json');
     let s = { tryb: 'lokalnie', dostawca: 'auto', model: null, limitTokenow: DOMYSLNY_LIMIT, dzien: dzisiaj(teraz), tokeny: 0, wywolan: 0 };
     try { s = { ...s, ...JSON.parse(fsSync.readFileSync(plik, 'utf8')) }; } catch { /* pierwszy raz */ }
@@ -47,6 +51,7 @@ export function utworzTryb({ katalog, klucz, ollamaBase, fetch: f = globalThis.f
     function aktywna() {
         nowyDzien();
         if (s.tryb !== 'chmura') return { tak: false, powod: null };
+        if (s.dostawca === 'darmowe') return pula() ? { tak: true, dostawca: 'darmowe', model: 'pula' } : { tak: false, powod: 'tryb CLOUD 🆓, ale Darmowa Pula nie wstała — liczę lokalnie' };
         const c = chmura();
         if (!c) return { tak: false, powod: 'tryb CLOUD, ale most nie ma klucza chmury — Kibel → „🔗 Udostępnij mostowi”; liczę lokalnie' };
         if (s.limitTokenow > 0 && s.tokeny >= s.limitTokenow) return { tak: false, powod: `dzienny limit chmury (${s.limitTokenow} tokenów) wyczerpany — do jutra liczę lokalnie` };
@@ -55,14 +60,14 @@ export function utworzTryb({ katalog, klucz, ollamaBase, fetch: f = globalThis.f
 
     function stan() {
         const a = aktywna();
-        const c = chmura();
+        const c = s.dostawca === 'darmowe' ? (pula() ? { dostawca: 'darmowe', model: 'pula' } : null) : chmura();
         return { tryb: s.tryb, dostawca: s.dostawca, model: s.model, limitTokenow: s.limitTokenow, dzis: { dzien: s.dzien, tokeny: s.tokeny, wywolan: s.wywolan },
             chmuraAktywna: a.tak, powod: a.powod, wybrany: c ? `${c.dostawca}:${c.model}` : null, ostatniBlad: s.ostatniBlad ?? null };
     }
 
     function ustaw({ tryb, dostawca, model, limitTokenow } = {}) {
         if (tryb !== undefined) { if (!['lokalnie', 'chmura'].includes(tryb)) throw new Error('Tryb: lokalnie albo chmura.'); s.tryb = tryb; }
-        if (dostawca !== undefined) { if (!['auto', 'anthropic', 'gemini'].includes(dostawca)) throw new Error('Dostawca: auto, anthropic albo gemini.'); s.dostawca = dostawca; }
+        if (dostawca !== undefined) { if (!['auto', 'anthropic', 'gemini', 'darmowe'].includes(dostawca)) throw new Error('Dostawca: auto, anthropic albo gemini (albo darmowe — Darmowa Pula).'); s.dostawca = dostawca; }
         if (model !== undefined) s.model = model ? String(model).replace(/^(claude|gemini):/, '').slice(0, 80) : null;
         if (limitTokenow !== undefined) s.limitTokenow = Math.max(0, Math.floor(Number(limitTokenow) || 0));
         zapisz();
@@ -72,7 +77,8 @@ export function utworzTryb({ katalog, klucz, ollamaBase, fetch: f = globalThis.f
     /** Model dla Kodeksa/produkcji: w chmurze `claude:…`/`gemini:…`, inaczej podany lokalny. */
     function modelDla(lokalny) {
         const a = aktywna();
-        return a.tak ? `${a.dostawca === 'anthropic' ? 'claude' : 'gemini'}:${a.model}` : lokalny;
+        // 🆓 Pula nie ma nazwy modelu dla Kodeksa — zostaje lokalny, a jego wywołania Ollamy i tak przechwyci pula.
+        return a.tak && a.dostawca !== 'darmowe' ? `${a.dostawca === 'anthropic' ? 'claude' : 'gemini'}:${a.model}` : lokalny;
     }
 
     // ── tłumaczenie Ollama ↔ chmura ──────────────────────────────────────────
@@ -142,6 +148,19 @@ export function utworzTryb({ katalog, klucz, ollamaBase, fetch: f = globalThis.f
         const temperatura = b.options?.temperature;
         const wejscie = trasa === '/api/chat' ? zCzatu(b.messages) : { system: b.system || '', wiadomosci: [{ role: 'user', content: String(b.prompt) }] };
         const strumien = b.stream !== false;
+        if (a.dostawca === 'darmowe') {
+            try {
+                const w = await pula().pisz({ system: wejscie.system, wiadomosci: wejscie.wiadomosci, json });
+                const model = `darmowe:${w.silnik}:${w.model}`;
+                const czesc = trasa === '/api/chat' ? { message: { role: 'assistant', content: w.tekst } } : { response: w.tekst };
+                const pusta = trasa === '/api/chat' ? { message: { role: 'assistant', content: '' } } : { response: '' };
+                const koniec = { model, created_at: new Date(teraz()).toISOString(), done: true, done_reason: 'stop', prompt_eval_count: w.zuzycie?.wejscie ?? 0, eval_count: w.zuzycie?.wyjscie ?? 0, ...pusta };
+                return strumien ? odpowiedz([{ model, done: false, ...czesc }, koniec], true) : odpowiedz([{ ...koniec, ...czesc }], false);
+            } catch (e) {
+                s.ostatniBlad = { kiedy: new Date(teraz()).toISOString(), tekst: String(e.message).slice(0, 300) }; zapisz();
+                return null;   // cała pula padła — lokalna Ollama
+            }
+        }
         const model = `${a.dostawca === 'anthropic' ? 'claude' : 'gemini'}:${a.model}`;
         try {
             const w = await mow(a, { ...wejscie, json, temperatura });

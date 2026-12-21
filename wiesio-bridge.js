@@ -3,6 +3,7 @@ import cors from 'cors';
 import fs from 'fs/promises';
 import fsSync from 'fs';
 import { utworzTryb, zainstalujFetch } from './services/TrybKatedry.js';
+import { utworzDarmowaPule, zainstalujZnacznikTla, posrednikTla } from './services/DarmowaPula.js';
 import { Readable } from 'stream';
 import { probkaZapasowa } from './services/ZapasGlosu.js';
 import { utworzJev, PROG_ZROBIONE as JEV_PROG } from './services/Jev.js';
@@ -501,8 +502,11 @@ function kluczChmurySync(dostawca) {
     }
     return null;
 }
-const TrybKatedry = utworzTryb({ katalog: ANTIGRAVITY_DIR, klucz: kluczChmurySync, ollamaBase: OLLAMA_BASE });
+// 🆓 Darmowa Pula (dostawca „darmowe”) wstaje razem z SilnikamiTowarzysza niżej — Tryb pyta o nią dopiero przy wywołaniu.
+let DarmowaPula = null;
+const TrybKatedry = utworzTryb({ katalog: ANTIGRAVITY_DIR, klucz: kluczChmurySync, ollamaBase: OLLAMA_BASE, pula: () => DarmowaPula });
 zainstalujFetch(TrybKatedry);
+zainstalujZnacznikTla(PORT);   // robota Nocnej Zmiany woła most → trasa po drugiej stronie też liczy się „w tle”
 // ⚖️ Jev (TypeSafe) — sędzia semantyczny (noul/choice/score), klucz z Kibla jak chmura (services/Jev.js).
 const Jev = utworzJev({ klucz: () => kluczChmurySync('typesafe') });
 AlignmentShield.getInstance().jev = Jev;   // 🛡️ Tarcza Prawdy: drugi głos Jev (inspectZJev)
@@ -588,6 +592,7 @@ app.use(express.json({ limit: '2000mb' }));
 app.use(express.urlencoded({ limit: '2000mb', extended: true }));
 // 🧭 Ścieżki od człowieka: "C:\…" (Ctrl+Shift+C w Windows) i file:///… → zwykła ścieżka, w każdym polu żądania (services/Sciezki.js)
 app.use(czyscSciezkiMiddleware);
+app.use(posrednikTla);   // 🆓 nagłówek tła z tej maszyny = trasa liczy Darmową Pulą w tle
 
 // ── STATYCZNY SERWER MUZYKI ──────────────────────────────────────────
 // GET http://127.0.0.1:3001/music/nazwa.mp3  →  stream pliku
@@ -4292,6 +4297,8 @@ async function kluczSilnikaTowarzysza(silnik) {
     return null;
 }
 const SilnikiTowarzysza = utworzSilnikiTowarzysza({ klucz: kluczSilnikaTowarzysza });
+DarmowaPula = utworzDarmowaPule({ silniki: SilnikiTowarzysza });
+app.get('/api/tryb/darmowa-pula', async (_req, res) => res.json({ success: true, ...(await DarmowaPula.stan()), zuzycie: { zywo: SilnikiTowarzysza.zuzycie({ mecz: 'katedra-zywo' }), tlo: SilnikiTowarzysza.zuzycie({ mecz: 'katedra-tlo' }) } }));
 zamontujTrasySilnikowTowarzysza(app, SilnikiTowarzysza);
 
 app.get('/api/kibel/most', (_req, res) => odpKluczy(res, KluczeMostu.stan().then((klucze) => ({ klucze }))));

@@ -7,7 +7,7 @@ import { getBridgeBase } from './bridgeService';
 
 export interface StanTrybu {
     tryb: 'lokalnie' | 'chmura';
-    dostawca: 'auto' | 'anthropic' | 'gemini';
+    dostawca: 'auto' | 'anthropic' | 'gemini' | 'darmowe';
     model: string | null;
     limitTokenow: number;
     dzis: { dzien: string; tokeny: number; wywolan: number };

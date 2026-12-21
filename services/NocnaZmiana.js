@@ -24,6 +24,7 @@
  * zdarzeń i do dziennika kolejki, z czasem i powodem. Rano widać, co zrobiono.
  */
 
+import { wTle } from './DarmowaPula.js';
 import fs from 'fs/promises';
 import fsSync from 'fs';
 import os from 'os';
@@ -377,7 +378,7 @@ async function cykl() {
 
         const t0 = Date.now();
         let wynik = null, blad = null;
-        try { wynik = await wykonaj(czeka); } catch (e) { blad = e.message; }
+        try { wynik = await wTle(() => wykonaj(czeka)); } catch (e) { blad = e.message; }   // 🆓 w tle = kolejka tła Darmowej Puli
 
         const d2 = await wczytaj();
         const z = d2.zadania.find((x) => x.id === czeka.id);
@@ -492,7 +493,7 @@ export async function uruchomTeraz(idZadania) {
     stan.trwa = { id: z.id, rodzaj: z.rodzaj, od: z.od };
     const t0 = Date.now();
     let wynik = null, blad = null;
-    try { wynik = await wykonaj(z); } catch (e) { blad = e.message; }
+    try { wynik = await wTle(() => wykonaj(z)); } catch (e) { blad = e.message; }
     const d2 = await wczytaj();
     const z2 = d2.zadania.find((x) => x.id === idZadania);
     const powtorka = z2 ? zakoncz(z2, { blad, wynik, t0 }) : null;

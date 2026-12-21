@@ -91,6 +91,7 @@ const Header: React.FC<HeaderProps> = ({ isVisible, isAuthenticated, isLoungeOpe
                                 <option value="auto">auto (Claude → Gemini)</option>
                                 <option value="anthropic">Claude</option>
                                 <option value="gemini">Gemini</option>
+                                <option value="darmowe">🆓 darmowe (żywo Groq/OpenRouter/Flash · tło Kilo)</option>
                             </select>
                         )}
                     </div>
