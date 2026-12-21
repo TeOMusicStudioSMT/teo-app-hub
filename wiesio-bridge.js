@@ -126,7 +126,8 @@ import { odchudzBryle, CEL_SCIAN, MAKS_TEKSTURY } from './services/LekkieBryly.j
 import { utworzRozliczenia } from './services/RozliczeniaKatedr.js';
 import { utworzSklepPokojow, zamontujTrasySklepuPokojow } from './services/SklepPokojow.js';
 import { utworzEskapady, zamontujTrasyEskapad } from './services/Eskapady.js';
-import { utworzEskapadyZebry, zamontujTrasyEskapadZebry } from './services/EskapadyZebra.js';
+import { utworzEskapadyZebry, zamontujTrasyEskapadZebry, nakladkaEskapady, przesunieciePelnego } from './services/EskapadyZebra.js';
+import { utworzNakladkiVork, zamontujTrasyNakladekVork, znajdzVork } from './services/NakladkiVork.js';
 import { policzKoherencje } from './services/KoherencjaKatedry.js';
 import { rozmiarModelu } from './services/BledyModeli.js';
 import * as ProjektStada   from './services/ProjektStada.js';
@@ -16954,6 +16955,20 @@ const EskapadyZebra = utworzEskapadyZebry({
     szyna: Szyna,
 });
 zamontujTrasyEskapadZebry(app, EskapadyZebra);
+// ⚡ vork (services/NakladkiVork.js): dymki „co AI mówiło” z events.json na nagraniu eskapady + belka na żywo (PNG / MOV / WebM z alfą)
+// pod OBS i TeO Story Studio. vork z _OtakOs_AI/vork (OTAKOS_VORK); brak = trasy mówią to wprost. Straż: /api/vork, /api/eskapady — maszyna.
+const NakladkiVork = utworzNakladkiVork({
+    vork: znajdzVork(),
+    katalog: path.join(ANTIGRAVITY_DIR, 'vork'),
+    ffmpeg: ffmpegPath,
+    eskapady: Eskapady,
+    nakladka: nakladkaEskapady,
+    przesuniecie: przesunieciePelnego,
+    katalogMontazy: (projekt) => Montazownia.katalogMontazy(ANTIGRAVITY_DIR, projekt),
+    kolory: Object.fromEntries(Object.entries(NARRATORZY_GOLA).map(([k, v]) => [k, v.kolor])),
+    szyna: Szyna,
+});
+zamontujTrasyNakladekVork(app, NakladkiVork);
         const d = await pobierzOllamaTagsCached();
         return ((d?.models ?? []).map((m) => m.name)).filter((n) => !/embed/i.test(n));
     },

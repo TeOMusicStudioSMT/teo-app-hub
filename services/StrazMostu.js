@@ -78,6 +78,7 @@ export const SCIEZKI_TYLKO_LOKALNE = [
     '/api/budowniczy',   // 🏗️ Budowniczy Pokojów: wydaje model i stawia pokoje — tylko przy maszynie
     '/api/arena-stado',   // 📜🔮 Arena Stada (ACH SQUER C): wydaje model, pisze plik gry — przy maszynie; ✓/✕ z telefonu idzie przez Izbę zgód
     '/api/eskapady',   // 🎬 Studio Eskapad AI: nagrania biegów Towarzysza do kolejki Zebra/montaż/Impresariat — przy maszynie
+    '/api/vork',   // ⚡ vork: belki i nakładki renderuje karta graficzna Katedry — przy maszynie
     // Stado należy do Katedry: telefon (StoL) PATRZY — nie publikuje migawki, nie paruje
     // innych urządzeń i nie odłącza ich. Jego jedyne zdalne wejście to /api/stado/paruj.
     '/api/stado/publikuj', '/api/stado/parowanie', '/api/stado/odlacz',
