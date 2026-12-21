@@ -32,12 +32,35 @@ export const SILNIKI_CHMURY = {
     openrouter: { skarbiec: 'openrouter', env: 'OPENROUTER_API_KEY', kibel: 'kibel_openrouter.txt', nazwa: 'OpenRouter (darmowe)', baza: 'https://openrouter.ai/api/v1', darmowe: /:free$/, bezJsonFormat: true },
     // Kilo Gateway: klucz niepotrzebny (limit ~200 zapytań/h z adresu); wpisany w Skarbiec — pójdzie nagłówkiem
     kilo: { skarbiec: 'kilo', env: 'KILO_API_KEY', kibel: 'kibel_kilo.txt', nazwa: 'Kilo (darmowe)', baza: 'https://api.kilo.ai/api/gateway', darmowe: /(:free|\/free)$/, bezKlucza: true, bezJsonFormat: true, zapasModele: ['kilo-auto/free'] },
-    nvidia: { skarbiec: 'nvidia', env: 'NVIDIA_API_KEY', kibel: 'kibel_nvidia.txt', nazwa: 'NVIDIA NIM', baza: 'https://integrate.api.nvidia.com/v1', bezJsonFormat: true },
+    // NVIDIA NIM (2026-12-21): klucz `nvapi-…`, darmowe „Free Endpoint” z limitem 40 zapytań/min na konto —
+    //   `limitRpm` liczy most SAM (okno 60 s), więc pula oddaje zapytanie dalej, zanim NVIDIA odpowie 429.
+    nvidia: { skarbiec: 'nvidia', env: 'NVIDIA_API_KEY', kibel: 'kibel_nvidia.txt', nazwa: 'NVIDIA NIM', baza: 'https://integrate.api.nvidia.com/v1', bezJsonFormat: true, bezplatny: true, limitRpm: 40 },
     // Cloudflare Workers AI: adres niesie id konta — `CLOUDFLARE_ACCOUNT_ID` albo klucz w postaci `<id konta>:<token>`
     cloudflare: { skarbiec: 'cloudflare', env: 'CLOUDFLARE_API_TOKEN', kibel: 'kibel_cloudflare.txt', nazwa: 'Cloudflare Workers AI', baza: 'https://api.cloudflare.com/client/v4/accounts/{konto}/ai/v1', bezJsonFormat: true, zapasModele: ['@cf/meta/llama-3.3-70b-instruct-fp8-fast', '@cf/openai/gpt-oss-120b'] },
 };
 /** Silniki darmowe (do turnieju bez rachunku) — gra pokazuje je jako 🆓. */
-export const DARMOWE_SILNIKI = Object.keys(SILNIKI_CHMURY).filter((s) => SILNIKI_CHMURY[s].darmowe || s === 'kilo');
+export const DARMOWE_SILNIKI = Object.keys(SILNIKI_CHMURY).filter((s) => SILNIKI_CHMURY[s].darmowe || SILNIKI_CHMURY[s].bezplatny || s === 'kilo');
+
+/**
+ * 🎚️ Profile modeli NVIDIA NIM (Suweren 2026-12-21): ciężki = tworzenie, strategia, Stado w tle; szybki = tury na żywo.
+ * Identyfikatory NIM mają przedrostek dostawcy (`nvidia/…`, `moonshotai/…`, `deepseek-ai/…`, `qwen/…`) i zmieniają
+ * się z wydaniami — dlatego wzory, dopasowane do PRAWDZIWEJ listy `/models` konta; brak = następny wzór, potem
+ * domyślny wybór gry. Nic nie jest wpisane na sztywno.
+ */
+export const PROFILE_MODELI = {
+    nvidia: {
+        ciezki: [/nemotron-3-ultra-550b/, /kimi-k3\.?1-pro/, /nemotron-3-ultra/, /kimi-k3/, /nemotron.*ultra/, /deepseek-v4(?!.*flash)/, /qwen3\.5-(2|3)\d\db/],
+        szybki: [/deepseek-v4\.?1-flash/, /qwen3\.5-35b-a3b/, /deepseek-v4.*flash/, /qwen3\.5-\d+b-a\d+b/, /nemotron.*(nano|super)/, /llama-3\.3-70b/],
+    },
+};
+/** Model profilu z listy dostawcy (pusty = brak dopasowania). */
+export function modelProfilu(silnik, modele, profil = 'szybki') {
+    const wzory = PROFILE_MODELI[silnik]?.[profil] ?? [];
+    for (const w of wzory) { const m = modele.find((x) => w.test(x) && !NIE_DO_GRY.test(x)); if (m) return m; }
+    return '';
+}
+/** Błąd z rodzajem (pula po nim decyduje: przerwa, pominięcie, następny). */
+export function bladRodzaju(tekst, kod, extra = {}) { return Object.assign(new Error(tekst), { kod, ...extra }); }
 
 /** Cloudflare: `<32 hex id konta>:<token>` w jednym kluczu albo id z otoczenia mostu. */
 export function rozlozKluczCloudflare(klucz, env = process.env) {
@@ -70,7 +93,7 @@ const ULUBIONE = {
     claude: [/^claude-opus-5-5$/, /^claude-opus-/, /^claude-sonnet-/, /^claude-/],
     openrouter: [/gpt-oss-120b:free$/, /llama-3\.3-70b.*:free$/, /qwen3.*:free$/, /gemma-4.*:free$/, /deepseek.*:free$/, /:free$/],
     kilo: [/^kilo-auto\/free$/, /:free$/, /\/free$/],
-    nvidia: [/llama-3\.3-70b/, /gpt-oss-120b/, /nemotron.*(super|ultra)/, /qwen3/, /llama/],
+    nvidia: [/deepseek-v4\.?1-flash/, /qwen3\.5-35b-a3b/, /deepseek-v4.*flash/, /llama-3\.3-70b/, /gpt-oss-120b/, /nemotron.*(super|ultra)/, /qwen3/, /llama/],
     cloudflare: [/llama-3\.3-70b/, /gpt-oss-120b/, /qwen/, /llama/, /^@cf\//],
 };
 
@@ -120,17 +143,45 @@ export function utworzSilnikiTowarzysza(cfg) {
     /** Błąd SDK po ludzku — klasa błędu, nie tekst. */
     function bladClaude(e) {
         if (e instanceof Anthropic.AuthenticationError || e instanceof Anthropic.PermissionDeniedError) return new Error(`Claude odrzucił klucz ze Skarbca (${e.status}).`);
-        if (e instanceof Anthropic.RateLimitError) return new Error('Claude: limit zapytań — chwila przerwy i ponów.');
+        if (e instanceof Anthropic.RateLimitError) return bladRodzaju('Claude: limit zapytań — chwila przerwy i ponów.', 'limit');
         if (e instanceof Anthropic.APIError) return new Error(`Claude: błąd ${e.status ?? ''}: ${String(e.message).slice(0, 200)}`);
         return e;
     }
 
     async function odpowiedz(r, s) {
-        if (r.status === 401 || r.status === 403) throw new Error(`${SILNIKI_CHMURY[s].nazwa} odrzucił klucz ze Skarbca (${r.status}).`);
-        if (r.status === 429) throw new Error(`${SILNIKI_CHMURY[s].nazwa}: limit zapytań (429)${SILNIKI_CHMURY[s].darmowe || SILNIKI_CHMURY[s].bezKlucza ? ' — darmowy próg wyczerpany na teraz' : ''}.`);
-        if (!r.ok) { const b = await r.text().catch(() => ''); throw new Error(`${SILNIKI_CHMURY[s].nazwa}: błąd ${r.status}${b ? `: ${b.slice(0, 200)}` : ''}`); }
+        const d = SILNIKI_CHMURY[s];
+        if (r.status === 401 || r.status === 403) throw bladRodzaju(`${d.nazwa} odrzucił klucz ze Skarbca (${r.status}).`, 'klucz');
+        if (r.status === 429) {
+            const ponowZaS = Number(r.headers?.get?.('retry-after')) || null;
+            throw bladRodzaju(`${d.nazwa}: limit zapytań (429)${d.darmowe || d.bezKlucza || d.bezplatny ? ' — darmowy próg wyczerpany na teraz' : ''}.`, 'limit', { ponowZaS });
+        }
+        if (!r.ok) { const b = await r.text().catch(() => ''); throw bladRodzaju(`${d.nazwa}: błąd ${r.status}${b ? `: ${b.slice(0, 200)}` : ''}`, r.status >= 500 ? 'awaria' : 'zapytanie'); }
         return r.json();
     }
+    /** fetch z limitem czasu — przekroczenie = błąd rodzaju „timeout” (pula oddaje dalej). */
+    async function zCzasem(s, adres, init, ms) {
+        try { return await f(adres, { ...init, signal: AbortSignal.timeout(ms) }); } catch (e) {
+            if (e?.name === 'TimeoutError' || e?.name === 'AbortError') throw bladRodzaju(`${SILNIKI_CHMURY[s].nazwa}: brak odpowiedzi w ${Math.round(ms / 1000)} s.`, 'timeout');
+            throw bladRodzaju(`${SILNIKI_CHMURY[s].nazwa}: sieć — ${String(e?.message ?? e).slice(0, 120)}`, 'awaria');
+        }
+    }
+
+    // ── ⏱️ Limiter zapytań na minutę (NVIDIA NIM: 40/min). Okno przesuwne 60 s, liczone przy wysłaniu.
+    //    `rezerwa` = ile miejsc zostaje dla rozmów na żywo (robota w tle bierze tylko resztę).
+    const okna = new Map();   // silnik → [znaczniki czasu]
+    function okno(s) { const t = teraz(); const w = (okna.get(s) ?? []).filter((x) => x > t - 60_000); okna.set(s, w); return w; }
+    function zajmij(s, rezerwa = 0) {
+        const lim = SILNIKI_CHMURY[s].limitRpm;
+        if (!lim) return;
+        const w = okno(s);
+        if (w.length >= lim - Math.max(0, rezerwa)) {
+            const zwolniZaS = Math.max(1, Math.ceil((w[0] + 60_000 - teraz()) / 1000));
+            throw bladRodzaju(`${SILNIKI_CHMURY[s].nazwa}: limit ${lim}/min wykorzystany${rezerwa ? ` (rezerwa ${rezerwa} dla rozmów na żywo)` : ''} — wolne za ${zwolniZaS} s.`, 'limit-lokalny', { ponowZaS: zwolniZaS });
+        }
+        w.push(teraz());
+    }
+    /** Ile zapytań z limitu zostało w tej minucie (null = silnik bez limitu). */
+    function wolne(s) { const lim = SILNIKI_CHMURY[s]?.limitRpm; return lim ? Math.max(0, lim - okno(s).length) : null; }
 
     // ── 🧮 Licznik tokenów (D5 domknięte 2026-12-21): każda odpowiedź `pisz` niesie `zuzycie`, a most sumuje je
     //    w pamięci — razem od startu mostu i osobno dla meczu (`mecz` w ciele zapytania, np. `ach-7-<czas>`).
@@ -168,7 +219,7 @@ export function utworzSilnikiTowarzysza(cfg) {
         for (const s of Object.keys(SILNIKI_CHMURY)) {
             const d = SILNIKI_CHMURY[s];
             const k = await cfg.klucz(s).catch(() => null);
-            out[s] = { nazwa: d.nazwa, ma: !!k?.klucz || !!d.bezKlucza, zrodlo: k?.klucz ? k.zrodlo : d.bezKlucza ? 'bez-klucza' : null, darmowy: DARMOWE_SILNIKI.includes(s) };
+            out[s] = { nazwa: d.nazwa, ma: !!k?.klucz || !!d.bezKlucza, zrodlo: k?.klucz ? k.zrodlo : d.bezKlucza ? 'bez-klucza' : null, darmowy: DARMOWE_SILNIKI.includes(s), ...(d.limitRpm ? { limitRpm: d.limitRpm, wolne: wolne(s) } : {}) };
         }
         return out;
     }
@@ -202,11 +253,12 @@ export function utworzSilnikiTowarzysza(cfg) {
             lista = lista.filter(Boolean).sort();
             schowek.set(s, { do: teraz() + ttl, modele: lista });
         }
-        return { silnik: s, modele: lista, domyslny: wybierzModelChmury(s, lista), darmowy: DARMOWE_SILNIKI.includes(s) };
+        const profile = PROFILE_MODELI[s] ? Object.fromEntries(Object.keys(PROFILE_MODELI[s]).map((p) => [p, modelProfilu(s, lista, p) || null])) : undefined;
+        return { silnik: s, modele: lista, domyslny: wybierzModelChmury(s, lista), darmowy: DARMOWE_SILNIKI.includes(s), ...(profile ? { profile } : {}) };
     }
 
     /** Jedno zapytanie: zły albo pusty model = domyślny z listy dostawcy (np. po przełączeniu z Ollamy). */
-    async function pisz({ silnik: s, model = '', system = '', prompt = '', wiadomosci = null, json = true, mecz = '' } = {}) {
+    async function pisz({ silnik: s, model = '', profil = '', system = '', prompt = '', wiadomosci = null, json = true, mecz = '', rezerwa = 0, limitMs = 120_000 } = {}) {
         const { klucz } = await kluczDla(s);
         // 🆓 Darmowa pula Katedry niesie całą rozmowę (role user/assistant); gra — jedną prośbę
         const rozmowa = Array.isArray(wiadomosci) && wiadomosci.length
@@ -215,8 +267,10 @@ export function utworzSilnikiTowarzysza(cfg) {
         if (!rozmowa.some((m) => m.content.trim())) throw new Error('Pusta prośba.');
         const d = SILNIKI_CHMURY[s];
         const l = await modele(s);
-        const m = wybierzModelChmury(s, l.modele, String(model));
+        // profil (ciężki/szybki) wybiera model, gdy nie podano konkretnego — podany i obecny na liście wygrywa
+        const m = (model && l.modele.includes(String(model)) ? String(model) : '') || (profil ? modelProfilu(s, l.modele, profil) : '') || wybierzModelChmury(s, l.modele, String(model));
         if (!m) throw new Error(`${d.nazwa} nie podał żadnego modelu do gry${d.darmowe ? ' (darmowych)' : ''}.`);
+        zajmij(s, rezerwa);
         const wynik = (tekst, uzyty, z) => { zapiszZuzycie(String(mecz ?? ''), s, uzyty, z); return { tekst, model: uzyty, zuzycie: { ...z, darmowy: DARMOWE_SILNIKI.includes(s) } }; };
         if (s === 'claude') {
             let w;
@@ -234,22 +288,22 @@ export function utworzSilnikiTowarzysza(cfg) {
             return wynik(tekst, w.model ?? m, zuzycieOdpowiedzi(s, w));
         }
         if (s === 'gemini') {
-            const j = await odpowiedz(await f(`${GEMINI_API}/models/${encodeURIComponent(m)}:generateContent`, {
-                method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': klucz }, signal: AbortSignal.timeout(120_000),
+            const j = await odpowiedz(await zCzasem(s, `${GEMINI_API}/models/${encodeURIComponent(m)}:generateContent`, {
+                method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': klucz },
                 body: JSON.stringify({ ...(system ? { systemInstruction: { parts: [{ text: system }] } } : {}), contents: rozmowa.map((m) => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: [{ text: m.content }] })), generationConfig: { temperature: 0.4, ...(json ? { responseMimeType: 'application/json' } : {}) } }),
-            }), s);
+            }, limitMs), s);
             return wynik(j.candidates?.[0]?.content?.parts?.map((x) => x.text ?? '').join('') ?? '', m, zuzycieOdpowiedzi(s, j));
         }
         const { baza, token } = dostep(s, klucz);
         const sys = [system, json && d.bezJsonFormat ? PROSBA_JSON : ''].filter(Boolean).join('\n\n');
-        const j = await odpowiedz(await f(`${baza}/chat/completions`, {
-            method: 'POST', headers: naglowki(token), signal: AbortSignal.timeout(120_000),
+        const j = await odpowiedz(await zCzasem(s, `${baza}/chat/completions`, {
+            method: 'POST', headers: naglowki(token),
             body: JSON.stringify({ model: m, ...(s === 'gpt' ? {} : { temperature: 0.4 }), messages: [...(sys ? [{ role: 'system', content: sys }] : []), ...rozmowa], ...(json && !d.bezJsonFormat ? { response_format: { type: 'json_object' } } : {}) }),
-        }), s);
+        }, limitMs), s);
         return wynik(j.choices?.[0]?.message?.content ?? '', String(j.model || m), zuzycieOdpowiedzi(s, j));
     }
 
-    return { stan, modele, pisz, zuzycie };
+    return { stan, modele, pisz, zuzycie, wolne };
 }
 
 export function zamontujTrasySilnikowTowarzysza(app, S) {
@@ -260,4 +314,4 @@ export function zamontujTrasySilnikowTowarzysza(app, S) {
     app.get('/api/towarzysz/zuzycie', (req, res) => odp(res, S.zuzycie({ mecz: String(req.query.mecz ?? '').slice(0, 80) })));
 }
 
-export default { SILNIKI_CHMURY, DARMOWE_SILNIKI, wybierzModelChmury, rozlozKluczCloudflare, zuzycieOdpowiedzi, utworzSilnikiTowarzysza, zamontujTrasySilnikowTowarzysza };
+export default { SILNIKI_CHMURY, DARMOWE_SILNIKI, PROFILE_MODELI, modelProfilu, bladRodzaju, wybierzModelChmury, rozlozKluczCloudflare, zuzycieOdpowiedzi, utworzSilnikiTowarzysza, zamontujTrasySilnikowTowarzysza };

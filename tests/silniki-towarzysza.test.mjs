@@ -187,7 +187,7 @@ test('OpenRouter i Kilo: tylko modele :free, bez response_format, JSON w prośbi
     const st = await S.stan();
     assert.deepEqual(st.kilo, { nazwa: 'Kilo (darmowe)', ma: true, zrodlo: 'bez-klucza', darmowy: true });
     assert.equal(st.nvidia.ma, false);
-    assert.deepEqual(DARMOWE_SILNIKI.sort(), ['kilo', 'openrouter']);
+    assert.deepEqual(DARMOWE_SILNIKI.sort(), ['kilo', 'nvidia', 'openrouter']);
     await assert.rejects(S.pisz({ silnik: 'nvidia', prompt: 'x' }), /Brak klucza NVIDIA NIM/);
 });
 
@@ -232,4 +232,55 @@ test('licznik tokenów: suma meczu i od startu, kształty Claude/Gemini/OpenAI, 
         const obcy = await (await fetch(`${baza}/api/towarzysz/zuzycie?mecz=nie-ma`)).json();
         assert.equal(obcy.razem.zapytania, 0);
     } finally { srv.close(); }
+});
+
+// 🟩 NVIDIA NIM w Darmowej Puli (2026-12-21): profile modeli z PRAWDZIWEJ listy, limiter 40/min, rodzaje błędów.
+function atrapaNvidia({ status = 200, retryAfter = null } = {}) {
+    const wolania = [];
+    const json = (j, st = 200, h = {}) => new Response(JSON.stringify(j), { status: st, headers: { 'Content-Type': 'application/json', ...h } });
+    const f = async (url, init = {}) => {
+        const u = String(url);
+        wolania.push({ url: u, naglowki: init.headers ?? {}, cialo: init.body ? JSON.parse(init.body) : null });
+        if (u.endsWith('/models')) return json({ data: ['nvidia/nemotron-3-ultra-550b-a55b', 'moonshotai/kimi-k3.1-pro', 'deepseek-ai/deepseek-v4.1-flash', 'qwen/qwen3.5-35b-a3b', 'nvidia/nv-embedqa-e5-v5'].map((id) => ({ id })) });
+        if (u.endsWith('/chat/completions')) return status === 200 ? json({ model: JSON.parse(init.body).model, choices: [{ message: { content: '{"ok":1}' } }], usage: { prompt_tokens: 4, completion_tokens: 2 } }) : json({ error: 'x' }, status, retryAfter ? { 'retry-after': String(retryAfter) } : {});
+        return json({}, 404);
+    };
+    return { f, wolania };
+}
+
+test('NVIDIA: darmowa, profil ciężki/szybki z listy konta, klucz nvapi tylko w nagłówku', async () => {
+    assert.ok(DARMOWE_SILNIKI.includes('nvidia'));
+    const { f, wolania } = atrapaNvidia();
+    const S = utworzSilnikiTowarzysza({ klucz: async () => ({ klucz: 'nvapi-test', zrodlo: 'skarbiec' }), fetch: f });
+    const l = await S.modele('nvidia');
+    assert.deepEqual(l.profile, { ciezki: 'nvidia/nemotron-3-ultra-550b-a55b', szybki: 'deepseek-ai/deepseek-v4.1-flash' });
+    assert.equal(l.domyslny, 'deepseek-ai/deepseek-v4.1-flash');
+    assert.equal((await S.pisz({ silnik: 'nvidia', profil: 'ciezki', prompt: 'x' })).model, 'nvidia/nemotron-3-ultra-550b-a55b');
+    assert.equal((await S.pisz({ silnik: 'nvidia', profil: 'szybki', prompt: 'x' })).model, 'deepseek-ai/deepseek-v4.1-flash');
+    // podany model z listy wygrywa z profilem
+    assert.equal((await S.pisz({ silnik: 'nvidia', profil: 'ciezki', model: 'qwen/qwen3.5-35b-a3b', prompt: 'x' })).model, 'qwen/qwen3.5-35b-a3b');
+    const czat = wolania.filter((w) => w.url.endsWith('/chat/completions'));
+    assert.equal(czat[0].naglowki.Authorization, 'Bearer nvapi-test');
+    assert.equal(czat[0].cialo.response_format, undefined);
+});
+
+test('NVIDIA: limiter 40/min — tło zostawia rezerwę żywym, okno się zwalnia', async () => {
+    let t = 0;
+    const { f } = atrapaNvidia();
+    const S = utworzSilnikiTowarzysza({ klucz: async () => ({ klucz: 'nvapi-test', zrodlo: 'skarbiec' }), fetch: f, teraz: () => t });
+    for (let i = 0; i < 30; i++) await S.pisz({ silnik: 'nvidia', prompt: 'x', rezerwa: 10 });
+    await assert.rejects(S.pisz({ silnik: 'nvidia', prompt: 'x', rezerwa: 10 }), (e) => e.kod === 'limit-lokalny' && /rezerwa 10/.test(e.message));
+    for (let i = 0; i < 10; i++) await S.pisz({ silnik: 'nvidia', prompt: 'x' });   // żywe biorą rezerwę
+    await assert.rejects(S.pisz({ silnik: 'nvidia', prompt: 'x' }), (e) => e.kod === 'limit-lokalny');
+    assert.equal(S.wolne('nvidia'), 0);
+    t += 60_001;
+    assert.equal(S.wolne('nvidia'), 40);
+    assert.equal((await S.stan()).nvidia.limitRpm, 40);
+});
+
+test('rodzaje błędów: 429 z Retry-After, 5xx = awaria, 401 = klucz', async () => {
+    const k = async () => ({ klucz: 'nvapi-test', zrodlo: 'skarbiec' });
+    await assert.rejects(utworzSilnikiTowarzysza({ klucz: k, fetch: atrapaNvidia({ status: 429, retryAfter: 17 }).f }).pisz({ silnik: 'nvidia', prompt: 'x' }), (e) => e.kod === 'limit' && e.ponowZaS === 17);
+    await assert.rejects(utworzSilnikiTowarzysza({ klucz: k, fetch: atrapaNvidia({ status: 503 }).f }).pisz({ silnik: 'nvidia', prompt: 'x' }), (e) => e.kod === 'awaria');
+    await assert.rejects(utworzSilnikiTowarzysza({ klucz: k, fetch: atrapaNvidia({ status: 401 }).f }).pisz({ silnik: 'nvidia', prompt: 'x' }), (e) => e.kod === 'klucz');
 });

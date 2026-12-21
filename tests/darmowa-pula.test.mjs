@@ -18,9 +18,9 @@ const atrapaSilnikow = ({ ma = ['groq', 'kilo', 'gemini', 'openrouter'], padaja 
     };
 };
 
-test('na żywo: Groq pierwszy; padł → OpenRouter; tylko silniki z kluczem', async () => {
+test('na żywo bez NVIDIA: Groq pierwszy; padł → OpenRouter; tylko silniki z kluczem', async () => {
     const s = atrapaSilnikow({ padaja: ['groq'] });
-    const p = utworzDarmowaPule({ silniki: s });
+    const p = utworzDarmowaPule({ silniki: s, loguj: () => {} });
     assert.deepEqual((await p.stan()).zywo, ['groq', 'openrouter', 'gemini', 'kilo']);
     const w = await p.pisz({ system: 'sys', wiadomosci: [{ role: 'user', content: 'hej' }] });
     assert.equal(w.silnik, 'openrouter'); assert.equal(w.tryb, 'zywo');
@@ -33,16 +33,52 @@ test('Gemini w puli = Flash (nie lite, nie pro)', async () => {
     assert.equal(s.wolania[0].model, 'gemini-4-flash');
 });
 
-test('w tle (Nocna Zmiana): Kilo pierwszy, kontekst niesie się przez await', async () => {
-    const s = atrapaSilnikow();
-    const p = utworzDarmowaPule({ silniki: s });
+test('w tle (Nocna Zmiana, Stado): NVIDIA z profilem ciężkim i rezerwą dla żywych; kontekst przez await', async () => {
+    const s = atrapaSilnikow({ ma: ['nvidia', 'groq', 'kilo'] });
+    const p = utworzDarmowaPule({ silniki: s, loguj: () => {} });
     assert.equal(czyWTle(), false);
     const w = await wTle(async () => { await new Promise((r) => setTimeout(r, 5)); return p.pisz({ wiadomosci: [{ role: 'user', content: 'noc' }] }); });
-    assert.equal(w.silnik, 'kilo'); assert.equal(w.tryb, 'tlo'); assert.equal(s.wolania[0].mecz, 'katedra-tlo');
+    assert.equal(w.silnik, 'nvidia'); assert.equal(w.tryb, 'tlo');
+    assert.equal(s.wolania[0].mecz, 'katedra-tlo'); assert.equal(s.wolania[0].profil, 'ciezki'); assert.equal(s.wolania[0].rezerwa, 10);
+});
+
+test('na żywo: NVIDIA pierwsza z profilem szybkim; 429 → Groq przejmuje, przerwa wg Retry-After, wpis w dzienniku', async () => {
+    let t = 1_000_000;
+    const logi = [];
+    const s = atrapaSilnikow({ ma: ['nvidia', 'groq', 'kilo'] });
+    const pisz = s.pisz;
+    let nvidiaPada = true;
+    s.pisz = async (o) => { if (o.silnik === 'nvidia' && nvidiaPada) { s.wolania.push(o); throw Object.assign(new Error('NVIDIA NIM: limit zapytań (429)'), { kod: 'limit', ponowZaS: 20 }); } return pisz(o); };
+    const p = utworzDarmowaPule({ silniki: s, teraz: () => t, loguj: (x) => logi.push(x) });
+    const w = await p.pisz({ wiadomosci: [{ role: 'user', content: 'hej' }] });
+    assert.equal(w.silnik, 'groq'); assert.deepEqual(w.przejal.po, [{ silnik: 'nvidia', powod: '429' }]);
+    assert.equal(s.wolania[0].profil, 'szybki'); assert.equal(s.wolania[0].rezerwa, 0);
+    assert.match(logi[0], /groq .*przejął pałeczkę po nvidia \(429\)/);
+    const st = await p.stan();
+    assert.equal(st.przerwy.nvidia.powod, 'limit'); assert.equal(st.przerwy.nvidia.sekund, 20); assert.equal(st.dziennik[0].przejal, 'groq');
+    // w czasie przerwy NVIDIA idzie na koniec kolejki — Groq od razu, bez czekania na nią
+    s.wolania.length = 0; nvidiaPada = false;
+    assert.equal((await p.pisz({ wiadomosci: [{ role: 'user', content: 'x' }] })).silnik, 'groq');
+    assert.deepEqual(s.wolania.map((x) => x.silnik), ['groq']);
+    // po przerwie wraca na czoło
+    t += 21_000; s.wolania.length = 0;
+    assert.equal((await p.pisz({ wiadomosci: [{ role: 'user', content: 'x' }] })).silnik, 'nvidia');
+});
+
+test('limit lokalny (40/min) nie daje przerwy; timeout i awaria — krótka przerwa; zły klucz — 10 min', async () => {
+    const t = 5_000_000;
+    for (const [kod, sekund] of [['limit-lokalny', null], ['timeout', 30], ['awaria', 30], ['klucz', 600]]) {
+        const s = atrapaSilnikow({ ma: ['nvidia', 'kilo'] });
+        const pisz = s.pisz;
+        s.pisz = async (o) => { if (o.silnik === 'nvidia') throw Object.assign(new Error(kod), { kod }); return pisz(o); };
+        const p = utworzDarmowaPule({ silniki: s, teraz: () => t, loguj: () => {} });
+        assert.equal((await p.pisz({ wiadomosci: [{ role: 'user', content: 'x' }] })).silnik, 'kilo');
+        assert.equal((await p.stan()).przerwy.nvidia?.sekund ?? null, sekund, kod);
+    }
 });
 
 test('wszyscy padli = błąd z powodami; bez kluczy = błąd wprost', async () => {
-    await assert.rejects(utworzDarmowaPule({ silniki: atrapaSilnikow({ padaja: ['groq', 'openrouter', 'gemini', 'kilo'] }) }).pisz({ wiadomosci: [{ role: 'user', content: 'x' }] }), /wszystkie silniki padły.*groq: groq 429/);
+    await assert.rejects(utworzDarmowaPule({ silniki: atrapaSilnikow({ padaja: ['groq', 'openrouter', 'gemini', 'kilo'] }), loguj: () => {} }).pisz({ wiadomosci: [{ role: 'user', content: 'x' }] }), /wszystkie silniki padły.*groq: groq 429/);
     await assert.rejects(utworzDarmowaPule({ silniki: atrapaSilnikow({ ma: [] }) }).pisz({ wiadomosci: [{ role: 'user', content: 'x' }] }), /żaden silnik nie ma klucza/);
 });
 

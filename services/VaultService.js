@@ -37,6 +37,15 @@ export const SERVICE_CATALOG = {
                         opis: 'console.groq.com → API Keys → Create API Key (zaczyna się od gsk_). Gra RooM Companion bierze go stąd sama.' },
     openai:           { label: 'GPT (OpenAI)',          fields: ['api_key'],            security: 'HIGH',     glyph: '🤖',
                         opis: 'platform.openai.com → API keys → Create new secret key (sk-…). Płatne za tokeny, osobno od ChatGPT Plus.' },
+    // 🆓 Darmowa Pula Katedry (2026-12-21, services/DarmowaPula.js): NVIDIA NIM na czele, potem Groq → OpenRouter → Gemini → Kilo
+    nvidia:           { label: 'NVIDIA NIM (darmowe Free Endpoint)', fields: ['api_key'], security: 'HIGH', glyph: '🟩',
+                        opis: 'build.nvidia.com → zaloguj → dowolny model → „Get API Key” (zaczyna się od nvapi-). Darmowe „Free Endpoint”, limit 40 zapytań/min — most pilnuje go sam i przy limicie oddaje zapytanie Groqowi.' },
+    openrouter:       { label: 'OpenRouter (modele :free)', fields: ['api_key'], security: 'HIGH', glyph: '🔀',
+                        opis: 'openrouter.ai → Keys → Create Key (sk-or-…). Pula i Turniej biorą TYLKO modele z końcówką :free.' },
+    kilo:             { label: 'Kilo Gateway (opcjonalny klucz)', fields: ['api_key'], security: 'STANDARD', glyph: '🪁',
+                        opis: 'Działa bez klucza (~200 zapytań/h z adresu). Klucz z kilo.ai podnosi limit — niepotrzebny do startu.' },
+    cloudflare:       { label: 'Cloudflare Workers AI', fields: ['api_key'], security: 'HIGH', glyph: '☁️',
+                        opis: 'dash.cloudflare.com → AI → Workers AI → Use REST API: wpisz „<32-znakowe id konta>:<token>”.' },
     // ── Przewody Voice/Audio modułu „Twoje Biznesy" (GlosMcpService) ──
     // Wpisane tu, żeby panel mógł UCZCIWIE odpowiedzieć „klucza nie ma",
     // zamiast zgadywać po zmiennych środowiskowych.
