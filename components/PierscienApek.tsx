@@ -42,6 +42,8 @@ const NARZEDZIA: Narzedzie[] = [
     },
     { id: 'voicestudio', tytul: 'VoiceStudio', url: 'http://127.0.0.1:3900/', znak: '🎙️', kolor: '#14b8a6', sprawdz: 'http://127.0.0.1:3900/' },
     { id: 'swiat', tytul: 'Świat klocków', url: `${MOST}/swiat/`, znak: '🧱', kolor: '#38bdf8', sprawdz: `${MOST}/swiat/` },
+    // 🌫️ TeoQuest: Wyprawa we Mgłę — drużynowe RPG 3D (apka _OtakOs_Apki/teoquest); Towarzysz AI gra Darmową Pulą mostu
+    { id: 'teoquest', tytul: 'TeoQuest', url: `${MOST}/apki/teoquest/`, znak: '🌫️', kolor: '#dcb366', sprawdz: `${MOST}/apki/teoquest/` },
     // 💃🥊 Taneczne Starcie — bijatyka taneczna Mini-TeOgochi (apka _OtakOs_Apki/taneczne-starcie, ring: services/RingTaneczny.js)
     { id: 'starcie', tytul: 'Taneczne Starcie', url: `${MOST}/apki/taneczne-starcie/`, znak: '💃', kolor: '#db2777', sprawdz: `${MOST}/apki/taneczne-starcie/` },
     // 🦓🦁 Studio Zebrra Sports (dawniej Football) — ⚽ Gol Dnia i 🩰 taniec (apka _OtakOs_Apki/studio-zebrra, most: services/GolDnia.js, services/ZebrraTaniec.js)

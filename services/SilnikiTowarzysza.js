@@ -311,6 +311,13 @@ export function zamontujTrasySilnikowTowarzysza(app, S) {
     app.get('/api/towarzysz/silniki', (_req, res) => odp(res, S.stan().then((silniki) => ({ silniki }))));
     app.get('/api/towarzysz/modele/:silnik', (req, res) => odp(res, S.modele(req.params.silnik)));
     app.post('/api/towarzysz/pisz', (req, res) => odp(res, S.pisz(req.body ?? {})));
+    // 🌫️ Gra bez wyboru silnika (TeoQuest, 2026-12-23): cała Darmowa Pula z samoprzełączaniem. `pula` dokłada utworzDarmowaPule.
+    app.post('/api/towarzysz/pula', (req, res) => {
+        const b = req.body ?? {}, prompt = String(b.prompt ?? '').slice(0, 16_000), mecz = String(b.mecz ?? '');
+        if (!prompt.trim()) return res.status(400).json({ success: false, message: 'Pusta prośba.' });
+        if (!S.pula) return res.status(503).json({ success: false, message: 'Darmowa Pula nie wstała.' });
+        return odp(res, S.pula.pisz({ system: String(b.system ?? '').slice(0, 8000), wiadomosci: [{ role: 'user', content: prompt }], json: b.json !== false, tryb: 'zywo', ...(/^[a-z0-9][a-z0-9:_.-]{0,79}$/i.test(mecz) ? { mecz } : {}) }));
+    });
     app.get('/api/towarzysz/zuzycie', (req, res) => odp(res, S.zuzycie({ mecz: String(req.query.mecz ?? '').slice(0, 80) })));
 }
 

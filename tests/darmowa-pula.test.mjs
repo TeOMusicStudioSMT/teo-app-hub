@@ -128,3 +128,19 @@ test('silniki: rozmowa wieloturowa trafia do OpenAI-zgodnego i Gemini', async ()
     await S.pisz({ silnik: 'gemini', model: 'gemini-4-flash', wiadomosci, json: false });
     assert.deepEqual(ciala[1].body.contents.map((c) => c.role), ['user', 'model', 'user']);
 });
+
+test('trasa /api/towarzysz/pula: gra pyta całą pulę, licznik pod swoim meczem, zła prośba = 400', async () => {
+    const { default: express } = await import('express');
+    const { zamontujTrasySilnikowTowarzysza } = await import('../services/SilnikiTowarzysza.js');
+    const s = atrapaSilnikow({ ma: ['nvidia', 'groq'], padaja: ['nvidia'] });
+    utworzDarmowaPule({ silniki: s, loguj: () => {} });
+    const app = express(); app.use(express.json()); zamontujTrasySilnikowTowarzysza(app, s);
+    const srv = app.listen(0, '127.0.0.1'); await new Promise((r) => srv.once('listening', r));
+    try {
+        const pytaj = (b) => fetch(`http://127.0.0.1:${srv.address().port}/api/towarzysz/pula`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) });
+        const w = await (await pytaj({ system: 'sys', prompt: 'ruch?', mecz: 'teoquest-1' })).json();
+        assert.equal(w.success, true); assert.equal(w.silnik, 'groq'); assert.equal(w.tekst, 'od groq');
+        assert.deepEqual(s.wolania.map((x) => [x.silnik, x.mecz, x.profil, x.json]), [['nvidia', 'teoquest-1', 'szybki', true], ['groq', 'teoquest-1', 'szybki', true]]);
+        assert.equal((await pytaj({ prompt: '  ' })).status, 400);
+    } finally { srv.close(); }
+});

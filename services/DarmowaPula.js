@@ -77,7 +77,7 @@ export function utworzDarmowaPule({ silniki, kolejki = KOLEJKI, teraz = () => Da
     const powodKrotki = (e) => (e?.kod ? { limit: '429', 'limit-lokalny': 'limit/min', klucz: 'zły klucz', timeout: 'timeout', awaria: 'awaria', zapytanie: 'odmowa' }[e.kod] ?? e.kod : 'błąd');
 
     /** Jedno zapytanie przez pulę. `tryb` domyślnie z kontekstu (w tle / na żywo). */
-    async function pisz({ system = '', wiadomosci = [], json = false, tryb = czyWTle() ? 'tlo' : 'zywo' } = {}) {
+    async function pisz({ system = '', wiadomosci = [], json = false, tryb = czyWTle() ? 'tlo' : 'zywo', mecz = `katedra-${tryb}` } = {}) {
         const wszystkie = await kolejka(tryb);
         if (!wszystkie.length) throw new Error('Darmowa pula: żaden silnik nie ma klucza (Kilo też nie odpowiada) — Skarbiec 0.00G.');
         // silniki na przerwie idą na koniec — gdy wszystkie odpoczywają, i tak próbujemy (lepsze niż lokalny fallback od razu)
@@ -87,7 +87,7 @@ export function utworzDarmowaPule({ silniki, kolejki = KOLEJKI, teraz = () => Da
             try {
                 const w = await silniki.pisz({
                     silnik: s, model: await modelDla(s), profil: PROFIL_TRYBU[tryb] ?? '', system, wiadomosci, json,
-                    mecz: `katedra-${tryb}`, rezerwa: tryb === 'tlo' ? REZERWA_ZYWO : 0, limitMs: LIMIT_CZASU[tryb] ?? LIMIT_CZASU.zywo,
+                    mecz, rezerwa: tryb === 'tlo' ? REZERWA_ZYWO : 0, limitMs: LIMIT_CZASU[tryb] ?? LIMIT_CZASU.zywo,
                 });
                 if (padli.length) {
                     const wpis = { kiedy: new Date(teraz()).toISOString(), tryb, przejal: s, model: w.model, po: padli.map((p) => ({ ...p })) };
@@ -109,7 +109,9 @@ export function utworzDarmowaPule({ silniki, kolejki = KOLEJKI, teraz = () => Da
         const naPrz = Object.fromEntries([...przerwy.keys()].map((s) => [s, naPrzerwie(s)]).filter(([, p]) => p).map(([s, p]) => [s, { powod: p.powod, sekund: Math.ceil((p.do - teraz()) / 1000) }]));
         return { zywo: await kolejka('zywo'), tlo: await kolejka('tlo'), profile: PROFIL_TRYBU, rezerwaZywo: REZERWA_ZYWO, przerwy: naPrz, dziennik: dziennik.slice(0, 10) };
     }
-    return { pisz, stan, kolejka };
+    const api = { pisz, stan, kolejka };
+    silniki.pula = api;   // 🌫️ trasa POST /api/towarzysz/pula (gry, które grają całą pulą) — te same przerwy i dziennik co Tryb Katedry
+    return api;
 }
 
 /**
