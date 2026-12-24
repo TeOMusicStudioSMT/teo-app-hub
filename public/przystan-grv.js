@@ -8,7 +8,7 @@
  */
 const gra = location.pathname.match(/^\/apki\/([a-z0-9-]+)\//)?.[1], q = new URLSearchParams(location.search);
 const EN = (q.get('jezyk') ?? sesja('jezyk') ?? '') === 'en', t = (pl, en) => (EN ? en : pl);
-const NAZWY = { teoquest: 'TeoQuest', 'ach-squer': 'ACH SQUER', 'swiaty-katedry': 'RooM Companion', 'teterhia-wieczna-saga': 'Teterhia' }, nazwa = (g) => NAZWY[g] ?? g;
+const NAZWY = { teoquest: 'TeoQuest', 'ach-squer': 'ACH SQUER', 'swiaty-katedry': 'RooM Companion', 'teterhia-wieczna-saga': 'Teterhia', 'one-jo-puso': 'One Jo-Puso' }, nazwa = (g) => NAZWY[g] ?? g;
 function sesja(k, v) { try { const p = `grv:${gra}:${k}`; if (v !== undefined) sessionStorage.setItem(p, v); return sessionStorage.getItem(p); } catch { return null; } }
 const el = (tag, klasa, tekst) => { const e = document.createElement(tag); if (klasa) e.className = klasa; if (tekst !== undefined) e.textContent = tekst; return e; };
 async function api(sciezka, cialo) { const r = await fetch(`/api/grv/wlasnosc${sciezka}`, cialo ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(cialo) } : {}), j = await r.json(); if (!j.success) throw new Error(j.message); return j; }

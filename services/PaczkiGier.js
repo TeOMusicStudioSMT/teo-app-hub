@@ -382,10 +382,10 @@ export function utworzPaczkiGier({ katalog, katalogApek, nick, klucz, podpisz, r
         if (!p.startsWith(dist + path.sep)) return null;
         try { return (await fs.stat(p)).isFile() ? p : null; } catch { return null; }
     }
-    /** Do publicznej wizytówki: co ta Katedra daje do zagrania (rejestr podaje to dalej). */
+    /** Do publicznej wizytówki: co ta Katedra daje do zagrania (rejestr podaje to dalej). ≤ 12 — bliźniak limitu w OtakOS-DeeP server/rejestr.mjs. */
     async function publiczne() {
         const d = await czytaj();
-        return Object.entries(d.gry).filter(([id]) => fsSync.existsSync(path.join(kat(id), 'manifest.json'))).slice(0, 5)
+        return Object.entries(d.gry).filter(([id]) => fsSync.existsSync(path.join(kat(id), 'manifest.json'))).slice(0, 12)
             .map(([id, w]) => ({ id, nazwa: w.nazwa, wersja: w.wersja, bajtow: w.bajtow }));
     }
 
