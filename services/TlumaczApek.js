@@ -23,7 +23,7 @@ export function wstrzyknijTlumacza(html, src = '/tlumacz.js') {
  * Middleware przed express.static: GET/HEAD strony HTML z `katalog(req)` → z tłumaczem; reszta (i brak pliku) idzie dalej.
  * Adres katalogu bez końcowego „/” zostawiamy static (przekierowanie — inaczej względne ścieżki assetów się sypią).
  */
-export function htmlZTlumaczem(katalog) {
+export function htmlZTlumaczem(katalog, dopisz = (html) => html) {
     return async (req, res, next) => {
         if (req.method !== 'GET' && req.method !== 'HEAD') return next();
         let p;
@@ -39,6 +39,6 @@ export function htmlZTlumaczem(katalog) {
         let html;
         try { html = await fs.readFile(plik, 'utf8'); } catch { return next(); }
         res.set('Cache-Control', 'no-cache');
-        res.type('html').send(wstrzyknijTlumacza(html));
+        res.type('html').send(dopisz(wstrzyknijTlumacza(html)));
     };
 }

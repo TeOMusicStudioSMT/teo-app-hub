@@ -113,6 +113,7 @@ import { utworzPlanGry } from './services/PlanGry.js';
 import { utworzBestiariusz } from './services/Bestiariusz.js';
 import { utworzPaczkiGier, zamontujTrasyGier, spakujKatalog } from './services/PaczkiGier.js';
 import { utworzPieczecie, zamontujTrasyPieczeci } from './services/PieczecPrzedmiotu.js';
+import { utworzWlasnosc, zamontujTrasyWlasnosci, wstrzyknijPrzystan } from './services/WlasnoscPrzedmiotow.js';
 import { zamontujTrasyRingu } from './services/RingTaneczny.js';
 import { zamontujTrasyAreny } from './services/ArenaSieciowa.js';
 import { utworzBazylike } from './services/BazylikaDzwieku.js';
@@ -660,12 +661,14 @@ const APKI_DIR = path.join(process.cwd(), '..', '_OtakOs_Apki');
 app.use('/apki/:id', (req, res, next) => {
     if (!/^[a-z0-9-]{2,48}$/.test(req.params.id)) return res.status(400).send('zły identyfikator apki');
     const dist = path.join(APKI_DIR, req.params.id, 'dist');
-    return htmlZTlumaczem(dist)(req, res, () => express.static(dist)(req, res, next));
+    // ⚓ Przystań GRV wita ekwipunek z portalu; gra z <meta name="grv"> obsługuje go sama.
+    return htmlZTlumaczem(dist, wstrzyknijPrzystan)(req, res, () => express.static(dist)(req, res, next));
 });
 // 🌍 Tłumacz dla apek w Pierścieniu (public/tlumacz.js + rdzeń lib/tlumaczRdzen.js — ten sam co w Hubie).
 // Moduły ES z innego originu (studia na swoich portach) wymagają CORS. Język apce podaje Hub przez postMessage.
 const wyslijModul = (plik) => (_req, res) => { res.set('Cache-Control', 'no-cache'); res.type('application/javascript').sendFile(plik); };
 app.get('/tlumacz.js', cors({ origin: '*' }), wyslijModul(path.join(__dirname, 'public', 'tlumacz.js')));
+app.get('/przystan-grv.js', wyslijModul(path.join(__dirname, 'public', 'przystan-grv.js')));
 app.get('/tlumacz-rdzen.js', cors({ origin: '*' }), wyslijModul(path.join(__dirname, 'lib', 'tlumaczRdzen.js')));
 
 // ── 🛡️ STRAŻ MOSTU ───────────────────────────────────────────────────────────
@@ -4857,6 +4860,13 @@ const PieczecieGrv = utworzPieczecie({
     podpisz: (t) => Wizytowka.podpiszTekst(t), katedra: (n) => PaczkiGier.katedraZRejestru(n),
 });
 zamontujTrasyPieczeci(app, PieczecieGrv);
+// 🌀 Własność przedmiotów (services/WlasnoscPrzedmiotow.js): jeden egzemplarz, jedno miejsce, podpisana księga ruchów.
+const WlasnoscGrv = utworzWlasnosc({
+    katalog: ANTIGRAVITY_DIR, katalogApek: APKI_DIR, szyna: Szyna, pieczecie: PieczecieGrv,
+    nick: async () => (await Wizytowka.profil()).nick || null, klucz: async () => (await Wizytowka.klucz()).publiczny,
+    podpisz: (t) => Wizytowka.podpiszTekst(t),
+});
+zamontujTrasyWlasnosci(app, WlasnoscGrv);
 app.get('/api/grv/genesis', async (req, res) => {
     const L = await loadGrvLedger();
     res.json({
