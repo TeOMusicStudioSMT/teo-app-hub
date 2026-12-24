@@ -186,7 +186,8 @@ export function zamontujTrasyBoxow(app, B, { limitNaMinute = 60 } = {}) {
     const odp = (res, p) => p.then((d) => res.json({ success: true, ...d })).catch((e) => res.status(typeof e.kod === 'number' ? e.kod : 400).json({ success: false, message: e.message }));
     const cors = (res) => { res.set('Access-Control-Allow-Origin', '*'); res.set('Access-Control-Allow-Headers', 'Content-Type, Range'); res.set('Access-Control-Expose-Headers', 'Content-Range, Accept-Ranges, Content-Length'); };
     const proby = new Map();
-    const limit = (req, n) => { const ip = req.ip || '?', t = Date.now(), l = (proby.get(ip) ?? []).filter((x) => t - x < 60_000); if (l.length >= n) return false; proby.set(ip, [...l, t]); return true; };
+    // Przez tunel każde żądanie ma ten sam req.ip — prawdziwego słuchacza niesie cf-connecting-ip (inaczej wszyscy dzielą jeden limit).
+    const limit = (req, n) => { const ip = req.get?.('cf-connecting-ip') || req.ip || '?', t = Date.now(), l = (proby.get(ip) ?? []).filter((x) => t - x < 60_000); if (l.length >= n) return false; proby.set(ip, [...l, t]); return true; };
 
     app.get('/wizytowka/jukebox/boxy', (_req, res) => { cors(res); odp(res, B.spis().then((boxy) => ({ boxy }))); });
     app.get('/wizytowka/jukebox/box/:box', (req, res) => { cors(res); odp(res, B.utworyPubliczne(req.params.box)); });
