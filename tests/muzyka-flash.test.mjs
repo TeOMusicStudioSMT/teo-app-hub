@@ -148,6 +148,6 @@ test('🎼 D3 trasy: zły album = 400, kolejka najwyżej 3 utwory', async () => 
         for (let i = 0; i < 3; i++) assert.equal((await post({ opis: 'calm harp and strings', album: 'ACH SQUER', zrodlo: 'pracownia' })).status, 200);
         assert.equal((await post({ opis: 'calm harp and strings', album: 'ACH SQUER' })).status, 429);
         const s = await (await fetch(`${adres}/api/muzyka-flash`)).json();
-        assert.deepEqual(s.albumy, ['RooM Companion', 'ACH SQUER']); assert.equal(s.zlecenia[0].album, 'ACH SQUER');
+        assert.deepEqual(s.albumy, ['RooM Companion', 'ACH SQUER', 'One Jo-Puso']); assert.equal(s.zlecenia[0].album, 'ACH SQUER');
     } finally { serwer.close(); await new Promise((ok) => setTimeout(ok, 700)); }
 });

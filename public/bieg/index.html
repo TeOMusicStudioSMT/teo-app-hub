@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="pl">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#131a2e">
+<title>Bieg Sprawnościowy · Katedra OtakOS</title>
+<style>
+@font-face { font-family: Alegreya; font-weight: 700; src: url(alegreya-latin-700-normal.woff2) format('woff2'); }
+@font-face { font-family: Alegreya; font-weight: 700; src: url(alegreya-latin-ext-700-normal.woff2) format('woff2'); unicode-range: U+0100-02BA, U+1E00-1E9F, U+20A0-20C0; }
+@font-face { font-family: 'Alegreya Sans'; font-weight: 500; src: url(alegreya-sans-latin-500-normal.woff2) format('woff2'); }
+@font-face { font-family: 'Alegreya Sans'; font-weight: 500; src: url(alegreya-sans-latin-ext-500-normal.woff2) format('woff2'); unicode-range: U+0100-02BA, U+1E00-1E9F, U+20A0-20C0; }
+@font-face { font-family: 'Alegreya Sans'; font-weight: 700; src: url(alegreya-sans-latin-700-normal.woff2) format('woff2'); }
+@font-face { font-family: 'Alegreya Sans'; font-weight: 700; src: url(alegreya-sans-latin-ext-700-normal.woff2) format('woff2'); unicode-range: U+0100-02BA, U+1E00-1E9F, U+20A0-20C0; }
+:root { --noc: #131a2e; --tafla: #1b2440; --zloto: #dcb366; --jasne: #ffd884; --piasek: #efe2c6; --cien: #b3a994; --zar: #ffab93; --t: Alegreya, Georgia, serif; color-scheme: dark; }
+* { box-sizing: border-box; } [hidden] { display: none !important; } body { margin: 0; background: var(--noc); color: var(--piasek); font: 500 18px/1.5 'Alegreya Sans', 'Segoe UI', sans-serif; } * { font-variant-numeric: lining-nums; }
+main { max-width: 1060px; margin: 0 auto; padding: 44px 24px 90px; } h1, h2, h3 { font-family: var(--t); margin: 0; line-height: 1.12; color: #fff0cf; text-wrap: balance; } h1 { font-size: clamp(38px, 5vw, 58px); } h2 { font-size: 29px; margin: 52px 0 14px; } h3 { font-size: 23px; } p { margin: 0; max-width: 66ch; text-wrap: pretty; } .wstep { margin-top: 12px; font-size: 20px; }
+form { display: grid; grid-template-columns: 1fr 1fr; gap: 16px 26px; margin-top: 30px; padding: 24px 26px 26px; border-radius: 6px; background: var(--tafla); } label { display: grid; gap: 5px; color: var(--cien); font-size: 16px; } select, input[type=number] { width: 100%; padding: 10px 12px; border: 1px solid #dcb36655; border-radius: 4px; background: #131a2e; color: #fff0cf; font: 500 18px 'Alegreya Sans', sans-serif; }
+fieldset { grid-column: 1 / -1; margin: 0; padding: 0; border: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; } legend { padding: 0; margin-bottom: 6px; color: var(--cien); font-size: 16px; } .gra { display: grid; grid-template-columns: 22px 1fr; gap: 0 10px; align-items: start; color: var(--piasek); cursor: pointer; } .gra input { margin: 5px 0 0; width: 18px; height: 18px; accent-color: var(--zloto); } .gra b { font: 700 19px/1.25 var(--t); color: #fff0cf; } .gra small { grid-column: 2; font-size: 15px; line-height: 1.3; color: var(--cien); } .gra:has(:disabled) { opacity: .45; cursor: default; }
+button, .guzik { padding: 10px 20px 11px; border: 0; border-radius: 4px; cursor: pointer; font: 700 17px/1.2 'Alegreya Sans', sans-serif; color: var(--piasek); background: #2a3661; text-decoration: none; display: inline-block; } button:hover, .guzik:hover { filter: brightness(1.15); } .zloty { color: #1a1d2b; background: linear-gradient(#f3d28c, #cf9d48); } .zly { color: var(--zar); background: none; box-shadow: inset 0 0 0 1px #ffab9366; } button:disabled { opacity: .5; cursor: default; filter: none; } :focus-visible { outline: 2px solid var(--jasne); outline-offset: 2px; }
+.start { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 14px 22px; align-items: center; } .uwaga { font-size: 16px; color: var(--cien); } .zle { color: var(--zar); }
+.bieg { display: grid; gap: 14px; padding: 22px 26px 24px; border-radius: 6px; background: var(--tafla); } .bieg + .bieg { margin-top: 16px; } .bieg header { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px 24px; align-items: baseline; } .wynik { font: 700 42px/1 var(--t); color: var(--jasne); } .wynik small { font-size: 18px; color: var(--cien); }
+.gry { display: grid; gap: 9px; margin: 0; padding: 0; list-style: none; } .gry li { display: grid; grid-template-columns: 158px 52px 1fr; gap: 4px 16px; align-items: baseline; } .gry .pkt { font: 700 23px/1 var(--t); color: #fff0cf; text-align: right; font-variant-numeric: lining-nums tabular-nums; } .gry span:last-child { color: var(--cien); font-size: 16.5px; line-height: 1.35; } .gry .teraz { color: var(--jasne); }
+.filmy { display: flex; flex-wrap: wrap; gap: 8px; } .filmy button { padding: 7px 14px 8px; font-size: 16px; } .filmy [aria-pressed=true] { color: #1a1d2b; background: var(--zloto); } video { width: 100%; border-radius: 4px; background: #0a0e1b; aspect-ratio: 16 / 9; } .decyzja { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; } .pytanie { font: 700 21px/1.3 var(--t); color: #fff0cf; width: 100%; }
+.tab { overflow-x: auto; } table { width: 100%; border-collapse: collapse; font-size: 17px; } th { text-align: right; font-weight: 500; color: var(--cien); font-size: 15.5px; } td { text-align: right; font-variant-numeric: lining-nums tabular-nums; } th, td { padding: 9px 10px; border-bottom: 1px solid #dcb36622; } th:nth-child(1), td:nth-child(1) { text-align: left; } td:nth-child(1) { color: #fff0cf; font-weight: 700; overflow-wrap: anywhere; } td:nth-child(2) { font: 700 21px var(--t); color: var(--jasne); } .wzor td { color: var(--cien); }
+#cena { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; margin-top: 14px; } #cena label { width: 210px; }
+@media (max-width: 680px) { form { grid-template-columns: 1fr; padding: 20px 18px; } .bieg { padding: 18px; } .gry li { grid-template-columns: 1fr auto; } .gry span:last-child { grid-column: 1 / -1; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>Bieg Sprawnościowy</h1>
+  <p class="wstep">Podłącz model, a zagra sam w cztery gry Katedry. Każdy dostaje te same kości i te same limity. Na końcu Ty decydujesz, czy wynik i nagrania zostają.</p>
+  <form id="f">
+    <label>Silnik<select id="silnik"><option>Pytam most…</option></select></label>
+    <label id="lm">Model<select id="model"></select></label>
+    <fieldset id="gry"><legend>Gry</legend></fieldset>
+    <label class="gra"><input type="checkbox" id="nagrywaj" checked><b>Nagrywaj</b><small>Film z każdej gry i skrót z całego biegu.</small></label>
+    <div class="start"><button class="zloty" id="start">Start biegu</button><p class="uwaga" id="czas">Pełny bieg trwa od pół godziny do dwóch, zależnie od szybkości modelu. Karta i model są wtedy zajęte.</p></div>
+    <p class="start zle" id="blad" role="alert" hidden></p>
+  </form>
+  <section id="biezacy"></section>
+  <h2>Ranking</h2>
+  <p class="uwaga">Punkty są od 0 do 100. Ruch, który za milczący model zrobiła taktyka gry, nie liczy się modelowi. To jedna próba na model, więc kilka punktów różnicy nic jeszcze nie znaczy.</p>
+  <div class="tab" id="ranking"></div>
+  <section id="zachowane"></section>
+  <h2>Techniczny zrzut danych</h2>
+  <p>Każdy bieg zapisuje wszystkie prośby, odpowiedzi, czasy i tokeny. Wynik i filmy są dla świata za darmo, a zrzut możesz sprzedawać przez swój Stripe. Bez ceny nikt go nie kupi. Zanim ustawisz cenę, sprawdź regulamin dostawcy chmury: niektórzy ograniczają odsprzedaż odpowiedzi swoich modeli.</p>
+  <div id="cena"><label>Cena w EUR<input type="number" id="eur" min="1" max="500" step="0.5" placeholder="nie na sprzedaż"></label><button id="zapiszCene">Zapisz cenę</button><p class="uwaga" id="cenaStan" role="status"></p></div>
+</main>
+<script type="module">
+const $ = (i) => document.getElementById(i), A = '/api/bieg-sprawnosci', el = (t, k = '', x = '') => { const e = document.createElement(t); if (k) e.className = k; if (x !== '') e.textContent = x; return e; };
+const api = async (u, o = {}) => { const r = await fetch(u, { ...o, headers: { 'Content-Type': 'application/json' }, ...(o.body ? { body: JSON.stringify(o.body) } : {}) }); const j = await r.json().catch(() => ({})); if (!r.ok || j.success === false) throw new Error(j.message ?? `Most odpowiedział ${r.status}.`); return j; };
+const blad = (e) => { $('blad').hidden = !e; $('blad').textContent = e?.message ?? e ?? ''; }; let D = null, silniki = [], wybranyFilm = new Map(), odcisk = '';
+const nazwaGry = (g) => D?.dyscypliny.find((d) => d.gra === g)?.nazwa.pl ?? g, data = (t) => new Date(t).toLocaleString('pl-PL', { dateStyle: 'medium', timeStyle: 'short' });
+
+async function wczytajSilniki() {
+  const [o, s] = await Promise.all([api('/api/ollama/models').catch(() => ({})), api('/api/towarzysz/silniki').catch(() => ({}))]); silniki = [{ id: 'katedra', n: `Ten, którego używa Katedra (${D.modelKatedry ?? 'domyślny'})` }];
+  const l = (o.models ?? []).filter((m) => !/embed/i.test(m)); if (l.length) silniki.push({ id: 'lokalny', n: 'Lokalny model (Ollama)', m: async () => l });
+  for (const [id, x] of Object.entries(s.silniki ?? {})) if (x.ma) silniki.push({ id, n: `Chmura: ${x.nazwa}`, m: async () => (await api(`/api/towarzysz/modele/${id}`)).modele });
+  for (const [id, n] of Object.entries(D.wzorce)) silniki.push({ id, n, wzorzec: true }); $('silnik').replaceChildren(...silniki.map((x) => new Option(x.n, x.id))); await zmianaSilnika();
+}
+async function zmianaSilnika() { const s = silniki.find((x) => x.id === $('silnik').value); $('lm').hidden = !s?.m; $('model').replaceChildren(); if (s?.m) try { const l = await s.m(); if (s.id !== 'lokalny') $('model').append(new Option('dobierze most', '')); for (const m of l) $('model').append(new Option(m, m)); } catch (e) { blad(e); } for (const i of $('gry').querySelectorAll('input')) { i.disabled = !!s?.wzorzec && i.dataset.wzorce !== '1'; } }
+$('silnik').onchange = zmianaSilnika;
+$('f').onsubmit = async (e) => { e.preventDefault(); blad(null); $('start').disabled = true; try { await api(A, { method: 'POST', body: { silnik: $('silnik').value, model: $('lm').hidden ? '' : $('model').value, nagrywaj: $('nagrywaj').checked, dyscypliny: [...$('gry').querySelectorAll('input:checked:not(:disabled)')].map((i) => i.value) } }); await odswiez(); $('biezacy').scrollIntoView({ behavior: 'smooth' }); } catch (x) { blad(x); $('start').disabled = false; } };
+
+function karta(b) {
+  const k = el('article', 'bieg'), h = el('header'), l = el('div'); l.append(el('h3', '', b.nazwaModelu), el('p', 'uwaga', `${data(b.start)}${b.podsumowanie?.sredniMs ? `, odpowiedź średnio ${(b.podsumowanie.sredniMs / 1000).toFixed(1)} s, tokeny ${(b.podsumowanie.tokeny.wejscie + b.podsumowanie.tokeny.wyjscie).toLocaleString('pl-PL')}` : ''}`)); h.append(l);
+  if (b.podsumowanie?.wynik != null) { const w = el('div', 'wynik', String(b.podsumowanie.wynik)); w.append(el('small', '', ' ze 100')); h.append(w); } k.append(h); if (b.powod) k.append(el('p', 'zle', b.powod));
+  const u = el('ul', 'gry'); for (const d of b.dyscypliny) { const li = el('li'), trwa = d.stan === 'biegnie' && b.stan === 'robi'; li.append(el('b', '', nazwaGry(d.gra)), el('span', 'pkt', d.stan === 'gotowe' ? String(d.punkty) : ''), el('span', trwa ? 'teraz' : d.stan === 'blad' ? 'zle' : '', d.stan === 'czeka' ? (b.stan === 'robi' ? 'czeka na swoją kolej' : 'nie zagrał') : d.stan === 'blad' ? d.blad : `${trwa ? `gra teraz, ruch ${d.kroki ?? 0}. ` : d.stan === 'biegnie' ? 'bez wyniku. ' : ''}${d.opis?.pl ?? ''}${d.stan === 'gotowe' && d.samodzielnosc < 1 ? `. Samodzielność ${Math.round(d.samodzielnosc * 100)}%` : ''}${d.powod === 'czas' ? '. Skończył się czas' : d.powod === 'cisza' ? '. Model zamilkł' : d.powod === 'przerwany' ? '. Przerwany' : ''}`)); u.append(li); } k.append(u);
+  if (b.stan === 'robi') { if (b.etap === 'montaz') k.append(el('p', 'uwaga', 'Składam skrót z nagrań.')); const p = el('button', 'zly', 'Przerwij bieg'); p.onclick = async () => { p.disabled = true; await api(`${A}/przerwij`, { method: 'POST' }).catch(blad); }; const d = el('div', 'decyzja'); d.append(p); k.append(d); return k; }
+  const filmy = [...(b.skrot ? [['skrot', 'Skrót']] : []), ...b.dyscypliny.filter((d) => d.film).map((d) => [d.gra, nazwaGry(d.gra)])]; if (filmy.length) { const v = el('video'), r = el('div', 'filmy'); v.controls = true; v.preload = 'metadata'; const pokaz = (f) => { wybranyFilm.set(b.id, f); v.src = `${A}/${b.id}/film/${f}.mp4`; for (const x of r.children) x.setAttribute('aria-pressed', String(x.dataset.f === f)); }; for (const [f, n] of filmy) { const x = el('button', '', n); x.dataset.f = f; x.onclick = () => { pokaz(f); void v.play().catch(() => {}); }; r.append(x); } k.append(r, v); pokaz(wybranyFilm.get(b.id) ?? filmy[0][0]); }
+  for (const x of b.uwagi ?? []) k.append(el('p', 'uwaga', x));
+  const c = el('div', 'decyzja'), g = (t, kl, f) => { const x = el('button', kl, t); x.onclick = async () => { try { await f(x); } catch (e) { blad(e); alertNiepotrzebny(k, e); } }; c.append(x); return x; }, zach = (p) => async () => { await api(`${A}/${b.id}/zachowaj`, { method: 'POST', body: { publiczny: p } }); await odswiez(true); };
+  if (b.stan === 'do_decyzji') { c.append(el('p', 'pytanie', 'Zachować ten bieg czy skasować?')); g('Zachowaj i pokaż światu', 'zloty', zach(true)); g('Zachowaj tylko dla mnie', '', zach(false)); } else if (b.stan === 'zachowany') g(b.publiczny ? 'Schowaj przed światem' : 'Pokaż światu', '', zach(!b.publiczny));
+  let pewny = false; g(b.stan === 'blad' ? 'Usuń z listy' : 'Skasuj', 'zly', async (x) => { if (!pewny && b.stan !== 'blad') { pewny = true; x.textContent = 'Na pewno? Znikną wynik i filmy'; setTimeout(() => { pewny = false; x.textContent = 'Skasuj'; }, 5000); return; } await api(`${A}/${b.id}`, { method: 'DELETE' }); await odswiez(true); }); if (b.stan !== 'blad') { const a = el('a', 'guzik', 'Pobierz zrzut danych'); a.href = `${A}/${b.id}/dane`; c.append(a); } k.append(c); return k;
+}
+const alertNiepotrzebny = (k, e) => k.append(el('p', 'zle', e.message));
+function ranking(l) {
+  const t = $('ranking'), r = l.filter((b) => ['zachowany', 'do_decyzji'].includes(b.stan) && b.wersja === D.wersja && b.podsumowanie); if (!r.length) { t.replaceChildren(el('p', '', 'Jeszcze nikt nie pobiegł. Zacznij od „Taktyka gry” i „Rzut kością”: to miarka, z którą porównasz modele.')); return; }
+  r.sort((a, b) => (b.podsumowanie.pelny - a.podsumowanie.pelny) || b.podsumowanie.wynik - a.podsumowanie.wynik); const T = el('table'), g = el('tr'); for (const x of ['Model', 'Wynik', ...D.dyscypliny.map((d) => d.nazwa.pl), 'Średnio']) g.append(el('th', '', x)); T.append(g);
+  for (const b of r) { const w = el('tr', b.parametry.silnik in D.wzorce ? 'wzor' : ''); w.append(el('td', '', b.nazwaModelu + (b.podsumowanie.pelny ? '' : ` (${b.podsumowanie.ukonczone} z ${D.dyscypliny.length} gier)`)), el('td', '', String(b.podsumowanie.wynik))); for (const d of D.dyscypliny) { const x = b.dyscypliny.find((q) => q.gra === d.gra); w.append(el('td', '', x?.stan === 'gotowe' ? String(x.punkty) : '')); } w.append(el('td', '', b.podsumowanie.sredniMs ? `${(b.podsumowanie.sredniMs / 1000).toFixed(1)} s` : '')); T.append(w); } t.replaceChildren(T);
+}
+async function odswiez(wymus) {
+  D = await api(A); const o = JSON.stringify(D.biegi.map((b) => [b.id, b.stan, b.publiczny, b.etap, b.dyscypliny.map((d) => [d.stan, d.kroki])])); $('start').disabled = D.trwa; if (!wymus && o === odcisk) return; odcisk = o;
+  const waga = (b) => ['robi', 'do_decyzji'].includes(b.stan), teraz = D.biegi.filter(waga), reszta = D.biegi.filter((b) => !waga(b)), s1 = $('biezacy'), s2 = $('zachowane'); s1.replaceChildren(...(teraz.length ? [el('h2', '', teraz.some((b) => b.stan === 'robi') ? 'Trwa bieg' : 'Czeka na Twoją decyzję'), ...teraz.map(karta)] : [])); s2.replaceChildren(...(reszta.length ? [el('h2', '', 'Poprzednie biegi'), ...reszta.map(karta)] : [])); ranking(D.biegi);
+}
+$('zapiszCene').onclick = async () => { try { const { ustawienia: u } = await api(`${A}/ustawienia`, { method: 'PUT', body: { cenaDanychEur: $('eur').value } }); $('cenaStan').textContent = u.cenaDanychEur ? `Zrzut kosztuje ${u.cenaDanychEur} EUR.` : 'Zrzut nie jest na sprzedaż.'; } catch (e) { $('cenaStan').textContent = e.message; } };
+try { await odswiez(true); if (D.ustawienia.cenaDanychEur) $('eur').value = D.ustawienia.cenaDanychEur; $('gry').append(...D.dyscypliny.map((d) => { const l = el('label', 'gra'), i = el('input'); i.type = 'checkbox'; i.checked = true; i.value = d.gra; i.dataset.wzorce = d.wzorce ? '1' : '0'; l.append(i, el('b', '', d.nazwa.pl), el('small', '', d.co.pl)); return l; })); await wczytajSilniki(); setInterval(() => void odswiez().catch(() => {}), 3000); } catch (e) { blad(e.message.includes('404') ? 'Ten most nie zna jeszcze Biegów. Zrestartuj Katedrę.' : e); $('start').disabled = true; }
+</script>
+</body>
+</html>

@@ -75,6 +75,7 @@ export const SCIEZKI_TYLKO_LOKALNE = [
     '/api/warsztat-stada',   // 🛠️ Warsztat Stada: propozycje stada (model, puppeteer), przepis świata — przy maszynie; z telefonu decyzje idą przez Izbę zgód
     '/api/brief',   // ☀️ Poranny brief: przegląd całej Katedry (publikacje, sklep, błędy) — przy maszynie
     '/api/obsada',   // 🎭 Stała Obsada Katedry: obrazy aktorów, karty FLUX (GPU) — przy maszynie
+    '/api/bieg-sprawnosci', '/api/radio-gier',   // 🏃 benchmark modeli na grach i 📻 dzienny utwór: przeglądarka, model i karta — tylko przy maszynie
     '/api/nocny-bieg',   // 🌙 Nocny Bieg RooM: otwiera przeglądarkę, wydaje model — tylko przy maszynie
     '/api/muzyka-flash', // 🎼 ACE-Music Flash: włącza usługę i zajmuje kartę na minuty — tylko przy maszynie
     '/api/budowniczy',   // 🏗️ Budowniczy Pokojów: wydaje model i stawia pokoje — tylko przy maszynie
@@ -204,6 +205,9 @@ export const SCIEZKA_BONUSU_GRV = /^\/wizytowka\/grv-bonus\/b-[0-9a-f]{16}$/;
 export const SCIEZKA_RINGU = /^\/wizytowka\/ring(\/r-[a-z0-9]{6,16}(\/wyjdz)?)?$/;
 /** ♟️🌐 Arena ACH SQUER B3 (services/ArenaSieciowa.js): lista pokoi (GET), meldunki graczy (POST) — w pamięci mostu, bez modeli. */
 export const SCIEZKA_ARENY = /^\/wizytowka\/arena(\/a-[a-z0-9]{6,16}(\/wyjdz)?)?$/;
+/** 🏃 Biegi Sprawnościowe modeli (services/BiegSprawnosci.js): ranking i filmy biegów, które Suweren pokazał światu; zrzut danych dopiero po opłaceniu. */
+export const SCIEZKA_BIEGOW = /^\/wizytowka\/biegi(\/odbior|\/pobierz|\/bs-\d{8}-\d{6}-[a-f0-9]{6}\/(skrot\.mp4|film\/[a-z0-9-]{1,64}\.mp4))?$/;
+export const SCIEZKA_KUPNA_BIEGU = /^\/wizytowka\/biegi\/bs-\d{8}-\d{6}-[a-f0-9]{6}\/kup$/;
 export function czyWizytowka(req) {
     // 💬 Skrzynka TOST (services/TostSiec.js): inne Katedry wrzucają tu koperty — szyfrowane, podpisane,
     // nadawca sprawdzany w rejestrze otakos.wtf. Tylko POST tej jednej ścieżki.
@@ -223,6 +227,8 @@ export function czyWizytowka(req) {
     if (['GET', 'HEAD', 'POST', 'OPTIONS'].includes(req.method) && SCIEZKA_JUKEBOX.test(String(req.path || ''))) return true;
     // 📻🎁 Boxy Muzyki — spis i mp3 albumów Suwerena: tylko odczyt, żadnego zapisu przez tę ścieżkę.
     if (['GET', 'HEAD', 'OPTIONS'].includes(req.method) && SCIEZKA_BOXU.test(String(req.path || ''))) return true;
+    if (['GET', 'HEAD', 'OPTIONS'].includes(req.method) && SCIEZKA_BIEGOW.test(String(req.path || ''))) return true;
+    if ((req.method === 'POST' || req.method === 'OPTIONS') && SCIEZKA_KUPNA_BIEGU.test(String(req.path || ''))) return true;
     if (req.method === 'POST' && SCIEZKA_ZGLOSZENIA_KSIEGI.test(String(req.path || ''))) return true;
     if ((req.method === 'POST' || req.method === 'OPTIONS') && SCIEZKA_GALEZI_KSIEGI.test(String(req.path || ''))) return true;
     if ((req.method === 'GET' || req.method === 'HEAD') && SCIEZKA_KODU_TANCA.test(String(req.path || ''))) return true;

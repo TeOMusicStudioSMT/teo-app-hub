@@ -299,6 +299,8 @@ import { utworzPokoje, zamontujTrasyPokojow } from './services/PokojeSwiatow.js'
 import { utworzKsiegeAI, zamontujTrasyKsiegiAI } from './services/KsiegaAI.js';
 import { utworzNocnyBieg, zamontujTrasyNocnegoBiegu } from './services/NocnyBieg.js';
 import { utworzMuzykeFlash, zamontujTrasyMuzykiFlash } from './services/MuzykaFlash.js';
+import { utworzRadioGier, zamontujTrasyRadiaGier } from './services/RadioGier.js';
+import { utworzBiegSprawnosci, zamontujTrasyBieguSprawnosci } from './services/BiegSprawnosci.js';
 import { utworzBudowniczego, zamontujTrasyBudowniczego, generatorWProcesie } from './services/BudowniczyPokojow.js';
 import { utworzArenaStada, zamontujTrasyArenyStada } from './services/ArenaStada.js';
 import { utworzPokojZBiegu, zamontujTrasyPokojuZBiegu } from './services/PokojZBiegu.js';
@@ -652,6 +654,7 @@ app.use('/swiat', cors({ origin: '*' }), htmlZTlumaczem(path.join(__dirname, 'pu
 // Statyczna, bez sekretów — klucz i kod jadą we fragmencie adresu (#…), którego przeglądarka nie wysyła.
 app.use('/stol', express.static(path.join(__dirname, 'public', 'stol')));
 // 🏛️⚡ ikona JaJa Kompozytora dla apek na moście (Bazylika w Teterhii, Taneczne Starcie) — Hub ma ją z public/ Vite.
+app.use('/bieg', express.static(path.join(__dirname, 'public', 'bieg')));   // 🏃 Bieg Sprawnościowy: panel przy Katedrze
 app.use('/kompozytor', express.static(path.join(__dirname, 'public', 'kompozytor')));
 // three.js dla trybu 3D świata — tylko build/ i examples/jsm/ z node_modules (ta sama wersja co Games Studio).
 app.use('/swiat/three/build', express.static(path.join(__dirname, 'node_modules', 'three', 'build')));
@@ -17260,6 +17263,22 @@ const NocnyBieg = utworzNocnyBieg({
     }),
 });
 zamontujTrasyNocnegoBiegu(app, NocnyBieg);
+// 📻 Radio Gier (services/RadioGier.js): stado dorzuca do One Jo-Puso jeden utwór dziennie (JaJo Kompozytor opisuje, ACE-Music gra).
+const RadioGier = utworzRadioGier({ katalog: path.join(ANTIGRAVITY_DIR, 'radio-gier'), katalogApek: APKI_DIR, katalogMuzyki: MUSIC_DIR, muzyka: MuzykaFlash, szyna: Szyna, ffmpeg: ffmpegPath, uruchom: execFileAsync,
+    pisz: async ({ system, prompt }) => { const w = await piszModelem(Mozg.modelRoli('kompozytor'), system, prompt, { temperatura: 0.9, json: true }); return { tekst: w.tekst, model: w.silnik }; },
+    zajete: () => (NocnyBieg.trwa() || BiegSprawnosci.trwa() ? 'trwa bieg modelu' : null) });
+zamontujTrasyRadiaGier(app, RadioGier);
+// 🏃 Bieg Sprawnościowy (services/BiegSprawnosci.js): jeden model gra sam w cztery gry → punkty, filmy, decyzja „zachować czy skasować”.
+const BiegSprawnosci = utworzBiegSprawnosci({
+    katalog: path.join(ANTIGRAVITY_DIR, 'bieg-sprawnosci'), adresMostu: `http://127.0.0.1:${PORT}`, katalogApek: APKI_DIR, ffmpeg: ffmpegPath, uruchom: execFileAsync, szyna: Szyna,
+    modelKatedry: () => process.env.OTAKOS_MODEL || 'gemma4:e2b',   // ten sam domyślny co /api/ollama/pisz
+    ktoOdpowie: (m) => TrybKatedry.modelDla(m),   // ☁️ tryb CLOUD: ranking nosi nazwę modelu, który naprawdę odpowiada
+    zajete: () => (NocnyBieg.trwa() ? 'Trwa Nocny Bieg. Jedna przeglądarka i jeden model naraz.' : RadioGier.pracuje() ? 'Stado kończy utwór do radia i zajmuje kartę. Spróbuj za kilkanaście minut.' : null),
+    otworz: async () => (await import('puppeteer')).default.launch({ headless: true, defaultViewport: null, args: ['--no-sandbox', '--mute-audio', '--autoplay-policy=no-user-gesture-required', '--window-size=1280,800', ...glNocnegoBiegu()] }),
+});
+zamontujTrasyBieguSprawnosci(app, BiegSprawnosci, { stripe: Stripe, adres: async () => { const t = await Tunel.stanTunelu(); return t.stan === 'dziala' && t.adres ? String(t.adres).replace(/\/+$/, '') : null; } });
+Izba.zarejestruj(BiegSprawnosci.zrodloIzby);
+RadioGier.startPetli();
 // 🏗️ Budowniczy Pokojów (services/BudowniczyPokojow.js, TeOgochi `budowniczy`): pokój dnia z generatora gry → Księga → 📥 Izba;
 // dodatek dnia drogą Stada Światów. Generator (kod .ts gry) liczy się w osobnym procesie. PRZED trasami pokojów.
 const pokojeSwiataBudowniczego = async (swiat) => ((await PokojeSwiatow.swiaty()).find((x) => x.id === swiat)?.pokoje ?? []).map((x) => x.id);
