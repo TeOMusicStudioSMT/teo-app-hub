@@ -2,6 +2,8 @@
  * ⚓ PRZYSTAŃ GRV — wita drużynę po drugiej stronie portalu. Most dokleja ten plik do gier spod /apki/ (services/
  * WlasnoscPrzedmiotow.js `wstrzyknijPrzystan`); kod gry zostaje nietknięty, a wszystko mieszka w zamkniętym cieniu (Shadow DOM).
  * Pokazuje się tylko, gdy ktoś przyszedł portalem (`?portal=<gra>`) albo w tej grze są przedmioty z innej.
+ * Karta sama szuka wolnego miejsca (z prawej, w rogach, na dole). Gdy w małym oknie zasłoniłaby menu gry, nie otwiera się
+ * sama: zostaje podpisana zakładka przy krawędzi. Raz otwarta ręcznie stoi tam, gdzie przeszkadza najmniej.
  * Dla gier, które zechcą dać przedmiotom moc: `window.__grv.przedmioty` i zdarzenie `grv:ekwipunek`. Gość i tunel: cisza.
  */
 const gra = location.pathname.match(/^\/apki\/([a-z0-9-]+)\//)?.[1], q = new URLSearchParams(location.search);
@@ -20,6 +22,8 @@ button { font: inherit; cursor: pointer; border: 0; color: inherit; } button:foc
 .karta h2 { margin: 0 34px 4px 0; font-size: 25px; line-height: 1.1; color: #fff3d8; font-weight: 700; } .karta p { margin: 0 0 14px; font-size: 15px; line-height: 1.4; color: #cfc4ad; }
 ul { list-style: none; margin: 0 0 14px; padding: 0; display: grid; gap: 8px; } li { padding: 9px 12px; border-radius: 3px; background: #dcb36618; box-shadow: inset 0 0 0 1px #dcb36699; } li b { display: block; font-size: 16.5px; color: #ffd884; } li span { display: block; margin-top: 2px; font-size: 14px; line-height: 1.3; color: #dcd0b6; }
 .wroc { width: 100%; padding: 12px 14px; border-radius: 4px; background: linear-gradient(180deg, #f0cd84, #cf9d48); color: #14192b; font-size: 17px; font-weight: 700; } .wroc:hover { filter: brightness(1.08); } .wroc:disabled { filter: grayscale(.7); cursor: default; }
+.karta.dol { top: auto; bottom: 14px; transform: none; } .karta.gora { top: 14px; transform: none; } .karta.pas { top: auto; bottom: 14px; right: auto; left: 50%; transform: translateX(-50%); width: min(620px, calc(100vw - 28px)); }
+.znak b { font-size: 16px; font-weight: 700; } .znak { cursor: pointer; }
 .x { position: absolute; right: 12px; top: 12px; width: 32px; height: 32px; border-radius: 50%; background: #56607c55; font-size: 18px; line-height: 1; } .karta p.blad { color: #ffb3a0; margin: 12px 0 0; }
 .wejscie { position: fixed; inset: 0; z-index: 2147482999; pointer-events: none; display: grid; place-items: center; background: #0a0f20; animation: gasnie 2.4s ease-in forwards; } .wejscie .luk { width: 18px; height: 24px; transform: scale(9); animation: rosnie 2.4s cubic-bezier(.6, 0, .9, .4) forwards; filter: brightness(1.3); }
 @keyframes gasnie { 0%, 45% { opacity: 1; } 100% { opacity: 0; } } @keyframes rosnie { 0% { transform: scale(5); } 40% { transform: scale(7); } 100% { transform: scale(90); } }
@@ -32,28 +36,39 @@ if (gra) {
   const gosp = el('div'); gosp.setAttribute('translate', 'no'); const cien = gosp.attachShadow({ mode: 'open' }), st = el('style'); st.textContent = STYL; cien.append(st);
   // Klawisze i kliknięcia w karcie nie sterują grą pod spodem.
   for (const z of ['keydown', 'keyup', 'pointerdown', 'pointerup', 'mousedown', 'click', 'wheel', 'touchstart', 'touchend']) gosp.addEventListener(z, (e) => e.stopPropagation());
-  let przedmioty = [], karta = null, znak = null;
+  let przedmioty = [], karta = null, znak = null, podpisany = false;
   const dom = () => sesja('portal') ?? przedmioty[0]?.gra ?? null;
+  // ── wolne miejsce: ile pikseli przycisków, pól i nagłówków gry leży pod prostokątem ──
+  const tresc = () => { const l = []; for (const e of document.querySelectorAll('button, a[href], input, select, textarea, summary, label, h1, h2, [role="button"]')) { const r = e.getBoundingClientRect(); if (r.width < 4 || r.height < 4 || r.bottom < 0 || r.top > innerHeight || r.right < 0 || r.left > innerWidth) continue; if (e.checkVisibility && !e.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue; l.push(r); } return l; };
+  const zakrywa = (e, l) => { const a = e.getBoundingClientRect(), m = 6; let s = 0; for (const r of l) s += Math.max(0, Math.min(a.right + m, r.right) - Math.max(a.left - m, r.left)) * Math.max(0, Math.min(a.bottom + m, r.bottom) - Math.max(a.top - m, r.top)); return s; };
+  const UKLADY = ['', 'dol', 'gora', 'pas'];
+  /** Ustawia kartę tam, gdzie zasłania najmniej; oddaje, ile zasłania. */
+  function ustawKarte() { const l = tresc(); let naj = null; for (const u of UKLADY) { karta.className = `karta ${u}`; const s = zakrywa(karta, l); if (!naj || s < naj.s) naj = { u, s }; if (!s) break; } karta.className = `karta ${naj.u}`; return naj.s; }
+  function ustawZnak() { if (!znak) return; const l = tresc(); let naj = null; for (const y of [42, 28, 60, 74, 14, 86]) { znak.style.top = `${y}%`; const s = zakrywa(znak, l); if (!naj || s < naj.s) naj = { y, s }; if (!s) break; } znak.style.top = `${naj.y}%`; }
+  let zegarOkna = 0; addEventListener('resize', () => { clearTimeout(zegarOkna); zegarOkna = setTimeout(() => (karta ? ustawKarte() : ustawZnak()), 150); });
   const zamknij = () => { karta?.remove(); karta = null; rysuj(); znak?.focus(); };
   function rysuj() {
-    znak?.remove(); znak = null; if (karta || !dom()) return; znak = el('button', 'znak'); znak.append(el('i'), el('span', '', String(przedmioty.length))); znak.title = t('Ekwipunek z portalu', 'Gear from the portal'); znak.setAttribute('aria-label', `${znak.title}: ${przedmioty.length}`); znak.onclick = otworz; cien.append(znak);
+    znak?.remove(); znak = null; if (karta || !dom()) return; znak = el('button', 'znak'); znak.append(el('i')); if (podpisany) znak.append(el('b', '', t('Portal', 'Portal'))); if (przedmioty.length) znak.append(el('span', '', String(przedmioty.length))); znak.title = przedmioty.length ? t(`Ekwipunek z portalu: ${przedmioty.length}`, `Gear from the portal: ${przedmioty.length}`) : t('Portal powrotny', 'The way back'); znak.setAttribute('aria-label', znak.title); znak.onclick = () => { podpisany = false; otworz(); }; cien.append(znak); ustawZnak();
   }
-  function otworz() {
+  /** `samo` = po przejściu portalem: zasłoniłaby menu → zostaje zakładka z podpisem. */
+  function otworz(samo = false) {
     karta?.remove(); znak?.remove(); znak = null; const g = dom(); karta = el('section', 'karta'); karta.setAttribute('role', 'dialog'); const h = el('h2', '', przedmioty.length ? t('Ekwipunek z portalu', 'Gear from the portal') : t('Portal powrotny', 'The way back')); karta.setAttribute('aria-label', h.textContent);
     const x = el('button', 'x', '×'); x.setAttribute('aria-label', t('Zamknij', 'Close')); x.onclick = zamknij; const nick = przedmioty[0]?.token?.katedra?.nick;
     karta.append(h, x, el('p', '', przedmioty.length ? t(`Drużyna przyniosła to z ${nazwa(przedmioty[0].gra)}.${nick ? ` Pieczęć: Katedra ${nick}.` : ''} W tej grze przedmioty jeszcze nie działają, ale są bezpieczne i czekają na powrót.`, `The party brought this from ${nazwa(przedmioty[0].gra)}.${nick ? ` Seal: Cathedral ${nick}.` : ''} These items have no powers in this game yet, but they are safe and ready to go back.`) : t('Drużyna przeszła bez ekwipunku.', 'The party came through without gear.')));
     if (przedmioty.length) { const l = el('ul'); for (const p of przedmioty) { const li = el('li'), o = p.token?.przedmiot; li.append(el('b', '', o ? (EN ? o.nazwa.en : o.nazwa.pl) : p.id)); const opis = o?.opis && (EN ? o.opis.en : o.opis.pl); if (opis) li.append(el('span', '', opis)); l.append(li); } karta.append(l); }
     const w = el('button', 'wroc', przedmioty.length ? t(`Wróć do ${nazwa(g)} z ekwipunkiem`, `Return to ${nazwa(g)} with the gear`) : t(`Wróć do ${nazwa(g)}`, `Return to ${nazwa(g)}`)), blad = el('p', 'blad'); blad.hidden = true; blad.setAttribute('role', 'alert');
     w.onclick = async () => { w.disabled = true; blad.hidden = true; try { if (przedmioty.some((p) => p.gra === g)) await api('/przywolaj', { gra: g }); location.href = `/apki/${g}/index.html${EN ? '?jezyk=en' : ''}`; } catch (e) { w.disabled = false; blad.textContent = e.message || t('Most nie odpowiada. Ekwipunek zostaje tutaj.', 'The Bridge is silent. The gear stays here.'); blad.hidden = false; } };
-    karta.append(w, blad); karta.addEventListener('keydown', (e) => { if (e.key === 'Escape') zamknij(); }); cien.append(karta); w.focus({ preventScroll: true });
+    karta.append(w, blad); karta.addEventListener('keydown', (e) => { if (e.key === 'Escape') zamknij(); }); cien.append(karta); if (ustawKarte() > 0 && samo === true) { karta.remove(); karta = null; podpisany = true; rysuj(); return; } w.focus({ preventScroll: true });
   }
+  // Gracz zajął się grą (klik poza kartą) → karta zwija się do zakładki i nie odbiera mu fokusu.
+  addEventListener('pointerdown', (e) => { if (karta && e.target !== gosp) { karta.remove(); karta = null; rysuj(); } }, true);
   async function odswiez() {
     let l; try { l = (await api(`?w=${gra}`)).przedmioty.filter((p) => p.gra !== gra); } catch { return; }
     const zmiana = JSON.stringify(l.map((p) => p.nr)) !== JSON.stringify(przedmioty.map((p) => p.nr)); przedmioty = l; window.__grv = { gra, przedmioty: l.map((p) => ({ nr: p.nr, id: p.id, z: p.gra, przedmiot: p.token?.przedmiot ?? null })) }; if (zmiana) window.dispatchEvent(new CustomEvent('grv:ekwipunek', { detail: window.__grv })); if (zmiana && karta) otworz(); else rysuj();
   }
   const start = async () => {
     document.body.append(gosp); if (portal) { const w = el('div', 'wejscie'); w.append(el('div', 'luk')); w.addEventListener('animationend', (e) => { if (e.target === w) w.remove(); }); cien.append(w); }
-    await odswiez(); if (portal) setTimeout(otworz, matchMedia('(prefers-reduced-motion: reduce)').matches ? 200 : 2300);
+    await odswiez(); if (portal) setTimeout(() => otworz(true), matchMedia('(prefers-reduced-motion: reduce)').matches ? 200 : 2300);
   };
   if (document.body) void start(); else addEventListener('DOMContentLoaded', start);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) void odswiez(); }); addEventListener('focus', () => void odswiez());
