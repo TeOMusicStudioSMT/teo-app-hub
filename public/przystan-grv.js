@@ -14,7 +14,7 @@ const el = (tag, klasa, tekst) => { const e = document.createElement(tag); if (k
 async function api(sciezka, cialo) { const r = await fetch(`/api/grv/wlasnosc${sciezka}`, cialo ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(cialo) } : {}), j = await r.json(); if (!j.success) throw new Error(j.message); return j; }
 
 const STYL = `
-:host { all: initial; } * { box-sizing: border-box; font-family: Georgia, 'Times New Roman', serif; }
+:host { all: initial; } * { box-sizing: border-box; font-family: Alegreya, Georgia, 'Times New Roman', serif; }
 button { font: inherit; cursor: pointer; border: 0; color: inherit; } button:focus-visible { outline: 2px solid #fff3d8; outline-offset: 2px; }
 .znak { position: fixed; right: 0; top: 42%; z-index: 2147483000; padding: 11px 13px 11px 15px; border-radius: 10px 0 0 10px; background: #18213af2; color: #ffd884; box-shadow: inset 0 0 0 1px #dcb366, 0 6px 22px #0008; display: flex; gap: 8px; align-items: center; font-size: 17px; }
 .znak i, .luk { display: block; background: linear-gradient(180deg, #6fe6ff, #7a7cff); clip-path: path('M0 24V11Q1 3 9 0 17 3 18 11V24Z'); width: 18px; height: 24px; }
