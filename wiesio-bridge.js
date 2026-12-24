@@ -112,6 +112,7 @@ import { utworzMozg } from './services/MozgKatedry.js';
 import { utworzPlanGry } from './services/PlanGry.js';
 import { utworzBestiariusz } from './services/Bestiariusz.js';
 import { utworzPaczkiGier, zamontujTrasyGier, spakujKatalog } from './services/PaczkiGier.js';
+import { utworzPieczecie, zamontujTrasyPieczeci } from './services/PieczecPrzedmiotu.js';
 import { zamontujTrasyRingu } from './services/RingTaneczny.js';
 import { zamontujTrasyAreny } from './services/ArenaSieciowa.js';
 import { utworzBazylike } from './services/BazylikaDzwieku.js';
@@ -4848,6 +4849,14 @@ function verifyGrvChain(L) {
     return { ok: true, length: chain.length };
 }
 
+// 🔏 Podpis Katedry dla przedmiotów GRV (services/PieczecPrzedmiotu.js) — treść z katalogu gry, klucz wizytówki. Musi stać
+// przed `/api/grv/:id`. Wizytowka i PaczkiGier powstają niżej w pliku, dlatego tylko w funkcjach (wołanych przy żądaniu).
+const PieczecieGrv = utworzPieczecie({
+    katalog: ANTIGRAVITY_DIR, katalogApek: APKI_DIR, szyna: Szyna,
+    nick: async () => (await Wizytowka.profil()).nick || null, klucz: async () => (await Wizytowka.klucz()).publiczny,
+    podpisz: (t) => Wizytowka.podpiszTekst(t), katedra: (n) => PaczkiGier.katedraZRejestru(n),
+});
+zamontujTrasyPieczeci(app, PieczecieGrv);
 app.get('/api/grv/genesis', async (req, res) => {
     const L = await loadGrvLedger();
     res.json({
