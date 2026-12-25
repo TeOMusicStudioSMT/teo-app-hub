@@ -301,7 +301,7 @@ import { utworzNocnyBieg, zamontujTrasyNocnegoBiegu } from './services/NocnyBieg
 import { utworzMuzykeFlash, zamontujTrasyMuzykiFlash } from './services/MuzykaFlash.js';
 import { utworzRadioGier, zamontujTrasyRadiaGier } from './services/RadioGier.js';
 import { utworzBiegSprawnosci, zamontujTrasyBieguSprawnosci } from './services/BiegSprawnosci.js';
-import { utworzDrzewo, zamontujTrasyDrzewa } from './services/DrzewoKatedry.js';
+import { celNocy, licznikKsiegi, utworzDrzewo, zamontujTrasyDrzewa } from './services/DrzewoKatedry.js';
 import { utworzBudowniczego, zamontujTrasyBudowniczego, generatorWProcesie } from './services/BudowniczyPokojow.js';
 import { utworzArenaStada, zamontujTrasyArenyStada } from './services/ArenaStada.js';
 import { utworzPokojZBiegu, zamontujTrasyPokojuZBiegu } from './services/PokojZBiegu.js';
@@ -17269,7 +17269,7 @@ zamontujTrasyNocnegoBiegu(app, NocnyBieg);
 const RadioGier = utworzRadioGier({ katalog: path.join(ANTIGRAVITY_DIR, 'radio-gier'), katalogApek: APKI_DIR, katalogMuzyki: MUSIC_DIR, muzyka: MuzykaFlash, szyna: Szyna, ffmpeg: ffmpegPath, uruchom: execFileAsync,
     pisz: async ({ system, prompt }) => { const w = await piszModelem(Mozg.modelRoli('kompozytor'), system, prompt, { temperatura: 0.9, json: true }); return { tekst: w.tekst, model: w.silnik }; },
     zajete: () => (NocnyBieg.trwa() || BiegSprawnosci.trwa() ? 'trwa bieg modelu' : null),
-    poUtworze: () => DrzewoKatedry.poUtworze() });   // 🌳 synapsa Radio Latarni → TeoQuest
+    poUtworze: () => DrzewoKatedry.poUtworze() });   // 🌳 synapsy Radio Latarni → gry
 zamontujTrasyRadiaGier(app, RadioGier);
 // 🏃 Bieg Sprawnościowy (services/BiegSprawnosci.js): jeden model gra sam w cztery gry → punkty, filmy, decyzja „zachować czy skasować”.
 const BiegSprawnosci = utworzBiegSprawnosci({
@@ -17287,7 +17287,7 @@ RadioGier.startPetli();
 const apkaHuba = (id) => async () => (fsSync.existsSync(path.join(__dirname, 'public', 'apps', id, 'index.html')) ? { stan: 'dziala', tekst: 'Studio gotowe do otwarcia' } : { stan: 'brak', tekst: 'Studio nie jest zbudowane w tej Katedrze' });
 const DrzewoKatedry = utworzDrzewo({
     katalog: path.join(ANTIGRAVITY_DIR, 'drzewo-katedry'), katalogi: { apki: APKI_DIR, studia: path.join(APKI_DIR, '..'), most: __dirname }, katalogPaczek: path.join(ANTIGRAVITY_DIR, 'gry-paczki'), katalogProdukcji: path.join(ANTIGRAVITY_DIR, 'produkcje'),
-    uruchom: execFileAsync, szyna: Szyna, wczytajGdd: (gra) => Gdd.wczytaj(gra), biegi: () => BiegSprawnosci.lista(), filmBiegu: (id) => path.join(ANTIGRAVITY_DIR, 'bieg-sprawnosci', id, 'filmy', 'skrot.mp4'),
+    uruchom: execFileAsync, szyna: Szyna, wczytajGdd: (gra) => Gdd.wczytaj(gra), produkcjaTrwa: (gra) => Gdd.produkcja(gra)?.stan === 'trwa', biegi: () => BiegSprawnosci.lista(), filmBiegu: (id) => path.join(ANTIGRAVITY_DIR, 'bieg-sprawnosci', id, 'filmy', 'skrot.mp4'),
     pula: (p) => { if (!DarmowaPula) throw new Error('Darmowa Pula jeszcze nie wstała.'); return DarmowaPula.pisz({ ...p, tryb: 'tlo', mecz: 'katedra-tlo' }); },
     sondy: {
         korzen: async () => { const m = Math.floor(process.uptime() / 60); return { stan: 'dziala', tekst: `Most działa od ${m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`}` }; },
@@ -17301,7 +17301,10 @@ const DrzewoKatedry = utworzDrzewo({
         'radio-latarni': async () => { const r = await RadioGier.stan(), g = r.gry.find((x) => x.id === 'one-jo-puso'), o = g?.ostatni; return r.pracuje ? { stan: 'dziala', tekst: 'Stado nagrywa utwór dnia' } : !r.wlaczone ? { stan: 'spi', tekst: 'Radio jest wyłączone' } : o?.stan === 'blad' ? { stan: 'nie-wiadomo', tekst: `Ostatni utwór nie wyszedł: ${o.powod}` } : { stan: 'dziala', tekst: o?.utwor ? `Ostatni utwór: ${o.utwor.tytul}` : 'Czeka na pierwszą noc' }; },
         'darmowa-pula': async () => { if (!DarmowaPula) throw new Error('Pula jeszcze nie wstała'); const s = await DarmowaPula.stan(), prz = Object.keys(s.przerwy).length; return s.tlo.length ? { stan: 'dziala', tekst: `Dostawcy z kluczem: ${s.tlo.join(', ')}${prz ? `. Odpoczywa po limicie: ${prz}` : ''}` } : { stan: 'brak', tekst: 'Żaden dostawca nie ma klucza. Dodasz go w Skarbcu.' }; },
         'nocna-zmiana': async () => { const n = await NocnaZmiana.stanZmiany(); return { stan: n.wlaczona ? 'dziala' : 'spi', tekst: `${n.wlaczona ? 'Włączona' : 'Wyłączona'}, czekających zadań: ${n.zadania.filter((z) => z.stan === 'czeka').length}` }; },
-        'ksiega-wlasnosci': async () => ({ stan: 'dziala', tekst: `Przedmioty w księdze: ${(await WlasnoscGrv.lista()).length}` }),
+        // żywe wskaźniki: `znacznik` stoi na Drzewie pod nazwą węzła
+        stado: async () => { const n = await NocnaZmiana.stanZmiany(), opisy = new Map(n.roboty.map((r) => [r.rodzaj, r.opis])); return { stan: 'dziala', ...celNocy(n, (r) => opisy.get(r) ?? r) }; },
+        skarbiec: async () => ({ stan: 'dziala', ...licznikKsiegi(await WlasnoscGrv.lista()) }),
+        'ksiega-wlasnosci': async () => ({ stan: 'dziala', tekst: licznikKsiegi(await WlasnoscGrv.lista()).tekst }),
         'podpis-katedry': async () => { const p = await Wizytowka.profil(); return p.nick ? { stan: 'dziala', tekst: `Podpisuje jako ${p.nick}` } : { stan: 'spi', tekst: 'Katedra nie ma jeszcze nicku w wizytówce' }; },
     },
 });

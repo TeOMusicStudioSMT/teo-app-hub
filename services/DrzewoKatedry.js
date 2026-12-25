@@ -8,11 +8,16 @@
  *  - GDD ma jedno źródło prawdy: `_OtakOs_Apki/<gra>/gdd.json` (Reżyser w Game Studio). Tu go tylko czytamy.
  *  - Synapsa działa tylko wtedy, gdy ma kod w `DZIALANIA`. Każdą inną parę można narysować, ale `dziala: false` mówi wprost,
  *    że to na razie zapis zamiaru.
- *  - Rozłączenie zatrzymuje działanie. Radio znika z TeoQuest; filmy już skopiowane do Zebrry zostają, bo mogły pójść dalej.
+ *  - Kierunki: w grach to zadania z GDD (jedna lista z Reżyserem), wszędzie indziej lista w pliku węzła. Studia mają brief (`drzewo/briefy.js`).
+ *  - ⚠️ `gdd.json` zapisujemy tu wprost i zmieniamy w nim JEDNO zadanie. `Gdd.zapisz` skraca zadania do 700 znaków, a Teterhia ma
+ *    dłuższe: odhaczenie na Drzewie obcięłoby jej plan.
+ *  - Rozłączenie zatrzymuje działanie. Radio znika z gry; filmy już skopiowane do Zebrry zostają, bo mogły pójść dalej.
  */
 import fs from 'node:fs/promises';
 import fsSync from 'node:fs';
 import path from 'node:path';
+import crypto from 'node:crypto';
+import { BRIEFY } from './drzewo/briefy.js';
 
 const APKI = (id) => ({ katalog: 'apki', id });
 /** Drzewo jako dane. `repo` + `sciezki` = skąd czytać historię; `link` = dokąd prowadzi „Otwórz”. */
@@ -20,7 +25,7 @@ export const DRZEWO = [
     { id: 'game-studio', nazwa: 'TeO Game Studio', znak: '🎮', barwa: '150 62%', opis: 'Gry Katedry. Każda ma swój węzeł produkcyjny: GDD, kamienie milowe i historię.', link: '/apps/games/', repo: { katalog: 'studia', id: 'TeO_Games_Studio' }, galezie: [
         { id: 'teoquest', nazwa: 'TeoQuest', znak: '🌫️', gra: 'teoquest', opis: 'Drużynowe RPG w mgle: polana, Ruiny Katedry, relikty i portale.' },
         { id: 'ach-squer', nazwa: 'ACH SQUER', znak: '♟️', gra: 'ach-squer', opis: 'Arena 8×8: zagadka rundy, Piec Alchemiczny i Piedestał.' },
-        { id: 'teterhia', nazwa: 'Teterhia', znak: '🏝️', gra: 'teterhia-wieczna-saga', opis: 'Świat z ziarna: wyspa, questy Kustosza, kopanie i budowanie.' },
+        { id: 'teterhia', nazwa: 'Teterhia', odmiana: 'Teterhii', znak: '🏝️', gra: 'teterhia-wieczna-saga', opis: 'Świat z ziarna: wyspa, questy Kustosza, kopanie i budowanie.' },
         { id: 'room-companion', nazwa: 'RooM Companion', znak: '🗝️', gra: 'swiaty-katedry', opis: 'Pokoje zagadek, które przechodzi człowiek albo Towarzysz AI.' },
         { id: 'one-jo-puso', nazwa: 'One Jo-Puso', znak: '⛵', gra: 'one-jo-puso', opis: 'Piraci Latarni: archipelag pod mgłą i stół karciany.' },
     ] },
@@ -54,11 +59,12 @@ export const WROSNIETE = [
     ['podpis-katedry', 'ksiega-wlasnosci', 'Pieczęć pod każdym przedmiotem'], ['ksiega-wlasnosci', 'teoquest', 'Relikty drużyny'], ['ksiega-wlasnosci', 'one-jo-puso', 'Karty jako przedmioty'],
 ].map(([z, d, opis]) => ({ id: `${z}>${d}`, z, do: d, opis }));
 export const STARTOWE = [['radio-latarni', 'teoquest'], ['bieg-sprawnosci', 'studio-zebrra'], ['stado', 'teoquest']];
-export const MAX_POLACZEN = 60, UTWOROW_W_TEOQUEST = 6;
+export const MAX_POLACZEN = 60, UTWOROW_W_GRZE = 6, KAMIEN = 'Kierunki z Drzewa', ZADAN_W_KAMIENIU = 6, MAX_KAMIENI = 24, MAX_KIERUNKOW = 60;
 
+const odm = (s) => s.odmiana ?? s.nazwa, zrosle = (a, b) => WROSNIETE.some((w) => (w.z === a && w.do === b) || (w.z === b && w.do === a));
 /** Która synapsa coś robi (czyste). Zwraca opis dla człowieka albo null. */
 export function dzialanie(z, d) {
-    if (z === 'radio-latarni' && d === 'teoquest') return { typ: 'radio', opis: 'Utwory dnia z Radia Latarni grają też podczas wyprawy w TeoQuest.' };
+    if (z === 'radio-latarni' && SEGMENTY.get(d)?.gra && !zrosle(z, d)) return { typ: 'radio', opis: `Utwory dnia z Radia Latarni grają też w ${odm(SEGMENTY.get(d))}. Usłyszysz je przy następnym wejściu do gry.` };
     if (z === 'bieg-sprawnosci' && d === 'studio-zebrra') return { typ: 'bieg', opis: 'Skrót każdego zachowanego biegu trafia do materiałów Zebry w Montażowni TeO Story.' };
     if (z === 'stado' && SEGMENTY.get(d)?.gra) return { typ: 'meldunek', opis: `Raz dziennie, gdy w kodzie coś się zmieniło, stado dopisuje meldunek do historii ${SEGMENTY.get(d).nazwa}. Do chmury idą tylko tytuły zmian.` };
     return null;
@@ -70,6 +76,24 @@ export function ustawPare(a, b) {
     if (!dzialanie(a, b) && dzialanie(b, a)) return [b, a]; return [a, b];
 }
 export function mozliwe() { const w = []; for (const a of SEGMENTY.keys()) for (const b of SEGMENTY.keys()) { const d = a !== b && dzialanie(a, b); if (d) w.push({ z: a, do: b, opis: d.opis }); } return w; }
+
+/** Dokąd można przepiąć synapsę jednym kliknięciem: segmenty, w których działa tak samo, i te zrośnięte. Czyste. */
+export function celePrzepiecia(z, d) { const typ = dzialanie(z, d)?.typ; if (!typ || typ === 'bieg') return []; return GRY.filter((g) => g.id !== d && (dzialanie(z, g.id)?.typ === typ || (typ === 'radio' && zrosle(z, g.id)))).map((g) => ({ id: g.id, zrosla: zrosle(z, g.id) })); }
+
+const odmien = (n, [j, k, w]) => (n === 1 ? j : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? k : w);
+/** Księga Własności → licznik na Skarbiec. Liczy tylko przedmioty z pieczęcią. Czyste. */
+export function licznikKsiegi(lista) {
+    const p = lista.filter((x) => x.token), wGrach = new Map(); for (const x of p) wGrach.set(x.miejsce, (wGrach.get(x.miejsce) ?? 0) + 1); const n = p.length, relikty = p.filter((x) => x.token.przedmiot?.rodzaj === 'relikt').length, bez = lista.length - n;
+    const gdzie = [...wGrach].map(([g, ile]) => `${GRY.find((s) => s.gra === g)?.nazwa ?? g}: ${ile}`).join(', ');
+    return { ile: n, znacznik: `${n} ${odmien(n, ['podpisany', 'podpisane', 'podpisanych'])}`, tekst: n ? `Podpisane w Księdze Własności: ${n}${relikty ? `, w tym ${relikty} ${odmien(relikty, ['relikt', 'relikty', 'reliktów'])}` : ''}. Są teraz tu: ${gdzie}.${bez ? ` Bez pieczęci: ${bez}.` : ''}` : 'Księga czeka na pierwszy podpisany przedmiot.' };
+}
+/** Stan Nocnej Zmiany → jej cel: co robi teraz albo co weźmie pierwsze. Czyste. */
+export function celNocy(n, nazwaRoboty = (r) => r) {
+    const krotko = (z, haslo) => { const o = String(nazwaRoboty(z.rodzaj)).split(haslo ? / \(| → |: / : / \(| → /)[0].trim(), co = z.parametry?.projekt ?? z.parametry?.projektKodeks ?? z.notatka; return `${o}${co ? ` (${GRY.find((s) => s.gra === co)?.nazwa ?? String(co).slice(0, 60)})` : ''}`; }, l = n.zadania ?? [], trwa = l.find((z) => z.stan === 'trwa'), czeka = l.filter((z) => z.stan === 'czeka'), skroc = (z) => { const t = krotko(z, true); return t.length > 40 ? `${t.slice(0, 39).trimEnd()}…` : t; };
+    if (trwa) return { znacznik: `teraz: ${skroc(trwa)}`, tekst: `Nocna Zmiana właśnie pracuje: ${krotko(trwa)}.` };
+    if (czeka.length) return { znacznik: `${n.wlaczona ? 'noc' : 'wyłączona'}: ${skroc(czeka[0])}`, tekst: `${n.wlaczona ? 'Cel nocy' : 'Nocna Zmiana jest wyłączona, a w kolejce czeka'}: ${krotko(czeka[0])}.${czeka.length > 1 ? ` Potem jeszcze ${czeka.length - 1}.` : ''}` };
+    const o = l.filter((z) => z.stan === 'gotowe' && z.koniec).sort((a, b) => b.koniec.localeCompare(a.koniec))[0]; return { znacznik: 'kolejka nocna pusta', tekst: `Nocna Zmiana ${n.wlaczona ? 'jest włączona, ale' : 'jest wyłączona i'} nic nie ma w kolejce.${o ? ` Ostatnio zrobione: ${krotko(o)}, ${new Date(o.koniec).toLocaleDateString('pl-PL', { day: 'numeric', month: 'long' })}.` : ''}` };
+}
 
 /** Wyjście `git log --format=%H%x1f%aI%x1f%s` → wpisy historii. Czyste. */
 export const czytajGita = (t) => String(t).split('\n').map((l) => l.split('\x1f')).filter((x) => x.length === 3 && /^[0-9a-f]{40}$/.test(x[0])).map(([h, kiedy, tresc]) => ({ rodzaj: 'kod', kiedy: new Date(kiedy).toISOString(), tresc: tresc.slice(0, 240), hash: h.slice(0, 7) }));
@@ -106,13 +130,13 @@ export function utworzDrzewo(cfg) {
     // ── synapsy ──
     async function polaczenia() { try { const d = JSON.parse(await fs.readFile(PLIK, 'utf8')); return (Array.isArray(d?.polaczenia) ? d.polaczenia : []).filter((x) => SEGMENTY.has(x?.z) && SEGMENTY.has(x?.do)); } catch (e) { if (e.code === 'ENOENT') return null; throw Object.assign(new Error(`Nie umiem odczytać drzewo-polaczenia.json (${e.message}). Nic nie zmieniam, popraw plik.`), { kod: 500 }); } }
     const zapiszPolaczenia = (l) => zapiszPlik(PLIK, `${JSON.stringify({ wersja: 1, zmieniono: teraz().toISOString(), polaczenia: l }, null, 2)}\n`);
-    const opisz = (x) => { const d = dzialanie(x.z, x.do), w = wyniki.get(x.id); return { ...x, dziala: !!d, opis: d?.opis ?? 'Zapisane na Drzewie. Na razie nic nie robi, bo ta para nie ma jeszcze kodu.', ...(w ? { wynik: w } : {}) }; };
+    const opisz = (x) => { const d = dzialanie(x.z, x.do), w = wyniki.get(x.id); return { ...x, dziala: !!d, przepnij: celePrzepiecia(x.z, x.do), opis: d?.opis ?? 'Zapisane na Drzewie. Na razie nic nie robi, bo ta para nie ma jeszcze kodu.', ...(w ? { wynik: w } : {}) }; };
     const lista = async () => ((await polaczenia()) ?? []).map(opisz);
     const polaczone = async (z, d) => ((await polaczenia()) ?? []).some((x) => x.z === z && x.do === d);
     /** Wykonuje działanie synapsy i zapamiętuje wynik (dobry albo powód). */
     async function uruchomDzialanie(x, wlacz) {
         const d = dzialanie(x.z, x.do); if (!d) return null; let w;
-        try { w = { ok: true, tekst: await { radio: synchronizujRadio, bieg: synchronizujBiegi, meldunek: (tak) => (tak ? meldunek(x.do) : 'Stado już tu nie pisze.') }[d.typ](wlacz) }; } catch (e) { w = { ok: false, tekst: String(e.message).slice(0, 260) }; }
+        try { w = { ok: true, tekst: await { radio: (tak) => synchronizujRadio(tak, x.do), bieg: synchronizujBiegi, meldunek: (tak) => (tak ? meldunek(x.do) : 'Stado już tu nie pisze.') }[d.typ](wlacz) }; } catch (e) { w = { ok: false, tekst: String(e.message).slice(0, 260) }; }
         w.kiedy = teraz().toISOString(); if (wlacz) wyniki.set(x.id, w); else wyniki.delete(x.id); return w;
     }
     async function polacz(a, b, tak = true) {
@@ -124,15 +148,21 @@ export function utworzDrzewo(cfg) {
         return { polaczenie: tak ? opisz(zmiana.x) : null, wynik };
     }
 
+    /** 🔀 Ten sam początek, inny koniec. Cel zrośnięty w kodzie nie potrzebuje synapsy: wtedy stara tylko znika. */
+    async function przepnij(id, cel) {
+        const x = ((await polaczenia()) ?? []).find((y) => y.id === id); if (!x) throw Object.assign(new Error('Nie ma już takiej synapsy.'), { kod: 404 }); const c = celePrzepiecia(x.z, x.do).find((y) => y.id === cel); if (!c) throw Object.assign(new Error('Tej synapsy nie da się tam przepiąć.'), { kod: 400 });
+        const nowe = c.zrosla ? null : await polacz(x.z, cel); await polacz(x.z, x.do, false); return nowe ?? { polaczenie: null, wynik: { ok: true, tekst: `${segment(x.z).nazwa} gra teraz tylko w ${segment(cel).nazwa}. ${segment(x.do).nazwa} wraca do swojej muzyki.` } };
+    }
+
     // ── działania synaps ──
-    /** 📻 utwory stada (`data`) z One Jo-Puso → `<teoquest>/public|dist/muzyka/radio/` + `radio.json`. */
-    async function synchronizujRadio(tak) {
-        const A = cfg.katalogi.apki, zrodlo = ['dist', 'public'].map((b) => path.join(A, 'one-jo-puso', b, 'muzyka')).find((k) => fsSync.existsSync(path.join(k, 'lista.json'))), cele = ['public', 'dist'].map((b) => path.join(A, 'teoquest', b)).filter((k) => fsSync.existsSync(k)).map((k) => path.join(k, 'muzyka', 'radio')); if (!cele.length) throw new Error('Nie ma tu gry TeoQuest.');
-        if (!tak) { for (const k of cele) await fs.rm(k, { recursive: true, force: true }); return 'Radio zniknęło z TeoQuest.'; }
+    /** 📻 utwory stada (`data`) z One Jo-Puso → `<gra>/public|dist/muzyka/radio/` + `radio.json`; każda gra czyta ten sam plik. */
+    async function synchronizujRadio(tak, do_) {
+        const A = cfg.katalogi.apki, G = segment(do_), zrodlo = ['dist', 'public'].map((b) => path.join(A, 'one-jo-puso', b, 'muzyka')).find((k) => fsSync.existsSync(path.join(k, 'lista.json'))), cele = ['public', 'dist'].map((b) => path.join(A, G.gra, b)).filter((k) => fsSync.existsSync(k)).map((k) => path.join(k, 'muzyka', 'radio')); if (!cele.length) throw new Error(`Nie ma tu gry ${G.nazwa}.`);
+        if (!tak) { for (const k of cele) await fs.rm(k, { recursive: true, force: true }); return `Radio zniknęło z ${odm(G)}.`; }
         if (!zrodlo) throw new Error('Radio Latarni nie ma jeszcze listy utworów.');
-        const l = JSON.parse(await fs.readFile(path.join(zrodlo, 'lista.json'), 'utf8')), u = (l.utwory ?? []).filter((x) => x.data && x.nastroj !== 'stol' && /^[a-z0-9-]+\.mp3$/.test(x.plik) && fsSync.existsSync(path.join(zrodlo, x.plik))).slice(0, UTWOROW_W_TEOQUEST);
+        const l = JSON.parse(await fs.readFile(path.join(zrodlo, 'lista.json'), 'utf8')), u = (l.utwory ?? []).filter((x) => x.data && x.nastroj !== 'stol' && /^[a-z0-9-]+\.mp3$/.test(x.plik) && fsSync.existsSync(path.join(zrodlo, x.plik))).slice(0, UTWOROW_W_GRZE);
         for (const k of cele) { await fs.mkdir(k, { recursive: true }); for (const x of u) { const c = path.join(k, x.plik); if (!fsSync.existsSync(c) || fsSync.statSync(c).size !== fsSync.statSync(path.join(zrodlo, x.plik)).size) await fs.copyFile(path.join(zrodlo, x.plik), c); } await zapiszPlik(path.join(k, 'radio.json'), `${JSON.stringify({ wersja: 1, utwory: u.map(({ plik, tytul, data }) => ({ plik, tytul, data })) }, null, 2)}\n`); for (const f of await fs.readdir(k)) if (/\.mp3$/.test(f) && !u.some((x) => x.plik === f)) await fs.rm(path.join(k, f), { force: true }); }
-        return u.length ? `W TeoQuest gra teraz: ${u.map((x) => x.tytul).join(', ')}.` : 'Połączone. Pierwszy utwór pojawi się, gdy stado go nagra.';
+        return u.length ? `W ${odm(G)} gra teraz: ${u.map((x) => x.tytul).join(', ')}.` : 'Połączone. Pierwszy utwór pojawi się, gdy stado go nagra.';
     }
     /** 🏃 skróty zachowanych biegów → `produkcje/zebrra-sports/montaz/bieg_<model>_<id>.mp4` (Montażownia, Formaty). Nic nie kasuje. */
     async function synchronizujBiegi(tak) {
@@ -145,25 +175,61 @@ export function utworzDrzewo(cfg) {
     const katalogRepo = (s) => { if (s.gra) return path.join(cfg.katalogi.apki, s.gra); const r = s.repo; if (!r) return null; return r.katalog === 'most' ? cfg.katalogi.most : path.join(cfg.katalogi[r.katalog], r.id); };
     async function zGita(s, ile = 60) { const k = katalogRepo(s); if (!k || !fsSync.existsSync(k)) return []; try { const { stdout } = await cfg.uruchom('git', ['-c', 'safe.directory=*', 'log', `-${ile}`, '--no-merges', '--format=%H%x1f%aI%x1f%s', '--', ...(s.sciezki ?? ['.'])], { cwd: k, windowsHide: true, timeout: 15_000, maxBuffer: 4e6 }); return czytajGita(stdout); } catch { return []; } }
     const plikWezla = (id) => path.join(WEZLY, `${id}.json`);
-    async function pamiec(id) { try { const d = JSON.parse(await fs.readFile(plikWezla(id), 'utf8')); return { wersja: 1, historia: Array.isArray(d.historia) ? d.historia : [] }; } catch (e) { if (e.code === 'ENOENT') return { wersja: 1, historia: [] }; throw Object.assign(new Error(`Nie umiem odczytać historii węzła (${e.message}). Nic nie nadpisuję.`), { kod: 500 }); } }
+    const naStart = (id) => (BRIEFY[id]?.kierunki ?? []).map((tresc, i) => ({ id: `start-${i + 1}`, tresc, stan: 'czeka', kiedy: null }));
+    async function pamiec(id) { try { const d = JSON.parse(await fs.readFile(plikWezla(id), 'utf8')); return { wersja: 1, historia: Array.isArray(d.historia) ? d.historia : [], kierunki: Array.isArray(d.kierunki) ? d.kierunki : naStart(id) }; } catch (e) { if (e.code === 'ENOENT') return { wersja: 1, historia: [], kierunki: naStart(id) }; throw Object.assign(new Error(`Nie umiem odczytać historii węzła (${e.message}). Nic nie nadpisuję.`), { kod: 500 }); } }
     const paczka = async (gra) => { try { const k = path.join(cfg.katalogPaczek, gra), p = (await fs.readdir(k)).find((f) => f.endsWith('.json') && f !== 'indeks.json'); const m = JSON.parse(await fs.readFile(path.join(k, p), 'utf8')); return m.wersja && m.utworzono ? { wersja: m.wersja, kiedy: m.utworzono } : null; } catch { return null; } };
     async function wezel(id) {
         const s = segment(id), [git, mem, g, p, biegi, syn] = await Promise.all([zGita(s), pamiec(id), s.gra ? cfg.wczytajGdd(s.gra) : null, s.gra ? paczka(s.gra) : null, s.gra ? Promise.resolve(cfg.biegi()).catch(() => []) : [], lista()]);
         let czeka = false; if (p) try { czeka = fsSync.statSync(path.join(cfg.katalogi.apki, s.gra, 'dist', 'index.html')).mtimeMs > Date.parse(p.kiedy) + 5000; } catch { /* bez dist */ }
         const wyn = biegi.filter((b) => b.stan === 'zachowany').flatMap((b) => b.dyscypliny.filter((d) => d.gra === s.gra && d.stan === 'gotowe').map((d) => ({ model: b.nazwaModelu, punkty: d.punkty, kiedy: b.start }))).sort((a, b) => b.punkty - a.punkty).slice(0, 5);
         const historia = [...mem.historia, ...git, ...(p ? [{ rodzaj: 'wydanie', kiedy: p.kiedy, tresc: `Paczka gry ${p.wersja} udostępniona innym Katedrom` }] : [])].sort((a, b) => b.kiedy.localeCompare(a.kiedy));
-        const kamienie = (g?.kamienie ?? []).map((k) => ({ id: k.id, tytul: k.tytul, opis: k.opis, stan: stanKamienia(k), gotowe: wykonane(k), zadan: k.zadania.length, zadania: k.zadania.map((z) => ({ tresc: z.tresc, stan: z.stan })) }));
-        const w = { id, nazwa: s.nazwa, znak: s.znak, opis: s.opis, pien: s.pien, link: s.gra ? `/apki/${s.gra}/` : s.link ?? null, gra: s.gra ?? null, gdd: g ? { tytul: g.tytul, gatunek: g.gatunek, zmieniono: g.zmieniono, sekcje: Object.entries(NAZWY_SEKCJI).filter(([k]) => g.sekcje?.[k]).map(([k, nazwa]) => ({ nazwa, tekst: g.sekcje[k] })) } : null, kamienie, historia, paczka: p, czekaNaUdostepnienie: czeka, biegi: wyn, polaczenia: syn.filter((x) => x.z === id || x.do === id), stadoPisze: pisza.has(id) };
+        const kamienie = (g?.kamienie ?? []).map((k) => ({ id: k.id, tytul: k.tytul, opis: k.opis, stan: stanKamienia(k), gotowe: wykonane(k), zadan: k.zadania.length, zadania: k.zadania.map((z) => ({ id: z.id, tresc: z.tresc, stan: z.stan, swoj: k.tytul === KAMIEN })) }));
+        const w = { id, nazwa: s.nazwa, znak: s.znak, opis: s.opis, pien: s.pien, link: s.gra ? `/apki/${s.gra}/` : s.link ?? null, gra: s.gra ?? null, gdd: g ? { tytul: g.tytul, gatunek: g.gatunek, zmieniono: g.zmieniono, sekcje: Object.entries(NAZWY_SEKCJI).filter(([k]) => g.sekcje?.[k]).map(([k, nazwa]) => ({ nazwa, tekst: g.sekcje[k] })) } : null, brief: BRIEFY[id] ? { cel: BRIEFY[id].cel, sekcje: BRIEFY[id].sekcje } : null, kamienie, kierunki: s.gra ? [] : mem.kierunki, historia, paczka: p, czekaNaUdostepnienie: czeka, biegi: wyn, polaczenia: syn.filter((x) => x.z === id || x.do === id), stadoPisze: pisza.has(id) };
         await zapiszMd(w, g).catch(() => {}); return w;
     }
     /** Czytelna kopia dla człowieka. Zapis tylko przy zmianie treści. */
     async function zapiszMd(w, g) {
-        const t = [`<!-- Pisze most (services/DrzewoKatedry.js). Własne wpisy dodawaj na Drzewie: ${w.id}.json. -->`, g ? gddMd(g) : `# ${w.nazwa}\n\n${w.opis}\n`, ...(w.paczka ? [`Udostępniona paczka: ${w.paczka.wersja}${w.czekaNaUdostepnienie ? '. W dist czeka nowsza wersja.' : '.'}`, ''] : []), '## Historia', '', ...w.historia.map((h) => `- ${h.kiedy.slice(0, 10)} ${{ kod: `\`${h.hash}\``, stado: 'Stado:', wpis: 'Suweren:', wydanie: 'Wydanie:' }[h.rodzaj]} ${h.tresc.replace(/\s+/g, ' ')}`), ''].join('\n');
+        const t = [`<!-- Pisze most (services/DrzewoKatedry.js). Własne wpisy dodawaj na Drzewie: ${w.id}.json. -->`, g ? gddMd(g) : `# ${w.nazwa}\n\n${w.brief?.cel ?? w.opis}\n${(w.brief?.sekcje ?? []).map((x) => `\n## ${x.nazwa}\n\n${x.tekst}\n`).join('')}`, ...(w.kierunki.length ? ['## Kierunki', '', ...w.kierunki.map((k) => `- [${k.stan === 'gotowe' ? 'x' : ' '}] ${k.tresc.replace(/\s+/g, ' ')}`), ''] : []), ...(w.paczka ? [`Udostępniona paczka: ${w.paczka.wersja}${w.czekaNaUdostepnienie ? '. W dist czeka nowsza wersja.' : '.'}`, ''] : []), '## Historia', '', ...w.historia.map((h) => `- ${h.kiedy.slice(0, 10)} ${{ kod: `\`${h.hash}\``, stado: 'Stado:', wpis: 'Suweren:', zrobione: 'Zrobione:', wydanie: 'Wydanie:' }[h.rodzaj]} ${h.tresc.replace(/\s+/g, ' ')}`), ''].join('\n');
         const p = path.join(WEZLY, `${w.id}.md`); if ((await fs.readFile(p, 'utf8').catch(() => '')) !== t) await zapiszPlik(p, t);
     }
     const dopisz = (id, h) => poKolei(async () => { const m = await pamiec(id); m.historia = [h, ...m.historia].slice(0, 500); await zapiszPlik(plikWezla(id), `${JSON.stringify(m, null, 2)}\n`); return h; });
     async function wpis(id, tresc) { segment(id); const t = String(tresc ?? '').replace(/[\u0000-\u0008\u000b-\u001f]/g, '').trim(); if (t.length < 3) throw Object.assign(new Error('Napisz choć kilka słów.'), { kod: 400 }); return dopisz(id, { rodzaj: 'wpis', kiedy: teraz().toISOString(), tresc: t.slice(0, 1000) }); }
     async function usunWpis(id, kiedy) { segment(id); return poKolei(async () => { const m = await pamiec(id), n = m.historia.filter((h) => h.kiedy !== kiedy); if (n.length === m.historia.length) throw Object.assign(new Error('Nie ma takiego wpisu.'), { kod: 404 }); m.historia = n; await zapiszPlik(plikWezla(id), `${JSON.stringify(m, null, 2)}\n`); return true; }); }
+
+    // ── kierunki ──
+    const oczyscTresc = (t, max) => { const c = String(t ?? '').replace(/[\u0000-\u001f]+/g, ' ').replace(/\s+/g, ' ').trim(); if (c.length < 3) throw Object.assign(new Error('Napisz choć kilka słów.'), { kod: 400 }); if (c.length > max) throw Object.assign(new Error(`Za długi kierunek. Zmieść go w ${max} znakach albo podziel na dwa.`), { kod: 400 }); return c; };
+    /** Zmiana w `gdd.json` gry: czytamy świeży plik, `f` zmienia jedną rzecz, reszta wraca co do znaku. */
+    async function zmienGdd(s, f) {
+        if (cfg.produkcjaTrwa?.(s.gra)) throw Object.assign(new Error('Kodeks właśnie realizuje plan tej gry i sam zapisuje jej GDD. Spróbuj, gdy skończy.'), { kod: 409 });
+        const p = path.join(cfg.katalogi.apki, s.gra, 'gdd.json'); let g; try { g = JSON.parse(await fs.readFile(p, 'utf8')); } catch (e) { throw Object.assign(new Error(e.code === 'ENOENT' ? 'Ta gra nie ma jeszcze GDD. Załóż je w Game Studio.' : `Nie umiem odczytać GDD (${e.message}). Nic nie zmieniam.`), { kod: 409 }); }
+        g.kamienie ??= []; const w = f(g); g.zmieniono = teraz().toISOString(); await zapiszPlik(p, JSON.stringify(g, null, 2)); return w;
+    }
+    const zapiszPamiec = (id, m) => zapiszPlik(plikWezla(id), `${JSON.stringify(m, null, 2)}\n`), nowyId = () => `zd-${crypto.randomBytes(3).toString('hex')}`;
+    const NIE_MA = () => Object.assign(new Error('Nie ma już takiego kierunku.'), { kod: 404 });
+    /** Nowy kierunek. W grze: zadanie w kamieniu „Kierunki z Drzewa”, które widzi też Reżyser i Kodeks. */
+    async function dodajKierunek(id, tresc) {
+        const s = segment(id), k = { id: nowyId(), tresc: oczyscTresc(tresc, 700), stan: 'czeka', kiedy: null };
+        return poKolei(async () => {
+            if (!s.gra) { const m = await pamiec(id); if (m.kierunki.length >= MAX_KIERUNKOW) throw Object.assign(new Error(`Węzeł trzyma najwyżej ${MAX_KIERUNKOW} kierunków. Usuń coś starego.`), { kod: 409 }); m.kierunki = [k, ...m.kierunki]; await zapiszPamiec(id, m); return k; }
+            return zmienGdd(s, (g) => { let km = g.kamienie.find((x) => x.tytul === KAMIEN && (x.zadania ??= []).length < ZADAN_W_KAMIENIU); if (!km) { if (g.kamienie.length >= MAX_KAMIENI) throw Object.assign(new Error(`GDD ma już ${MAX_KAMIENI} kamieni, więcej nie pomieści. Połącz któreś w Game Studio.`), { kod: 409 }); km = { id: `km-${crypto.randomBytes(3).toString('hex')}`, tytul: KAMIEN, opis: 'Cele dopisane na Żywym Drzewie Katedry.', zadania: [] }; g.kamienie.push(km); } km.zadania.push({ ...k, zadanieId: null, uwaga: null }); return k; });
+        });
+    }
+    /** Odhaczenie zostawia ślad w historii, cofnięcie go zdejmuje. */
+    async function odhacz(id, kid, zrobione) {
+        const s = segment(id), stan = zrobione ? 'gotowe' : 'czeka', kiedy = zrobione ? teraz().toISOString() : null;
+        return poKolei(async () => {
+            const m = await pamiec(id), zmien = (z) => { if (!z) throw NIE_MA(); if (z.stan === 'trwa') throw Object.assign(new Error('To zadanie właśnie trwa.'), { kod: 409 }); z.stan = stan; z.kiedy = kiedy; return { id: z.id, tresc: z.tresc, stan }; };
+            const z = s.gra ? await zmienGdd(s, (g) => zmien(g.kamienie.flatMap((k) => k.zadania ?? []).find((x) => x.id === kid))) : zmien(m.kierunki.find((x) => x.id === kid));
+            m.historia = m.historia.filter((h) => h.kierunek !== kid); if (zrobione) m.historia = [{ rodzaj: 'zrobione', kiedy, tresc: z.tresc.length > 240 ? `${z.tresc.slice(0, 239)}…` : z.tresc, kierunek: kid }, ...m.historia].slice(0, 500); await zapiszPamiec(id, m); return z;
+        });
+    }
+    /** Usunąć można kierunek dopisany na Drzewie albo listę studia. Zadania z GDD kasuje się w Game Studio. */
+    async function usunKierunek(id, kid) {
+        const s = segment(id); return poKolei(async () => {
+            if (!s.gra) { const m = await pamiec(id), n = m.kierunki.filter((x) => x.id !== kid); if (n.length === m.kierunki.length) throw NIE_MA(); m.kierunki = n; await zapiszPamiec(id, m); return true; }
+            return zmienGdd(s, (g) => { const km = g.kamienie.find((k) => k.zadania?.some((z) => z.id === kid)); if (!km) throw NIE_MA(); if (km.tytul !== KAMIEN) throw Object.assign(new Error('To zadanie należy do planu GDD. Usuniesz je w Game Studio.'), { kod: 409 }); km.zadania = km.zadania.filter((z) => z.id !== kid); if (!km.zadania.length) g.kamienie = g.kamienie.filter((k) => k !== km); return true; });
+        });
+    }
     /** ☁️ Stado czyta tytuły zmian od ostatniego meldunku i dopisuje 2–3 zdania. */
     async function meldunek(id) {
         const s = segment(id); if (!s.gra) throw Object.assign(new Error('Stado pisze tylko w węzłach gier.'), { kod: 400 }); if (pisza.has(id)) return 'Stado już pisze.'; pisza.add(id);
@@ -187,20 +253,26 @@ export function utworzDrzewo(cfg) {
         return { korzen: { nazwa: 'Korzeń Katedry', opis: 'Most Wiesia i Rdzeń 0.00G. Stąd biorą prąd wszystkie konary.', ...st.korzen }, pnie: DRZEWO.map((p) => ({ ...wyglad(p), barwa: p.barwa, galezie: p.galezie.map(wyglad) })), polaczenia: await lista(), wrosniete: WROSNIETE, mozliwe: mozliwe() };
     }
 
-    /** Start mostu: pierwsze trzy synapsy (raz) i dosłanie tego, co narosło, gdy most spał. */
-    async function start() { let l = await polaczenia(); if (l === null) { l = STARTOWE.map(([z, d]) => ({ id: `${z}>${d}`, z, do: d, od: teraz().toISOString() })); await zapiszPolaczenia(l); } for (const x of l) if (dzialanie(x.z, x.do)?.typ !== 'meldunek') await uruchomDzialanie(x, true); return l; }
+    /** Start mostu: pierwsze trzy synapsy (raz) dosłanie tego, co narosło, gdy most spał, i czytelne kopie briefów na dysku. */
+    async function start() { let l = await polaczenia(); if (l === null) { l = STARTOWE.map(([z, d]) => ({ id: `${z}>${d}`, z, do: d, od: teraz().toISOString() })); await zapiszPolaczenia(l); } for (const x of l) if (dzialanie(x.z, x.do)?.typ !== 'meldunek') await uruchomDzialanie(x, true); for (const id of Object.keys(BRIEFY)) await wezel(id).catch(() => {}); return l; }
     /** Raz dziennie na węzeł: meldunek, gdy przybyło zmian. Dzień zapisany przed próbą, więc padnięta pula nie jest męczona. */
     const proby = new Map(); async function dzien() { const d = teraz().toISOString().slice(0, 10); for (const x of (await polaczenia()) ?? []) { if (dzialanie(x.z, x.do)?.typ !== 'meldunek' || proby.get(x.id) === d) continue; if ((await pamiec(x.do)).historia.some((h) => h.rodzaj === 'stado' && h.kiedy.startsWith(d))) { proby.set(x.id, d); continue; } proby.set(x.id, d); await uruchomDzialanie(x, true); } }
     function startPetli() { if (petla || process.env.OTAKOS_DRZEWO === '0') return; const raz = setTimeout(() => { void start().then(dzien).catch((e) => console.warn(`[Drzewo] start: ${e.message}`)); }, 45_000); raz.unref?.(); petla = setInterval(() => { void dzien().catch(() => {}); }, 60 * 60_000); petla.unref?.(); }
     /** Zdarzenie z innego modułu: nowy utwór radia, zachowany bieg. Błąd synapsy nie psuje tego modułu. */
     const poZdarzeniu = async (z, d) => { try { if (await polaczone(z, d)) return await uruchomDzialanie({ id: `${z}>${d}`, z, do: d }, true); } catch { /* synapsa pokaże powód na Drzewie */ } return null; };
-    return { cale, lista, polacz, wezel, wpis, usunWpis, meldunek, start, dzien, startPetli, poUtworze: () => poZdarzeniu('radio-latarni', 'teoquest'), poBiegu: () => poZdarzeniu('bieg-sprawnosci', 'studio-zebrra') };
+    /** Nowy utwór idzie do każdej gry, z którą radio jest połączone. */
+    const poUtworze = async () => { const w = []; for (const g of GRY) if (dzialanie('radio-latarni', g.id)) w.push(await poZdarzeniu('radio-latarni', g.id)); return w.filter(Boolean); };
+    return { cale, lista, polacz, przepnij, wezel, dodajKierunek, odhacz, usunKierunek, wpis, usunWpis, meldunek, start, dzien, startPetli, poUtworze, poBiegu: () => poZdarzeniu('bieg-sprawnosci', 'studio-zebrra') };
 }
 export function zamontujTrasyDrzewa(app, D) {
     const odp = (res, p) => Promise.resolve().then(p).then((o) => res.json({ success: true, ...o })).catch((e) => res.status(e.kod ?? 400).json({ success: false, message: e.message }));
     app.get('/api/drzewo', (_q, res) => odp(res, () => D.cale()));
     app.get('/api/drzewo/polaczenia', (_q, res) => odp(res, async () => ({ polaczenia: await D.lista() })));
     app.post('/api/drzewo/polaczenia', (q, res) => odp(res, () => D.polacz(String(q.body?.z ?? ''), String(q.body?.do ?? ''), q.body?.polacz !== false)));
+    app.post('/api/drzewo/polaczenia/przepnij', (q, res) => odp(res, () => D.przepnij(String(q.body?.id ?? ''), String(q.body?.do ?? ''))));
+    app.post('/api/drzewo/wezel/:id/kierunek', (q, res) => odp(res, async () => ({ kierunek: await D.dodajKierunek(q.params.id, q.body?.tresc) })));
+    app.post('/api/drzewo/wezel/:id/kierunek/:kid', (q, res) => odp(res, async () => ({ kierunek: await D.odhacz(q.params.id, q.params.kid, q.body?.zrobione !== false) })));
+    app.delete('/api/drzewo/wezel/:id/kierunek/:kid', (q, res) => odp(res, () => D.usunKierunek(q.params.id, q.params.kid).then(() => ({}))));
     app.get('/api/drzewo/wezel/:id', (q, res) => odp(res, async () => ({ wezel: await D.wezel(q.params.id) })));
     app.post('/api/drzewo/wezel/:id/wpis', (q, res) => odp(res, async () => ({ wpis: await D.wpis(q.params.id, q.body?.tresc) })));
     app.delete('/api/drzewo/wezel/:id/wpis', (q, res) => odp(res, () => D.usunWpis(q.params.id, String(q.query.kiedy ?? '')).then(() => ({}))));
