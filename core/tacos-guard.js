@@ -64,6 +64,8 @@ const WHITELIST_DOMYSLNA = [
     // program w trakcie syntezy, a Suweren zobaczylby „VoiceStudio samo sie
     // zamknelo" — dokladnie ta sama mina, co kiedys z ComfyUI.
     'voicestudio', 'msedgewebview2',
+    // 2026-12-25: narzedzia Katedry i przegladarka Suwerena — studia 3D i gry licza na karcie wlasnie w nich.
+    'blender', 'brave', 'firefox', 'unity', 'soundcraft', 'vork',
 ];
 const WHITELIST = getEnvValue('TACOS_GUARD_WHITELIST', '')
     .split(',').map(s => s.trim().toLowerCase()).filter(Boolean);
@@ -72,6 +74,20 @@ const LISTA = WHITELIST.length ? WHITELIST : WHITELIST_DOMYSLNA;
 const STRAZNIK_WLACZONY = String(getEnvValue('TACOS_GUARD', 'on')).toLowerCase() !== 'off';
 
 let isMonitoringActive = true;
+let trwa = false;
+
+/**
+ * 🛟 `exec`, ktory nigdy nie rzuca. Gdy Windows nie ma zasobow na nowy proces, Node zglasza `spawn UNKNOWN` OD RAZU,
+ * wyjatkiem, a nie przez callback — z timera szlo to prosto do `most-bledy.log` (2026-11-10). Zawieszony program
+ * konczy sie po limicie czasu, zeby proby nie nakladaly sie na siebie.
+ */
+export function uruchomBezpiecznie(polecenie, koniec, { uruchom = exec, limitMs = 15000 } = {}) {
+    try {
+        uruchom(polecenie, { windowsHide: true, timeout: limitMs }, koniec);
+    } catch (e) {
+        koniec(e, '', '');
+    }
+}
 
 /**
  * Checks nvidia-smi and launches VRAM guard if available.
@@ -82,7 +98,7 @@ export function initTacosGuard() {
         isMonitoringActive = false;
         return;
     }
-    exec('nvidia-smi -h', (err) => {
+    uruchomBezpiecznie('nvidia-smi -h', (err) => {
         if (err) {
             console.log('\x1b[33m%s\x1b[0m', '[TACOS GUARD] Warning: nvidia-smi not found. VRAM monitoring disabled.');
             isMonitoringActive = false;
@@ -102,9 +118,11 @@ export function initTacosGuard() {
  * Performs check and execution
  */
 export function executeTacosGuard() {
-    if (!isMonitoringActive) return;
+    if (!isMonitoringActive || trwa) return;
+    trwa = true;
 
-    exec('nvidia-smi --query-compute-apps=pid,process_name,used_memory --format=csv,noheader', (err, stdout) => {
+    uruchomBezpiecznie('nvidia-smi --query-compute-apps=pid,process_name,used_memory --format=csv,noheader', (err, stdout) => {
+        trwa = false;
         if (err) {
             // Silently ignore runtime errors of nvidia-smi to avoid spamming logs
             return;
@@ -130,7 +148,7 @@ export function executeTacosGuard() {
             if (!isWhitelisted && memMB > VRAM_LIMIT_MB) {
                 console.log(`[TACOS GUARD] Wykryto delikwenta: ${name} (PID: ${pid}) pożera ${memMB}MB VRAM!`);
 
-                exec(`taskkill /F /PID ${pid}`, (killErr) => {
+                uruchomBezpiecznie(`taskkill /F /PID ${pid}`, (killErr) => {
                     if (killErr) {
                         console.error(`[TACOS GUARD] ❌ Błąd przy tacosowaniu procesu ${pid}:`, killErr.message);
                     } else {

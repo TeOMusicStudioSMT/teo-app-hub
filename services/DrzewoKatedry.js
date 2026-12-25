@@ -89,6 +89,8 @@ export function oczyscMeldunek(t) {
     const a = String(t ?? '').replace(/<think>[\s\S]*?(<\/think>|$)/gi, '').replace(/```[\s\S]*?```/g, '').replace(/[*_#`>]/g, '').replace(/\s+/g, ' ').trim().replace(/^(meldunek|raport)\s*:\s*/i, '');
     if (a.length < 30) throw new Error('stado odpowiedziało za krótko'); if (a.length <= 600) return a; const c = a.slice(0, 600), k = Math.max(c.lastIndexOf('. '), c.lastIndexOf('! '), c.lastIndexOf('? ')); return k > 200 ? c.slice(0, k + 1) : `${c.trimEnd()}…`;
 }
+/** Zmiana, której gracz nie zobaczy (dokumentacja, testy, porządki) — do meldunku nie idzie. Czyste. */
+export const dlaGracza = (tresc) => !/^(docs|test|tests|chore|ci|style|build|merge)\b[^:]*:/i.test(String(tresc).trim());
 const slug = (t) => String(t).normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[łŁ]/g, 'l').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'model';
 
 /**
@@ -166,8 +168,8 @@ export function utworzDrzewo(cfg) {
     async function meldunek(id) {
         const s = segment(id); if (!s.gra) throw Object.assign(new Error('Stado pisze tylko w węzłach gier.'), { kod: 400 }); if (pisza.has(id)) return 'Stado już pisze.'; pisza.add(id);
         try {
-            const [git, m, g] = await Promise.all([zGita(s, 40), pamiec(id), cfg.wczytajGdd(s.gra)]), ost = m.historia.find((h) => h.rodzaj === 'stado')?.do, i = ost ? git.findIndex((c) => c.hash === ost) : -1, nowe = (i < 0 ? git.slice(0, 8) : git.slice(0, i)).slice(0, 15); if (!nowe.length) return 'Od ostatniego meldunku nic się nie zmieniło.';
-            const k = g?.kamienie ?? [], w = await cfg.pula({ system: 'Jesteś kronikarzem stada TeOgochi. Piszesz po polsku, prosto i konkretnie, bez list, nagłówków i emoji. Opierasz się TYLKO na podanych faktach i niczego nie dopowiadasz.', wiadomosci: [{ role: 'user', content: `Gra: ${s.nazwa}. ${s.opis}\n${k.length ? `Kamienie milowe: ${k.filter((x) => stanKamienia(x) === 'gotowy').length} z ${k.length} gotowe.\n` : ''}Ostatnie zmiany w kodzie:\n${nowe.map((c) => `- ${c.kiedy.slice(0, 10)}: ${c.tresc}`).join('\n')}\n\nNapisz meldunek do historii produkcji: 2–3 zdania o tym, co zyskał gracz.` }] });
+            const [git, m, g] = await Promise.all([zGita(s, 40), pamiec(id), cfg.wczytajGdd(s.gra)]), ost = m.historia.find((h) => h.rodzaj === 'stado')?.do, i = ost ? git.findIndex((c) => c.hash === ost) : -1, swieze = i < 0 ? git.slice(0, 8) : git.slice(0, i), nowe = swieze.filter((c) => dlaGracza(c.tresc)).slice(0, 15); if (!nowe.length) return swieze.length ? 'Doszły tylko zmiany w dokumentacji albo testach. Gracz ich nie zobaczy, więc stado nie pisze.' : 'Od ostatniego meldunku nic się nie zmieniło.';
+            const k = g?.kamienie ?? [], w = await cfg.pula({ system: 'Jesteś kronikarzem stada TeOgochi. Piszesz po polsku, prosto i konkretnie, bez list, nagłówków i emoji. Opierasz się TYLKO na podanych faktach i niczego nie dopowiadasz. Pomijasz dokumentację, GDD, testy i narzędzia twórców: gracz ich nie widzi.', wiadomosci: [{ role: 'user', content: `Gra: ${s.nazwa}. ${s.opis}\n${k.length ? `Kamienie milowe: ${k.filter((x) => stanKamienia(x) === 'gotowy').length} z ${k.length} gotowe.\n` : ''}Ostatnie zmiany w kodzie:\n${nowe.map((c) => `- ${c.kiedy.slice(0, 10)}: ${c.tresc}`).join('\n')}\n\nNapisz meldunek do historii produkcji: 2–3 zdania o tym, co zyskał gracz.` }] });
             const tresc = oczyscMeldunek(w.tekst); await dopisz(id, { rodzaj: 'stado', kiedy: teraz().toISOString(), tresc, model: [w.silnik, w.model].filter(Boolean).join(' · ').slice(0, 120), do: nowe[0].hash }); nadaj(`🌳 Stado dopisało meldunek: ${s.nazwa}`); return `Meldunek dopisany (${nowe.length} ${nowe.length === 1 ? 'zmiana' : 'zmian'}).`;
         } finally { pisza.delete(id); }
     }
