@@ -42,6 +42,9 @@ const godzina = (t) => Number(new Date(t).toLocaleString('en-GB', { timeZone: 'E
 const ID_PROP = /^p-[0-9a-f]{8}$/;
 const ID_PAK = /^pk-[0-9a-f]{8}$/;
 
+/** Nazwa bez śmieci z odpowiedzi modelu: „1️⃣ **Lśniczek**” → „Lśniczek”. Czyste. */
+export const czystaNazwa = (t) => String(t ?? '').replace(/[*_#`]+/g, '').replace(/^[^\p{L}]+/u, '').replace(/[\s"“”„]+$/u, '').trim();
+
 /** Rzadkość z tekstu modelu (pl/en) albo null. */
 export function rzadkoscZTekstu(t) {
     const s = String(t ?? '').toLowerCase();
@@ -60,7 +63,7 @@ export function odczytajPropozycjeMini(odp, zajete = []) {
     for (const l of String(odp ?? '').split('\n')) {
         const cz = l.replace(/^[\s*\-\d.)#]+/, '').split('|').map((x) => x.trim());
         if (cz.length < 3) continue;
-        const nazwa = tekst(cz[0].replace(/^nazwa:\s*/i, '').replace(/^["“*]+|["”*]+$/g, ''), 40);
+        const nazwa = tekst(czystaNazwa(cz[0].replace(/^[^\p{L}]+/u, '').replace(/^nazwa:\s*/i, '')), 40);
         const rzadkosc = rzadkoscZTekstu(cz[1]);
         const opis = tekst(cz.slice(2).join(' — ').replace(/^opis:\s*/i, ''), 600);
         if (!nazwa || !rzadkosc || opis.length < 20 || nazwy.has(nazwa.toLowerCase())) continue;
@@ -77,7 +80,7 @@ export function odczytajWarianty(odp) {
     for (const l of String(odp ?? '').split('\n')) {
         const cz = l.replace(/^[\s*\-\d.)#]+/, '').replace(/^wariant\s*\d*\s*:\s*/i, '').split('|').map((x) => x.trim());
         if (cz.length < 2) continue;
-        const nazwa = tekst(cz[0].replace(/^["“*]+|["”*]+$/g, ''), 40), opis = tekst(cz.slice(1).join(' — '), 600);
+        const nazwa = tekst(czystaNazwa(cz[0]), 40), opis = tekst(cz.slice(1).join(' — '), 600);
         if (nazwa && opis.length >= 20) out.push({ nazwa, opis });
         if (out.length >= OBRAZOW_WARIANTOW) break;
     }
@@ -143,7 +146,7 @@ export function utworzSklepMini({ katalog, assety, chmura = null, stripe = null,
     const dirPak = (id) => path.join(katalog, 'pakiety', id);
     let kolejkaZapisu = Promise.resolve();
     const poKolei = (fn) => { const p = kolejkaZapisu.then(fn, fn); kolejkaZapisu = p.catch(() => {}); return p; };
-    const nowy = () => ({ propozycje: [], warianty: {}, rzadkosci: {}, pakiety: [], gpu: { kolejka: [], trwa: null }, dzien: null });
+    const nowy = () => ({ propozycje: [], warianty: {}, rzadkosci: {}, nazwy: {}, pakiety: [], gpu: { kolejka: [], trwa: null }, dzien: null });
     async function czytaj() {
         try { return { ...nowy(), ...JSON.parse(await fs.readFile(plik, 'utf8')) }; } catch { return nowy(); }
     }
@@ -159,7 +162,8 @@ export function utworzSklepMini({ katalog, assety, chmura = null, stripe = null,
         return rodzinyBryl(lista.filter((a) => a?.id));
     }
     const czyMini = (r, s) => r.wersje.some((v) => v.galaz === 'mini-teogochi' || STAN_MINI.test(`${v.nazwa} ${v.opis ?? ''}`)) || s.propozycje.some((p) => p.obraz && r.obrazy.includes(p.obraz));
-    const nazwaRodziny = (r, s) => s.propozycje.find((p) => p.obraz && r.obrazy.includes(p.obraz))?.nazwa
+    /** `s.nazwy[klucz]` = imię od Suwerena i wygrywa. Bez niego: propozycja, a dla starych brył początek opisu. */
+    const nazwaRodziny = (r, s) => s.nazwy?.[r.klucz] ?? s.propozycje.find((p) => p.obraz && r.obrazy.includes(p.obraz))?.nazwa
         ?? tekst((r.wersje[0].opis || r.wersje[0].nazwa || '').split(/[—:,.]/)[0].replace(/^mini-?teogochi\s*/i, ''), 40) ?? r.klucz;
     async function rzadkoscRodziny(r, s, b) {
         if (RZADKOSCI.includes(s.rzadkosci[r.klucz])) return { rzadkosc: s.rzadkosci[r.klucz], zrodlo: 'Suweren' };

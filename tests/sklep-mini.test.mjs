@@ -9,7 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import express from 'express';
 import { utworzStripe, trybKlucza, formularz, LINK_STRIPE } from '../services/Stripe.js';
-import { utworzSklepMini, zamontujTrasySklepu, planZasobow, rodzinyBryl, odczytajPropozycjeMini, odczytajWarianty, rzadkoscZTekstu, BUDZET_PRODUKCJI, CENY } from '../services/SklepMini.js';
+import { czystaNazwa, utworzSklepMini, zamontujTrasySklepu, planZasobow, rodzinyBryl, odczytajPropozycjeMini, odczytajWarianty, rzadkoscZTekstu, BUDZET_PRODUKCJI, CENY } from '../services/SklepMini.js';
 import { spakujKatalog } from '../services/PaczkiGier.js';
 import { czyWizytowka } from '../services/StrazMostu.js';
 import VaultService from '../services/VaultService.js';
@@ -290,4 +290,9 @@ test('Straż wpuszcza bez klucza tylko zakup, okładkę, odbiór i pobranie skle
     assert.equal(czyWizytowka(req('GET', '/wizytowka/sklep/pk-0123abcd/pakiet.zip')), false);
     assert.equal(czyWizytowka(req('POST', '/api/sklep-mini/dzien')), false);
     assert.equal(czyWizytowka(req('POST', '/api/stripe/darowizny')), false);
+});
+
+test('nazwy z odpowiedzi modelu bez cyfr w ramce i gwiazdek', () => {
+    assert.equal(czystaNazwa('️⃣ **Lśniczek'), 'Lśniczek'); assert.equal(czystaNazwa('„Żaba Basowa”'), 'Żaba Basowa'); assert.equal(czystaNazwa('Bąbel-Świnia'), 'Bąbel-Świnia');
+    const p = odczytajPropozycjeMini('1️⃣ **Lśniczek** | rzadki | Stworek z przezroczystej skorupy koralowej.\n2. NAZWA: **Mgławiec** | epicki | Wesoła postać z miękkiej, chmurnej wełny.'); assert.deepEqual(p.map((x) => x.nazwa), ['Lśniczek', 'Mgławiec']);
 });
