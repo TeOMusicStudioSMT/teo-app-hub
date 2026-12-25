@@ -76,6 +76,7 @@ export const SCIEZKI_TYLKO_LOKALNE = [
     '/api/brief',   // ☀️ Poranny brief: przegląd całej Katedry (publikacje, sklep, błędy) — przy maszynie
     '/api/obsada',   // 🎭 Stała Obsada Katedry: obrazy aktorów, karty FLUX (GPU) — przy maszynie
     '/api/bieg-sprawnosci', '/api/radio-gier',   // 🏃 benchmark modeli na grach i 📻 dzienny utwór: przeglądarka, model i karta — tylko przy maszynie
+    '/api/drzewo',   // 🌳 Żywe Drzewo Katedry: synapsy i historia produkcji — tylko przy maszynie
     '/api/nocny-bieg',   // 🌙 Nocny Bieg RooM: otwiera przeglądarkę, wydaje model — tylko przy maszynie
     '/api/muzyka-flash', // 🎼 ACE-Music Flash: włącza usługę i zajmuje kartę na minuty — tylko przy maszynie
     '/api/budowniczy',   // 🏗️ Budowniczy Pokojów: wydaje model i stawia pokoje — tylko przy maszynie

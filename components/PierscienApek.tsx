@@ -41,6 +41,8 @@ const NARZEDZIA: Narzedzie[] = [
         },
     },
     { id: 'voicestudio', tytul: 'VoiceStudio', url: 'http://127.0.0.1:3900/', znak: '🎙️', kolor: '#14b8a6', sprawdz: 'http://127.0.0.1:3900/' },
+    // 🌳 Żywe Drzewo Katedry — korzeń, studia, węzły produkcyjne gier i synapsy (most: services/DrzewoKatedry.js, public/drzewo)
+    { id: 'drzewo', tytul: 'Żywe Drzewo Katedry', url: `${MOST}/drzewo/`, znak: '🌳', kolor: '#f0b35a', sprawdz: `${MOST}/drzewo/` },
     { id: 'swiat', tytul: 'Świat klocków', url: `${MOST}/swiat/`, znak: '🧱', kolor: '#38bdf8', sprawdz: `${MOST}/swiat/` },
     // 🌫️ TeoQuest: Wyprawa we Mgłę — drużynowe RPG 3D (apka _OtakOs_Apki/teoquest); Towarzysz AI gra Darmową Pulą mostu
     { id: 'teoquest', tytul: 'TeoQuest', url: `${MOST}/apki/teoquest/`, znak: '🌫️', kolor: '#dcb366', sprawdz: `${MOST}/apki/teoquest/` },

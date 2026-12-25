@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="pl">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Żywe Drzewo Katedry</title><meta name="theme-color" content="#03050f">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="drzewo.css">
+<!-- three.js z mostu (node_modules/three, jak Świat klocków): bez CDN, działa offline -->
+<script type="importmap">{ "imports": { "three": "/swiat/three/build/three.module.min.js" } }</script>
+</head>
+<body>
+<main id="scena"><canvas aria-hidden="true"></canvas><svg id="nitka" aria-hidden="true"><path/></svg><div id="wezly"></div></main>
+<header><h1>Żywe Drzewo Katedry</h1><nav><button type="button" id="przelacz" aria-pressed="false">Pokaż listę</button><a href="https://otakos.wtf/#gry" target="_blank" rel="noopener">Drzewo Gier</a></nav></header>
+<ul id="legenda"><li class="dziala">Synapsa działa</li><li class="zapis">Zapisana, bez kodu</li><li class="wrosla">Zrośnięta w kodzie</li></ul>
+<div id="tryb" role="status" hidden></div>
+<section id="lista" aria-label="Segmenty Katedry" hidden></section>
+<aside id="panel" aria-label="Węzeł" hidden></aside>
+<div id="wiesc" role="status"></div>
+<script type="module" src="drzewo.js"></script>
+</body>
+</html>

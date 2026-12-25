@@ -301,6 +301,7 @@ import { utworzNocnyBieg, zamontujTrasyNocnegoBiegu } from './services/NocnyBieg
 import { utworzMuzykeFlash, zamontujTrasyMuzykiFlash } from './services/MuzykaFlash.js';
 import { utworzRadioGier, zamontujTrasyRadiaGier } from './services/RadioGier.js';
 import { utworzBiegSprawnosci, zamontujTrasyBieguSprawnosci } from './services/BiegSprawnosci.js';
+import { utworzDrzewo, zamontujTrasyDrzewa } from './services/DrzewoKatedry.js';
 import { utworzBudowniczego, zamontujTrasyBudowniczego, generatorWProcesie } from './services/BudowniczyPokojow.js';
 import { utworzArenaStada, zamontujTrasyArenyStada } from './services/ArenaStada.js';
 import { utworzPokojZBiegu, zamontujTrasyPokojuZBiegu } from './services/PokojZBiegu.js';
@@ -655,6 +656,7 @@ app.use('/swiat', cors({ origin: '*' }), htmlZTlumaczem(path.join(__dirname, 'pu
 app.use('/stol', express.static(path.join(__dirname, 'public', 'stol')));
 // 🏛️⚡ ikona JaJa Kompozytora dla apek na moście (Bazylika w Teterhii, Taneczne Starcie) — Hub ma ją z public/ Vite.
 app.use('/bieg', express.static(path.join(__dirname, 'public', 'bieg')));   // 🏃 Bieg Sprawnościowy: panel przy Katedrze
+app.use('/drzewo', express.static(path.join(__dirname, 'public', 'drzewo')));   // 🌳 Żywe Drzewo Katedry: korzeń, węzły produkcyjne i synapsy
 app.use('/kompozytor', express.static(path.join(__dirname, 'public', 'kompozytor')));
 // three.js dla trybu 3D świata — tylko build/ i examples/jsm/ z node_modules (ta sama wersja co Games Studio).
 app.use('/swiat/three/build', express.static(path.join(__dirname, 'node_modules', 'three', 'build')));
@@ -17266,12 +17268,14 @@ zamontujTrasyNocnegoBiegu(app, NocnyBieg);
 // 📻 Radio Gier (services/RadioGier.js): stado dorzuca do One Jo-Puso jeden utwór dziennie (JaJo Kompozytor opisuje, ACE-Music gra).
 const RadioGier = utworzRadioGier({ katalog: path.join(ANTIGRAVITY_DIR, 'radio-gier'), katalogApek: APKI_DIR, katalogMuzyki: MUSIC_DIR, muzyka: MuzykaFlash, szyna: Szyna, ffmpeg: ffmpegPath, uruchom: execFileAsync,
     pisz: async ({ system, prompt }) => { const w = await piszModelem(Mozg.modelRoli('kompozytor'), system, prompt, { temperatura: 0.9, json: true }); return { tekst: w.tekst, model: w.silnik }; },
-    zajete: () => (NocnyBieg.trwa() || BiegSprawnosci.trwa() ? 'trwa bieg modelu' : null) });
+    zajete: () => (NocnyBieg.trwa() || BiegSprawnosci.trwa() ? 'trwa bieg modelu' : null),
+    poUtworze: () => DrzewoKatedry.poUtworze() });   // 🌳 synapsa Radio Latarni → TeoQuest
 zamontujTrasyRadiaGier(app, RadioGier);
 // 🏃 Bieg Sprawnościowy (services/BiegSprawnosci.js): jeden model gra sam w cztery gry → punkty, filmy, decyzja „zachować czy skasować”.
 const BiegSprawnosci = utworzBiegSprawnosci({
     katalog: path.join(ANTIGRAVITY_DIR, 'bieg-sprawnosci'), adresMostu: `http://127.0.0.1:${PORT}`, katalogApek: APKI_DIR, ffmpeg: ffmpegPath, uruchom: execFileAsync, szyna: Szyna,
     modelKatedry: () => process.env.OTAKOS_MODEL || 'gemma4:e2b',   // ten sam domyślny co /api/ollama/pisz
+    poZachowaniu: () => DrzewoKatedry.poBiegu(),   // 🌳 synapsa Bieg Sprawnościowy → Zebra
     ktoOdpowie: (m) => TrybKatedry.modelDla(m),   // ☁️ tryb CLOUD: ranking nosi nazwę modelu, który naprawdę odpowiada
     zajete: () => (NocnyBieg.trwa() ? 'Trwa Nocny Bieg. Jedna przeglądarka i jeden model naraz.' : RadioGier.pracuje() ? 'Stado kończy utwór do radia i zajmuje kartę. Spróbuj za kilkanaście minut.' : null),
     otworz: async () => (await import('puppeteer')).default.launch({ headless: true, defaultViewport: null, args: ['--no-sandbox', '--mute-audio', '--autoplay-policy=no-user-gesture-required', '--window-size=1280,800', ...glNocnegoBiegu()] }),
@@ -17279,6 +17283,30 @@ const BiegSprawnosci = utworzBiegSprawnosci({
 zamontujTrasyBieguSprawnosci(app, BiegSprawnosci, { stripe: Stripe, adres: async () => { const t = await Tunel.stanTunelu(); return t.stan === 'dziala' && t.adres ? String(t.adres).replace(/\/+$/, '') : null; } });
 Izba.zarejestruj(BiegSprawnosci.zrodloIzby);
 RadioGier.startPetli();
+// 🌳 Żywe Drzewo Katedry (services/DrzewoKatedry.js): Korzeń i studia, węzły produkcyjne gier (GDD, kamienie, historia z gita) i synapsy między segmentami.
+const apkaHuba = (id) => async () => (fsSync.existsSync(path.join(__dirname, 'public', 'apps', id, 'index.html')) ? { stan: 'dziala', tekst: 'Studio gotowe do otwarcia' } : { stan: 'brak', tekst: 'Studio nie jest zbudowane w tej Katedrze' });
+const DrzewoKatedry = utworzDrzewo({
+    katalog: path.join(ANTIGRAVITY_DIR, 'drzewo-katedry'), katalogi: { apki: APKI_DIR, studia: path.join(APKI_DIR, '..'), most: __dirname }, katalogPaczek: path.join(ANTIGRAVITY_DIR, 'gry-paczki'), katalogProdukcji: path.join(ANTIGRAVITY_DIR, 'produkcje'),
+    uruchom: execFileAsync, szyna: Szyna, wczytajGdd: (gra) => Gdd.wczytaj(gra), biegi: () => BiegSprawnosci.lista(), filmBiegu: (id) => path.join(ANTIGRAVITY_DIR, 'bieg-sprawnosci', id, 'filmy', 'skrot.mp4'),
+    pula: (p) => { if (!DarmowaPula) throw new Error('Darmowa Pula jeszcze nie wstała.'); return DarmowaPula.pisz({ ...p, tryb: 'tlo', mecz: 'katedra-tlo' }); },
+    sondy: {
+        korzen: async () => { const m = Math.floor(process.uptime() / 60); return { stan: 'dziala', tekst: `Most działa od ${m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`}` }; },
+        'game-studio': apkaHuba('games'), story: apkaHuba('story'), music: apkaHuba('music'), app: apkaHuba('app'), teofon: apkaHuba('story'),
+        fashion: async () => { try { await fetch('http://127.0.0.1:3000/', { signal: AbortSignal.timeout(1500) }); return { stan: 'dziala', tekst: 'Studio działa' }; } catch { return { stan: 'spi', tekst: 'Studio nie jest uruchomione. Włącz je w Hubie.' }; } },
+        'studio-zebrra': async () => (fsSync.existsSync(path.join(APKI_DIR, 'studio-zebrra', 'dist', 'index.html')) ? { stan: 'dziala', tekst: 'Studio gotowe do nagrań' } : { stan: 'brak', tekst: 'Nie ma zbudowanej wersji' }),
+        vork: async () => { const v = await NakladkiVork.stan(); return v.vork ? { stan: 'dziala', tekst: v.biegnie ? 'Właśnie nakłada grafikę na nagranie' : 'Gotowy do nakładek' } : { stan: 'brak', tekst: v.powod }; },
+        wideopodcast: async () => { const p = PilotStudia.stanPilota(); return p.katedraSlucha ? { stan: 'dziala', tekst: 'Studio otwarte w Hubie' } : { stan: 'spi', tekst: 'Studio jest zamknięte. Otworzysz je w Hubie.' }; },
+        'bieg-sprawnosci': async () => { const l = await BiegSprawnosci.lista(), z = l.filter((b) => b.stan === 'zachowany').length, d = l.filter((b) => b.stan === 'do_decyzji').length; return { stan: 'dziala', tekst: BiegSprawnosci.trwa() ? 'Model właśnie biegnie' : `Zachowane biegi: ${z}${d ? `. Do decyzji: ${d}` : ''}` }; },
+        jukebox: async () => { const b = await Boxy.spis(); return { stan: b.length ? 'dziala' : 'spi', tekst: `Boxy z albumami: ${b.length}` }; },
+        'radio-latarni': async () => { const r = await RadioGier.stan(), g = r.gry.find((x) => x.id === 'one-jo-puso'), o = g?.ostatni; return r.pracuje ? { stan: 'dziala', tekst: 'Stado nagrywa utwór dnia' } : !r.wlaczone ? { stan: 'spi', tekst: 'Radio jest wyłączone' } : o?.stan === 'blad' ? { stan: 'nie-wiadomo', tekst: `Ostatni utwór nie wyszedł: ${o.powod}` } : { stan: 'dziala', tekst: o?.utwor ? `Ostatni utwór: ${o.utwor.tytul}` : 'Czeka na pierwszą noc' }; },
+        'darmowa-pula': async () => { if (!DarmowaPula) throw new Error('Pula jeszcze nie wstała'); const s = await DarmowaPula.stan(), prz = Object.keys(s.przerwy).length; return s.tlo.length ? { stan: 'dziala', tekst: `Dostawcy z kluczem: ${s.tlo.join(', ')}${prz ? `. Odpoczywa po limicie: ${prz}` : ''}` } : { stan: 'brak', tekst: 'Żaden dostawca nie ma klucza. Dodasz go w Skarbcu.' }; },
+        'nocna-zmiana': async () => { const n = await NocnaZmiana.stanZmiany(); return { stan: n.wlaczona ? 'dziala' : 'spi', tekst: `${n.wlaczona ? 'Włączona' : 'Wyłączona'}, czekających zadań: ${n.zadania.filter((z) => z.stan === 'czeka').length}` }; },
+        'ksiega-wlasnosci': async () => ({ stan: 'dziala', tekst: `Przedmioty w księdze: ${(await WlasnoscGrv.lista()).length}` }),
+        'podpis-katedry': async () => { const p = await Wizytowka.profil(); return p.nick ? { stan: 'dziala', tekst: `Podpisuje jako ${p.nick}` } : { stan: 'spi', tekst: 'Katedra nie ma jeszcze nicku w wizytówce' }; },
+    },
+});
+zamontujTrasyDrzewa(app, DrzewoKatedry);
+DrzewoKatedry.startPetli();
 // 🏗️ Budowniczy Pokojów (services/BudowniczyPokojow.js, TeOgochi `budowniczy`): pokój dnia z generatora gry → Księga → 📥 Izba;
 // dodatek dnia drogą Stada Światów. Generator (kod .ts gry) liczy się w osobnym procesie. PRZED trasami pokojów.
 const pokojeSwiataBudowniczego = async (swiat) => ((await PokojeSwiatow.swiaty()).find((x) => x.id === swiat)?.pokoje ?? []).map((x) => x.id);

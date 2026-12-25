@@ -34,3 +34,11 @@ test('tryb CLOUD: wynik nosi nazwę tego, kto gra, a lokalnego modelu nie da si�
     const k = await fs.mkdtemp(path.join(os.tmpdir(), 'biegi-')), B = utworzBiegSprawnosci({ katalog: path.join(k, 'biegi'), adresMostu: 'http://127.0.0.1:1', katalogApek: k, ffmpeg: 'x', uruchom: async () => ({}), modelKatedry: () => 'gemma4:e2b', ktoOdpowie: () => 'claude:sonnet', otworz: async () => { throw new Error('bez przeglądarki'); } });
     await fs.mkdir(path.join(k, 'ach-squer', 'dist'), { recursive: true }); await fs.writeFile(path.join(k, 'ach-squer', 'dist', 'index.html'), 'x'); await assert.rejects(B.zacznij({ silnik: 'lokalny', model: 'gemma4:e4b', dyscypliny: ['ach-squer'] }), /CLOUD/); assert.equal(B.modelKatedry(), 'claude:sonnet'); const b = await B.zacznij({ dyscypliny: ['ach-squer'] }); assert.equal(b.nazwaModelu, 'claude:sonnet'); for (let i = 0; i < 50 && B.trwa(); i++) await new Promise((r) => setTimeout(r, 50)); assert.equal((await B.bieg(b.id)).stan, 'blad'); await fs.rm(k, { recursive: true, force: true });
 });
+
+test('limit dostawcy (429) nie obniża wyniku modelu', async () => {
+    const { czyLimit, limitZepsul, powodLimitu } = await import('../services/BiegSprawnosci.js');
+    assert.ok(czyLimit(200, { success: false, message: 'Kilo (darmowe): limit zapytań (429) — darmowy próg wyczerpany na teraz.' })); assert.ok(czyLimit(429, null));
+    assert.ok(!czyLimit(200, { success: true, message: '429' })); assert.ok(!czyLimit(500, { success: false, message: 'model nie odpowiedział' }));
+    assert.ok(limitZepsul({ zapytania: 29, odmowy: 28 })); assert.ok(!limitZepsul({ zapytania: 30, odmowy: 5 })); assert.ok(!limitZepsul({ zapytania: 2, odmowy: 2 }));
+    assert.match(powodLimitu({ zapytania: 29, odmowy: 28 }), /28 z 29/);
+});

@@ -67,6 +67,11 @@ export const DYSCYPLINY = [
         opis: (m) => ({ pl: `${m.ukonczone ? 'Wyjście znalezione' : 'Bez wyjścia'}, pokoje ${m.pokoje}, odkrycia ${m.odkrycia}`, en: `${m.ukonczone ? 'Exit found' : 'No exit'}, rooms ${m.pokoje}, discoveries ${m.odkrycia}` }),
     },
 ];
+/** 🚦 Limit dostawcy to nie słabość modelu: gra, w której dostawca odrzucał pytania, nie dostaje punktów, tylko powód (2026-12-25: Kilo odrzucił 28 z 29 pytań w ACH SQUER). Czyste. */
+export const ODMOW_Z_RZEDU = 12;
+export const czyLimit = (status, j) => !j?.success && (status === 429 || /\b429\b|rate.?limit|too many requests|quota|limit (dostawcy|darmow|zapyta)/i.test(String(j?.message ?? '')));
+export const limitZepsul = (l) => l.zapytania >= 4 && l.odmowy >= l.zapytania / 2;
+export const powodLimitu = (l) => `limit dostawcy modelu: odrzucił ${l.odmowy} z ${l.zapytania} pytań. Gra się nie liczy, spróbuj później albo z innym silnikiem`;
 const dyscyplina = (gra) => DYSCYPLINY.find((d) => d.gra === gra);
 
 /** Punkty dyscypliny po samodzielności — czyste (test). */
@@ -170,7 +175,7 @@ export function utworzBiegSprawnosci(cfg) {
 
     /** Jedna gra: świeża przeglądarka, podsłuch odpowiedzi modelu, film całej strony. */
     async function jedna(id, p, d, nazwa) {
-        const K = dir(id), t0 = Date.now(), licz = { zapytania: 0, bledy: 0, ms: 0, wejscie: 0, wyjscie: 0, nazwa: '' }, surowyFilm = path.join(K, 'praca', `${d.gra}.mp4`); let prz = null, nagr = null, wynik = null;
+        const K = dir(id), t0 = Date.now(), licz = { zapytania: 0, bledy: 0, odmowy: 0, ms: 0, wejscie: 0, wyjscie: 0, nazwa: '' }, surowyFilm = path.join(K, 'praca', `${d.gra}.mp4`); let prz = null, nagr = null, wynik = null, odmowPodRzad = 0;
         await fs.mkdir(path.join(K, 'praca'), { recursive: true }); await fs.mkdir(path.join(K, 'filmy'), { recursive: true });
         try {
             prz = await cfg.otworz(); const s = await prz.newPage(); await s.setViewport({ width: 1280, height: 720 }); const origin = new URL(cfg.adresMostu).origin;
@@ -183,7 +188,7 @@ export function utworzBiegSprawnosci(cfg) {
             s.on('requestfailed', (r) => { if (czasy.has(r)) { licz.zapytania++; licz.bledy++; } });
             s.on('response', (r) => { const q = r.request(); if (!czasy.has(q)) return; wpisy.push((async () => {
                 const ms = Date.now() - czasy.get(q), j = await r.json().catch(() => null); let c = {}; try { c = JSON.parse(q.postData() ?? await q.fetchPostData?.() ?? '{}'); } catch { /* bez treści */ }
-                licz.zapytania++; licz.ms += ms; if (!j?.success) licz.bledy++; licz.wejscie += Number(j?.zuzycie?.wejscie) || 0; licz.wyjscie += Number(j?.zuzycie?.wyjscie) || 0; if (j?.model) licz.nazwa = String(j.model).slice(0, 160);
+                licz.zapytania++; licz.ms += ms; if (!j?.success) licz.bledy++; if (czyLimit(r.status(), j)) { licz.odmowy++; odmowPodRzad++; } else if (j?.success) odmowPodRzad = 0; licz.wejscie += Number(j?.zuzycie?.wejscie) || 0; licz.wyjscie += Number(j?.zuzycie?.wyjscie) || 0; if (j?.model) licz.nazwa = String(j.model).slice(0, 160);
                 await fs.appendFile(rozmowy, `${JSON.stringify({ gra: d.gra, nr: licz.zapytania, sekunda: Math.round((Date.now() - t0) / 1000), ms, model: j?.model ?? null, silnik: j?.silnik ?? null, zuzycie: j?.zuzycie ?? null, ok: !!j?.success, blad: j?.success ? null : String(j?.message ?? r.status()).slice(0, 300), system: c.system ?? null, prompt: c.prompt ?? null, odpowiedz: j?.tekst ?? null })}\n`);
             })().catch(() => {})); });
             await s.goto(`${origin}${d.adres(p)}`, { waitUntil: 'load', timeout: 90_000 });
@@ -193,9 +198,11 @@ export function utworzBiegSprawnosci(cfg) {
             for (;;) {
                 await spij(odstep); await plakietka(); const w = await s.evaluate(d.odczyt).catch(() => null), blad = await s.evaluate(() => (window.__gra?.stan === 'blad' ? (window.__gra.bledy ?? []).join('; ') || 'gra zgłosiła błąd' : null)).catch(() => null); if (blad) throw new Error(blad.slice(0, 250));
                 if (w) { wynik = w; if (w.kroki !== kroki) { kroki = w.kroki; ostatniKrok = Date.now(); await zmien(id, (x) => { const y = x.dyscypliny.find((q) => q.gra === d.gra); y.kroki = w.kroki; y.opis = d.opis(w.metryki, w.stan === 'gra'); }); } if (w.stan === 'koniec') { powod = w.powod; break; } }
+                if (odmowPodRzad >= ODMOW_Z_RZEDU) throw new Error(powodLimitu(licz));
                 if (wToku.przerwij) { powod = 'przerwany'; break; } if (Date.now() > koniecCzasu) { powod = 'czas'; break; }
                 if (Date.now() - ostatniKrok > 7 * 60_000) { powod = 'cisza'; break; }
             }
+            if (limitZepsul(licz)) throw new Error(powodLimitu(licz));
             if (!wynik || !wynik.kroki) throw new Error(powod === 'cisza' ? 'model nie zrobił ani jednego ruchu przez 7 minut' : 'gra nie oddała wyniku');
             const o = ocen(d.gra, wynik), opis = d.opis(wynik.metryki);
             // 🏁 plansza z wynikiem trafia do filmu tak samo jak do rankingu
@@ -219,7 +226,7 @@ export function utworzBiegSprawnosci(cfg) {
     async function dlugosc(plik) { const e = await cfg.uruchom(cfg.ffmpeg, ['-hide_banner', '-i', plik], { windowsHide: true }).then((r) => String(r.stderr ?? ''), (x) => String(x.stderr ?? x.message)); const m = /Duration: (\d+):(\d+):([\d.]+)/.exec(e); if (!m) throw new Error('nie znam długości filmu'); return +m[1] * 3600 + +m[2] * 60 + +m[3]; }
 
     // ── ✓ decyzje ──
-    async function zachowaj(id, publiczny = false) { const b = await bieg(id); if (!['do_decyzji', 'zachowany'].includes(b.stan)) throw Object.assign(new Error('Ten bieg jeszcze nie czeka na decyzję.'), { kod: 409 }); return zmien(id, (x) => { x.stan = 'zachowany'; x.publiczny = publiczny === true; }); }
+    async function zachowaj(id, publiczny = false) { const b = await bieg(id); if (!['do_decyzji', 'zachowany'].includes(b.stan)) throw Object.assign(new Error('Ten bieg jeszcze nie czeka na decyzję.'), { kod: 409 }); const w = await zmien(id, (x) => { x.stan = 'zachowany'; x.publiczny = publiczny === true; }); void Promise.resolve().then(() => cfg.poZachowaniu?.(id)).catch(() => {}); return w; }
     async function skasuj(id) { const b = await bieg(id); if (b.stan === 'robi') throw Object.assign(new Error('Bieg jeszcze trwa. Najpierw go przerwij.'), { kod: 409 }); await fs.rm(dir(id), { recursive: true, force: true }); return { id, skasowany: true }; }
     function przerwij() { if (!wToku) throw Object.assign(new Error('Nic teraz nie biegnie.'), { kod: 409 }); wToku.przerwij = true; return { id: wToku.id }; }
     const publiczne = async () => { const { cenaDanychEur } = await ustawienia(); return (await lista()).filter((b) => b.stan === 'zachowany' && b.publiczny).map((b) => publicznie(b, cenaDanychEur)); };

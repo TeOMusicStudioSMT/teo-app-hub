@@ -75,7 +75,7 @@ export function utworzRadioGier(cfg) {
     function zlec(gra, { reka = true } = {}) {
         if (!GRY[gra]) throw Object.assign(new Error('Ta gra nie ma radia.'), { kod: 404 }); if (praca) throw Object.assign(new Error(`Stado już pisze utwór (${GRY[praca.gra].nazwa}).`), { kod: 409 }); const z = cfg.zajete?.(); if (z) throw Object.assign(new Error(`Karta zajęta: ${z}. Spróbuj później.`), { kod: 409 });
         const ja = praca = { gra, od: teraz().toISOString(), reka };
-        ja.obietnica = (async () => { let wpis; try { wpis = { stan: 'gotowe', utwor: await zrob(gra, reka) }; } catch (e) { wpis = { stan: 'blad', powod: String(e.message).slice(0, 300) }; nadaj(`📻 ⚠️ ${GRY[gra].nazwa}: ${wpis.powod}`, 'blad'); } finally { praca = null; } const s = await czytaj(); s.gry[gra] = { ...(s.gry[gra] ?? {}), ostatni: { ...wpis, kiedy: teraz().toISOString() } }; await zapisz(s); return wpis; })();
+        ja.obietnica = (async () => { let wpis; try { wpis = { stan: 'gotowe', utwor: await zrob(gra, reka) }; void Promise.resolve().then(() => cfg.poUtworze?.(gra)).catch(() => {}); } catch (e) { wpis = { stan: 'blad', powod: String(e.message).slice(0, 300) }; nadaj(`📻 ⚠️ ${GRY[gra].nazwa}: ${wpis.powod}`, 'blad'); } finally { praca = null; } const s = await czytaj(); s.gry[gra] = { ...(s.gry[gra] ?? {}), ostatni: { ...wpis, kiedy: teraz().toISOString() } }; await zapisz(s); return wpis; })();
         return { gra, od: ja.od };
     }
     /** Pętla: raz na dzień, tylko w nocnym oknie. Dzień zapisany PRZED próbą, więc padnięcie nie zapętla karty. */
