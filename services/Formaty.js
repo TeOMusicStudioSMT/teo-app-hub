@@ -63,6 +63,7 @@ export function programZPliku(nazwa) {
     if (/^gol_.*_studio_/i.test(n)) return { id: 'studio-zebrra', nazwa: '🦓 Studio Zebrra Football' };
     if (/^gol_/i.test(n)) return { id: 'gol-dnia', nazwa: '⚽ Gol Dnia' };
     if (/^gameshow_/i.test(n)) return { id: 'game-show', nazwa: '🎪 TeO Game Show' };
+    if (/^teoquest_/i.test(n)) return { id: 'teoquest', nazwa: '🎬 Kino TeoQuest' };
     if (/^wywiad_/i.test(n)) return { id: 'wywiad', nazwa: '🎭 Wywiad' };
     if (/^podcast_/i.test(n)) return { id: 'podcast', nazwa: '🎙️ Podcast' };
     if (/^scena_/i.test(n)) return { id: 'scena', nazwa: '💬 Scena' };

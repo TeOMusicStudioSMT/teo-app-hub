@@ -303,6 +303,7 @@ import { utworzNocnyBieg, zamontujTrasyNocnegoBiegu } from './services/NocnyBieg
 import { utworzMuzykeFlash, zamontujTrasyMuzykiFlash } from './services/MuzykaFlash.js';
 import { utworzRadioGier, zamontujTrasyRadiaGier } from './services/RadioGier.js';
 import { utworzBiegSprawnosci, zamontujTrasyBieguSprawnosci } from './services/BiegSprawnosci.js';
+import { utworzFilmyTeoQuest, zamontujTrasyFilmowTeoQuest } from './services/FilmyTeoQuest.js';
 import { celNocy, licznikKsiegi, utworzDrzewo, zamontujTrasyDrzewa } from './services/DrzewoKatedry.js';
 import { utworzBudowniczego, zamontujTrasyBudowniczego, generatorWProcesie } from './services/BudowniczyPokojow.js';
 import { utworzArenaStada, zamontujTrasyArenyStada } from './services/ArenaStada.js';
@@ -17297,11 +17298,16 @@ const BiegSprawnosci = utworzBiegSprawnosci({
     modelKatedry: () => process.env.OTAKOS_MODEL || 'gemma4:e2b',   // ten sam domyślny co /api/ollama/pisz
     poZachowaniu: () => DrzewoKatedry.poBiegu(),   // 🌳 synapsa Bieg Sprawnościowy → Zebra
     ktoOdpowie: (m) => TrybKatedry.modelDla(m),   // ☁️ tryb CLOUD: ranking nosi nazwę modelu, który naprawdę odpowiada
-    zajete: () => (NocnyBieg.trwa() ? 'Trwa Nocny Bieg. Jedna przeglądarka i jeden model naraz.' : RadioGier.pracuje() ? 'Stado kończy utwór do radia i zajmuje kartę. Spróbuj za kilkanaście minut.' : null),
+    zajete: () => (NocnyBieg.trwa() ? 'Trwa Nocny Bieg. Jedna przeglądarka i jeden model naraz.' : FilmyTeoQuest.trwa() ? 'Nagrywa się odcinek TeoQuest i zajmuje kartę. Spróbuj za kilka minut.' : RadioGier.pracuje() ? 'Stado kończy utwór do radia i zajmuje kartę. Spróbuj za kilkanaście minut.' : null),
     otworz: async () => (await import('puppeteer')).default.launch({ headless: true, defaultViewport: null, args: ['--no-sandbox', '--mute-audio', '--autoplay-policy=no-user-gesture-required', '--window-size=1280,800', ...glNocnegoBiegu()] }),
 });
 zamontujTrasyBieguSprawnosci(app, BiegSprawnosci, { stripe: Stripe, adres: async () => { const t = await Tunel.stanTunelu(); return t.stan === 'dziala' && t.adres ? String(t.adres).replace(/\/+$/, '') : null; } });
 Izba.zarejestruj(BiegSprawnosci.zrodloIzby);
+// 🎬 Kino TeoQuest (services/FilmyTeoQuest.js): odcinek z silnika gry → mp4 klatka po klatce w montażach projektu `teoquest-film`.
+const FilmyTeoQuest = utworzFilmyTeoQuest({ katalogGry: path.join(APKI_DIR, 'teoquest'), katalogProdukcji: path.join(ANTIGRAVITY_DIR, 'produkcje'), adresMostu: `http://127.0.0.1:${PORT}`, ffmpeg: ffmpegPath, uruchom: execFileAsync, szyna: Szyna,
+    zajete: () => (NocnyBieg.trwa() || BiegSprawnosci.trwa() ? 'Trwa bieg modelu. Jedna przeglądarka naraz.' : null),
+    otworz: async () => (await import('puppeteer')).default.launch({ headless: true, defaultViewport: null, args: ['--no-sandbox', '--mute-audio', '--autoplay-policy=no-user-gesture-required', ...glNocnegoBiegu()] }) });
+zamontujTrasyFilmowTeoQuest(app, FilmyTeoQuest, { surowe: express.raw({ type: 'audio/wav', limit: '60mb' }) });
 RadioGier.startPetli();
 // 🌳 Żywe Drzewo Katedry (services/DrzewoKatedry.js): Korzeń i studia, węzły produkcyjne gier (GDD, kamienie, historia z gita) i synapsy między segmentami.
 const apkaHuba = (id) => async () => (fsSync.existsSync(path.join(__dirname, 'public', 'apps', id, 'index.html')) ? { stan: 'dziala', tekst: 'Studio gotowe do otwarcia' } : { stan: 'brak', tekst: 'Studio nie jest zbudowane w tej Katedrze' });
