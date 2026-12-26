@@ -304,6 +304,7 @@ import { utworzMuzykeFlash, zamontujTrasyMuzykiFlash } from './services/MuzykaFl
 import { utworzRadioGier, zamontujTrasyRadiaGier } from './services/RadioGier.js';
 import { utworzBiegSprawnosci, zamontujTrasyBieguSprawnosci } from './services/BiegSprawnosci.js';
 import { utworzFilmyTeoQuest, zamontujTrasyFilmowTeoQuest } from './services/FilmyTeoQuest.js';
+import KlockiFilmu from './services/KlockiFilmu.js';
 import { utworzOdcinkiStada, zamontujTrasyOdcinkow, zeStory } from './services/OdcinkiStada.js';
 import { utworzMuzykeOdcinkow, zamontujTrasyMuzykiOdcinkow } from './services/MuzykaOdcinkow.js';
 import { celNocy, licznikKsiegi, utworzDrzewo, zamontujTrasyDrzewa } from './services/DrzewoKatedry.js';
@@ -7588,6 +7589,12 @@ app.post('/api/montazownia/oprawa', async (req, res) => {
         }
         const z = await Spawacz.zestawKlockow(KORZENIE_WIDEO().klocki, String(format));
         if (!z.start.length && !z.add.length && !z.end.length) throw new Error(`W ${z.katalog} nie ma klocków (Start / Add / End).`);
+        if (format === 'Games') { // klocki studia gier znają układ i język (services/KlockiFilmu.js); język z żądania albo z nazwy pliku
+            const w = { uklad: KlockiFilmu.ukladFilmu(await Montazownia.opisz(abs)), jezyk: ['pl', 'en'].includes(req.body?.jezyk) ? req.body.jezyk : /_en(_|\.)/i.test(path.basename(abs)) ? 'en' : 'pl' };
+            const o = await KlockiFilmu.opraw({ film: abs, wyjscie: path.join(katalog, `${path.basename(abs).replace(/\.[^.]+$/, '')}_Games.mp4`), klocki: z, jezyk: w.jezyk, ffmpeg: ffmpegPath, uruchom: execFileAsync, opisz: Montazownia.opisz, spawaj: Spawacz.spawaj });
+            if (!o) throw new Error(`W ${z.katalog} nie ma klocka dla układu „${w.uklad}”.`);
+            const d = await Montazownia.opisz(o.plik); return res.json({ success: true, plik: o.plik, sekundy: d.sekundy, bajtow: d.bajtow, metoda: 'klocki TeO Games Studio', klocki: { start: o.start, add: [], end: o.end } });
+        }
         const klipy = [...z.start, ...z.add, abs, ...z.end];
         const wyjscie = path.join(katalog, `${path.basename(abs).replace(/\.[^.]+$/, '')}_${String(format).replace(/[^A-Za-z]/g, '')}.mp4`);
         const t0 = Date.now();
@@ -7648,7 +7655,7 @@ app.post('/api/pliki/upusc', async (req, res) => {
 app.get('/api/montazownia/oprawa/zestawy', async (_req, res) => {
     try {
         const zestawy = {};
-        for (const f of ['YT', 'Podcat', 'Kronika', 'Muzyka', 'Movie']) {
+        for (const f of ['YT', 'Podcat', 'Kronika', 'Muzyka', 'Movie', 'Games']) {
             const z = await Spawacz.zestawKlockow(KORZENIE_WIDEO().klocki, f);
             zestawy[f] = { start: z.start.map((p) => path.basename(p)), add: z.add.map((p) => path.basename(p)), end: z.end.map((p) => path.basename(p)) };
         }
@@ -17307,6 +17314,7 @@ zamontujTrasyBieguSprawnosci(app, BiegSprawnosci, { stripe: Stripe, adres: async
 Izba.zarejestruj(BiegSprawnosci.zrodloIzby);
 // 🎬 Kino TeoQuest (services/FilmyTeoQuest.js): odcinek z silnika gry → mp4 klatka po klatce w montażach projektu `teoquest-film`.
 const FilmyTeoQuest = utworzFilmyTeoQuest({ katalogGry: path.join(APKI_DIR, 'teoquest'), katalogProdukcji: path.join(ANTIGRAVITY_DIR, 'produkcje'), adresMostu: `http://127.0.0.1:${PORT}`, ffmpeg: ffmpegPath, uruchom: execFileAsync, szyna: Szyna,
+    oprawa: async ({ film, wyjscie, jezyk, bezStartu }) => KlockiFilmu.opraw({ film, wyjscie, jezyk, bezStartu, klocki: await Spawacz.zestawKlockow(KORZENIE_WIDEO().klocki, 'Games'), ffmpeg: ffmpegPath, uruchom: execFileAsync, opisz: Montazownia.opisz, spawaj: Spawacz.spawaj }),
     zajete: () => (NocnyBieg.trwa() || BiegSprawnosci.trwa() ? 'Trwa bieg modelu. Jedna przeglądarka naraz.' : MuzykaOdcinkow.pracuje() ? 'Joanna komponuje muzykę do odcinka i zajmuje kartę. Spróbuj za kilkanaście minut.' : null),
     otworz: async () => (await import('puppeteer')).default.launch({ headless: true, defaultViewport: null, args: ['--no-sandbox', '--mute-audio', '--autoplay-policy=no-user-gesture-required', ...glNocnegoBiegu()] }) });
 zamontujTrasyFilmowTeoQuest(app, FilmyTeoQuest, { surowe: express.raw({ type: 'audio/wav', limit: '60mb' }) });

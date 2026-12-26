@@ -25,7 +25,8 @@ export function filtrSpawania(klipy, { W, H, fps }) {
     const fc = [];
     klipy.forEach((k, i) => {
         fc.push(`[${i}:v]scale=${W}:${H}:force_original_aspect_ratio=decrease,pad=${W}:${H}:(ow-iw)/2:(oh-ih)/2,fps=${fps},setsar=1,format=yuv420p[v${i}]`);
-        if (k.maAudio) fc.push(`[${i}:a]aresample=48000,aformat=channel_layouts=stereo,asetpts=PTS-STARTPTS[a${i}]`);
+        /* `wzmocnienie` w dB: klocek nagrany ciszej dorównuje filmowi */ const db = Number(k.wzmocnienie) || 0;
+        if (k.maAudio) fc.push(`[${i}:a]aresample=48000,aformat=channel_layouts=stereo${db ? `,volume=${db}dB,alimiter=limit=0.95:level=false` : ''},asetpts=PTS-STARTPTS[a${i}]`);
         else fc.push(`anullsrc=channel_layout=stereo:sample_rate=48000,atrim=duration=${Math.max(0.1, Number(k.sekundy) || 0.1)}[a${i}]`);
     });
     const wejscia = klipy.map((_, i) => `[v${i}][a${i}]`).join('');
@@ -49,13 +50,13 @@ export function celSpawania(opis) {
  *           uruchom:(bin:string, args:string[], opcje?:object)=>Promise<any>, ffmpeg:string, celWedlug?:number }} o
  *   celWedlug = indeks klipu, którego rozmiar i fps są celem (domyślnie pierwszy, który NIE jest klockiem — podaje wołający)
  */
-export async function spawaj({ klipy, wyjscie, opisz, uruchom, ffmpeg, celWedlug = 0 }) {
+export async function spawaj({ klipy, wyjscie, opisz, uruchom, ffmpeg, celWedlug = 0, wzmocnienia = [] }) {
     if (!Array.isArray(klipy) || klipy.length < 1) throw new Error('Nie ma czego spawać.');
     const opisy = [];
-    for (const k of klipy) {
+    for (const [i, k] of klipy.entries()) {
         const o = await opisz(k);
         if (!o) throw new Error(`Nie odczytałem pliku: ${path.basename(k)}`);
-        opisy.push({ ...o, sciezka: k });
+        opisy.push({ ...o, sciezka: k, wzmocnienie: wzmocnienia[i] ?? 0 });
     }
     const cel = celSpawania(opisy[Math.min(Math.max(0, celWedlug), opisy.length - 1)]);
     const filtr = filtrSpawania(opisy, cel);
@@ -76,7 +77,7 @@ export async function spawaj({ klipy, wyjscie, opisz, uruchom, ffmpeg, celWedlug
 
 /** Zestaw klocków formatu: Start → Add/Adds → End (pliki wideo, alfabetycznie w każdym katalogu). */
 export async function zestawKlockow(katalogKlocki, format) {
-    const PODKATALOG = { YT: 'Klocki do YT', Podcat: 'Klocki do Podcatów', Kronika: 'Klocki do Kronik', Muzyka: 'Klocki do Muzyki', Movie: 'Klocki do Movie', GameShow: 'Klocki Dance', Football: 'Klocki Football', MameShow: 'Klocki Mame Show', News: 'Klocki News', RooM: 'Klocki do RooM' };
+    const PODKATALOG = { YT: 'Klocki do YT', Podcat: 'Klocki do Podcatów', Kronika: 'Klocki do Kronik', Muzyka: 'Klocki do Muzyki', Movie: 'Klocki do Movie', GameShow: 'Klocki Dance', Football: 'Klocki Football', MameShow: 'Klocki Mame Show', News: 'Klocki News', RooM: 'Klocki do RooM', Games: 'Klocki games' };
     const pod = PODKATALOG[format];
     if (!pod) throw new Error(`Nieznany format klocków „${format}” (${Object.keys(PODKATALOG).join(' / ')}).`);
     const baza = path.join(katalogKlocki, pod);

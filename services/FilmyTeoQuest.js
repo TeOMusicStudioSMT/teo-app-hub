@@ -7,6 +7,7 @@
  * Droga: gra `?film=<id>&klatki&nagranie` → klatka po klatce → ffmpeg → `produkcje/teoquest-film/montaz/teoquest_<id>_<uklad>_<jezyk>_<hex>.mp4`
  * (stamtąd Montażownia, Formaty i „📺 do publikacji” po ✓). Dźwięk przysyła gra Suwerena jako WAV, bo głosy przekute
  * w Dolinie Dźwięków żyją w jego przeglądarce. Bez niego gra składa oryginalne głosy.
+ * Gotowy film dostaje klocki TeO Games Studio (`KlockiFilmu.js`): obok surowego `…_<uklad>_…` powstaje `…_<uklad>-calosc_…` ze startem i końcówką.
  * ⚠️ JEDEN NARAZ i nie razem z biegami (przeglądarka i karta). Nic nie wychodzi z Katedry samo.
  */
 import fs from 'fs/promises';
@@ -18,17 +19,17 @@ import { spawn } from 'child_process';
 export const PROJEKT = 'teoquest-film';
 const ID = /^[a-z0-9][a-z0-9-]{0,63}$/;
 /** Okno strony i gęstość: razem 1920×1080 i 1080×1920. */
-export const UKLADY = { poziom: { width: 1280, height: 720, deviceScaleFactor: 1.5 }, pion: { width: 540, height: 960, deviceScaleFactor: 2 } };
+export const UKLADY = { poziom: { width: 1280, height: 720, deviceScaleFactor: 1.5 }, pion: { width: 540, height: 960, deviceScaleFactor: 2 }, /* zaczepka i puenta odcinka, ok. pół minuty; skraca gra (`&short`) */ short: { width: 540, height: 960, deviceScaleFactor: 2 } };
 const blad = (t, status = 400) => Object.assign(new Error(t), { status });
 /** Prawdziwy WAV, a nie cokolwiek z przeglądarki. Czyste. */
 export const czyWav = (b) => Buffer.isBuffer(b) && b.length > 44 && b.toString('latin1', 0, 4) === 'RIFF' && b.toString('latin1', 8, 12) === 'WAVE';
 export function oczyscZlecenie(o = {}) {
     const id = String(o.id ?? ''), uklad = String(o.uklad ?? 'poziom'), jezyk = String(o.jezyk ?? 'pl');
-    if (!ID.test(id)) throw blad('Złe id odcinka.'); if (!Object.hasOwn(UKLADY, uklad)) throw blad('Układ: poziom albo pion.'); if (!['pl', 'en'].includes(jezyk)) throw blad('Język: pl albo en.');
+    if (!ID.test(id)) throw blad('Złe id odcinka.'); if (!Object.hasOwn(UKLADY, uklad)) throw blad('Układ: poziom, pion albo short.'); if (!['pl', 'en'].includes(jezyk)) throw blad('Język: pl albo en.');
     return { id, uklad, jezyk };
 }
 
-/** @param {{ katalogGry: string, katalogProdukcji: string, adresMostu: string, ffmpeg: string, uruchom: Function, otworz: () => Promise<any>, zajete?: () => string|null, szyna?: any, fps?: number }} cfg */
+/** @param {{ katalogGry: string, katalogProdukcji: string, adresMostu: string, ffmpeg: string, uruchom: Function, otworz: () => Promise<any>, zajete?: () => string|null, szyna?: any, fps?: number, oprawa?: (o: { film: string, wyjscie: string, jezyk: string, bezStartu?: boolean }) => Promise<{ plik: string, brak: string[] } | null> }} cfg */
 export function utworzFilmyTeoQuest(cfg) {
     const fps = cfg.fps ?? 30, montaz = path.join(cfg.katalogProdukcji, PROJEKT, 'montaz'); let nagranie = null;
     const nadaj = (tresc, rodzaj = 'praca') => cfg.szyna?.nadaj?.({ agent: 'Kino TeoQuest', rodzaj, tresc })?.catch?.(() => {});
@@ -48,9 +49,9 @@ export function utworzFilmyTeoQuest(cfg) {
     const publicznie = (n) => { if (!n) return null; const { praca: _p, ...r } = n; return r; };
 
     /** Otwiera odcinek w grze i czeka, aż stanie na planie. Szkic Stada (`o-…`) gra pobiera z mostu. */
-    async function plan(prz, odcinek, jezyk, okno) {
+    async function plan(prz, odcinek, jezyk, okno, short = false) {
         const s = await prz.newPage(), bledy = []; s.on('pageerror', (e) => bledy.push(e.message)); await s.setViewport(okno);
-        await s.goto(`${cfg.adresMostu}/apki/teoquest/?film=${odcinek}&jezyk=${jezyk}&klatki&nagranie`, { waitUntil: 'load', timeout: 90_000 });
+        await s.goto(`${cfg.adresMostu}/apki/teoquest/?film=${odcinek}&jezyk=${jezyk}&klatki&nagranie${short ? '&short' : ''}`, { waitUntil: 'load', timeout: 90_000 });
         await s.waitForFunction(() => window.__gra?.film || window.__gra?.bladFilmu || window.__gra?.stan === 'blad', { timeout: 120_000 }).catch(() => { throw new Error(`Gra nie pokazała odcinka. ${bledy[0] ?? 'Zbudowana gra nie zna trybu kinowego?'}`); });
         const film = await s.evaluate(async () => { const f = window.__gra?.film; if (!f) return { blad: String(window.__gra?.bladFilmu ?? 'gra zgłosiła błąd przed pierwszą klatką') }; await document.fonts.ready; await f.graj(); return { trwa: f.film.trwa }; }); if (film.blad) throw new Error(`Gra odrzuciła odcinek: ${film.blad}`); return { s, bledy, film };
     }
@@ -66,7 +67,7 @@ export function utworzFilmyTeoQuest(cfg) {
     async function praca(n, wav) {
         const K = path.join(cfg.katalogProdukcji, PROJEKT, 'praca', n.id); await fs.mkdir(K, { recursive: true }); await fs.mkdir(montaz, { recursive: true }); let prz = null, ff = null;
         try {
-            prz = await cfg.otworz(); const { s, bledy, film } = await plan(prz, n.odcinek, n.jezyk, UKLADY[n.uklad]);
+            prz = await cfg.otworz(); const { s, bledy, film } = await plan(prz, n.odcinek, n.jezyk, UKLADY[n.uklad], n.uklad === 'short');
             const dzwiek = path.join(K, 'dzwiek.wav'); if (!wav) wav = Buffer.from(await s.evaluate(() => window.__gra.film.dzwiek()), 'base64'); if (!czyWav(wav)) throw new Error('Gra nie złożyła dźwięku.'); await fs.writeFile(dzwiek, wav);
             const ile = Math.round(film.trwa * fps), obraz = path.join(K, 'obraz.mp4'); let err = '', padl = null;
             ff = spawn(cfg.ffmpeg, ['-hide_banner', '-loglevel', 'error', '-y', '-f', 'image2pipe', '-c:v', 'mjpeg', '-framerate', String(fps), '-i', 'pipe:0', '-vf', 'scale=trunc(iw/2)*2:trunc(ih/2)*2:in_range=pc:out_range=tv,format=yuv420p', '-c:v', 'libx264', '-preset', 'medium', '-crf', '18', '-color_range', 'tv', obraz], { stdio: ['pipe', 'ignore', 'pipe'], windowsHide: true });
@@ -79,7 +80,8 @@ export function utworzFilmyTeoQuest(cfg) {
             ff.stdin.end(); await koniec; ff = null; if (padl) throw new Error(padl); if (bledy.length) throw new Error(`Gra zgłosiła błąd w trakcie: ${bledy[0]}`);
             const nazwa = `teoquest_${n.odcinek}_${n.uklad}_${n.jezyk}_${n.id.slice(3)}.mp4`, gotowy = path.join(K, nazwa);
             await cfg.uruchom(cfg.ffmpeg, ['-hide_banner', '-loglevel', 'error', '-y', '-i', obraz, '-i', dzwiek, '-map', '0:v:0', '-map', '1:a:0', '-c:v', 'copy', '-c:a', 'aac', '-b:a', '256k', '-t', String(film.trwa), '-movflags', '+faststart', gotowy], { windowsHide: true });
-            if (fsSync.statSync(gotowy).size < 20_000) throw new Error('Film wyszedł pusty.'); await fs.rename(gotowy, path.join(montaz, nazwa)); n.plik = nazwa;
+            if (fsSync.statSync(gotowy).size < 20_000) throw new Error('Film wyszedł pusty.'); await fs.rename(gotowy, path.join(montaz, nazwa)); n.plik = n.surowy = nazwa;
+            if (cfg.oprawa) { n.procent = 99; const calosc = nazwa.replace(`_${n.uklad}_`, `_${n.uklad}-calosc_`); try { const o = await cfg.oprawa({ film: path.join(montaz, nazwa), wyjscie: path.join(montaz, calosc), jezyk: n.jezyk, bezStartu: n.uklad === 'short' }); if (o) n.plik = calosc; n.uwaga = !o ? 'bez klocków: nie ma pasujących w „Klocki games”' : o.brak.length ? `bez klocka ${o.brak.join(' i ')}` : null; } catch (e) { n.uwaga = `klocki się nie dokleiły: ${String(e.stderr || e.message).slice(-160)}`; } }
         } finally { if (ff) { ff.stdin.destroy(); ff.kill(); } await prz?.close().catch(() => {}); await fs.rm(K, { recursive: true, force: true }).catch(() => {}); }
     }
     return { nagraj, kadry, stan: () => publicznie(nagranie), odcinki, pliki, trwa, montaz };
