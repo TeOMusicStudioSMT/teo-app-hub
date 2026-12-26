@@ -25,7 +25,8 @@ import { execFile } from 'node:child_process';
 export const ALBUM = 'RooM Companion';
 export const ALBUM_ACH = 'ACH SQUER';
 export const ALBUM_OJP = 'One Jo-Puso';   // 📻 Radio Latarni (services/RadioGier.js): jeden utwór dziennie, kopię do gry robi RadioGier
-export const ALBUMY = [ALBUM, ALBUM_ACH, ALBUM_OJP];
+export const ALBUM_KINA = 'Kino TeoQuest';   // 🎬 muzyka odcinków (services/MuzykaOdcinkow.js): kopię do gry robi MuzykaOdcinkow
+export const ALBUMY = [ALBUM, ALBUM_ACH, ALBUM_OJP, ALBUM_KINA];
 /** Album z zapytania — czyste (test): tylko znane, domyślnie RooM Companion. */
 export const czytajAlbum = (a) => (a === undefined || a === null || a === '' ? ALBUM : ALBUMY.includes(a) ? a : null);
 
@@ -182,7 +183,7 @@ export function utworzMuzykeFlash(cfg) {
                 await fs.writeFile(path.join(dir, 'meta.json'), `${JSON.stringify(meta, null, 2)}\n`);
                 meta.katalogGry = album === ALBUM_ACH
                     ? await doKataloguAch(bufor, nr, tytulPokaz ?? nazwa.slice(4)).catch((e) => `błąd: ${e.message}`)
-                    : album === ALBUM_OJP ? null
+                    : album === ALBUM_OJP || album === ALBUM_KINA ? null
                     : await doKataloguGry(adresMuzyki, bufor, nr).catch((e) => `błąd: ${e.message}`);
                 return meta;
             } finally {
