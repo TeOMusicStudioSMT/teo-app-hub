@@ -66,6 +66,7 @@ const odm = (s) => s.odmiana ?? s.nazwa, zrosle = (a, b) => WROSNIETE.some((w) =
 export function dzialanie(z, d) {
     if (z === 'radio-latarni' && SEGMENTY.get(d)?.gra && !zrosle(z, d)) return { typ: 'radio', opis: `Utwory dnia z Radia Latarni grają też w ${odm(SEGMENTY.get(d))}. Usłyszysz je przy następnym wejściu do gry.` };
     if (z === 'bieg-sprawnosci' && d === 'studio-zebrra') return { typ: 'bieg', opis: 'Skrót każdego zachowanego biegu trafia do materiałów Zebry w Montażowni TeO Story.' };
+    if (z === 'story' && d === 'teoquest') return { typ: 'kino', opis: 'Odcinki kina TeoQuest zapisują się w serialu „Kino TeoQuest” u Reżysera, a odcinek zaplanowany tam jest następnym tematem dla Stada.' };
     if (z === 'stado' && SEGMENTY.get(d)?.gra) return { typ: 'meldunek', opis: `Raz dziennie, gdy w kodzie coś się zmieniło, stado dopisuje meldunek do historii ${SEGMENTY.get(d).nazwa}. Do chmury idą tylko tytuły zmian.` };
     return null;
 }
@@ -78,7 +79,7 @@ export function ustawPare(a, b) {
 export function mozliwe() { const w = []; for (const a of SEGMENTY.keys()) for (const b of SEGMENTY.keys()) { const d = a !== b && dzialanie(a, b); if (d) w.push({ z: a, do: b, opis: d.opis }); } return w; }
 
 /** Dokąd można przepiąć synapsę jednym kliknięciem: segmenty, w których działa tak samo, i te zrośnięte. Czyste. */
-export function celePrzepiecia(z, d) { const typ = dzialanie(z, d)?.typ; if (!typ || typ === 'bieg') return []; return GRY.filter((g) => g.id !== d && (dzialanie(z, g.id)?.typ === typ || (typ === 'radio' && zrosle(z, g.id)))).map((g) => ({ id: g.id, zrosla: zrosle(z, g.id) })); }
+export function celePrzepiecia(z, d) { const typ = dzialanie(z, d)?.typ; if (!typ || typ === 'bieg' || typ === 'kino') return []; return GRY.filter((g) => g.id !== d && (dzialanie(z, g.id)?.typ === typ || (typ === 'radio' && zrosle(z, g.id)))).map((g) => ({ id: g.id, zrosla: zrosle(z, g.id) })); }
 
 const odmien = (n, [j, k, w]) => (n === 1 ? j : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? k : w);
 /** Księga Własności → licznik na Skarbiec. Liczy tylko przedmioty z pieczęcią. Czyste. */
@@ -136,7 +137,7 @@ export function utworzDrzewo(cfg) {
     /** Wykonuje działanie synapsy i zapamiętuje wynik (dobry albo powód). */
     async function uruchomDzialanie(x, wlacz) {
         const d = dzialanie(x.z, x.do); if (!d) return null; let w;
-        try { w = { ok: true, tekst: await { radio: (tak) => synchronizujRadio(tak, x.do), bieg: synchronizujBiegi, meldunek: (tak) => (tak ? meldunek(x.do) : 'Stado już tu nie pisze.') }[d.typ](wlacz) }; } catch (e) { w = { ok: false, tekst: String(e.message).slice(0, 260) }; }
+        try { w = { ok: true, tekst: await { radio: (tak) => synchronizujRadio(tak, x.do), bieg: synchronizujBiegi, kino: (tak) => { if (!cfg.kino) throw new Error('Most nie zna jeszcze odcinków Stada.'); return cfg.kino(tak); }, meldunek: (tak) => (tak ? meldunek(x.do) : 'Stado już tu nie pisze.') }[d.typ](wlacz) }; } catch (e) { w = { ok: false, tekst: String(e.message).slice(0, 260) }; }
         w.kiedy = teraz().toISOString(); if (wlacz) wyniki.set(x.id, w); else wyniki.delete(x.id); return w;
     }
     async function polacz(a, b, tak = true) {
@@ -262,7 +263,7 @@ export function utworzDrzewo(cfg) {
     const poZdarzeniu = async (z, d) => { try { if (await polaczone(z, d)) return await uruchomDzialanie({ id: `${z}>${d}`, z, do: d }, true); } catch { /* synapsa pokaże powód na Drzewie */ } return null; };
     /** Nowy utwór idzie do każdej gry, z którą radio jest połączone. */
     const poUtworze = async () => { const w = []; for (const g of GRY) if (dzialanie('radio-latarni', g.id)) w.push(await poZdarzeniu('radio-latarni', g.id)); return w.filter(Boolean); };
-    return { cale, lista, polacz, przepnij, wezel, dodajKierunek, odhacz, usunKierunek, wpis, usunWpis, meldunek, start, dzien, startPetli, poUtworze, poBiegu: () => poZdarzeniu('bieg-sprawnosci', 'studio-zebrra') };
+    return { cale, lista, polaczone, polacz, przepnij, wezel, dodajKierunek, odhacz, usunKierunek, wpis, usunWpis, meldunek, start, dzien, startPetli, poUtworze, poBiegu: () => poZdarzeniu('bieg-sprawnosci', 'studio-zebrra') };
 }
 export function zamontujTrasyDrzewa(app, D) {
     const odp = (res, p) => Promise.resolve().then(p).then((o) => res.json({ success: true, ...o })).catch((e) => res.status(e.kod ?? 400).json({ success: false, message: e.message }));

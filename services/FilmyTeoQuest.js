@@ -32,9 +32,11 @@ export function oczyscZlecenie(o = {}) {
 export function utworzFilmyTeoQuest(cfg) {
     const fps = cfg.fps ?? 30, montaz = path.join(cfg.katalogProdukcji, PROJEKT, 'montaz'); let nagranie = null;
     const nadaj = (tresc, rodzaj = 'praca') => cfg.szyna?.nadaj?.({ agent: 'Kino TeoQuest', rodzaj, tresc })?.catch?.(() => {});
-    async function odcinki() { try { return JSON.parse(await fs.readFile(path.join(cfg.katalogGry, 'dist', 'filmy', 'spis.json'), 'utf8')).odcinki.filter((o) => ID.test(o.id)); } catch { return []; } }
+    const spis = async (plik) => { try { return JSON.parse(await fs.readFile(path.join(cfg.katalogGry, 'dist', 'filmy', plik), 'utf8')).odcinki.filter((o) => ID.test(o.id)); } catch { return []; } };
+    /** Wbudowane w grę i te od Stada, po ✓. */
+    const odcinki = async () => [...await spis('spis.json'), ...await spis('stado-spis.json')];
     async function pliki() { return (await fs.readdir(montaz).catch(() => [])).filter((f) => /^teoquest_[a-z0-9_-]+\.mp4$/.test(f)).sort(); }
-    const trwa = () => nagranie?.stan === 'robi';
+    let robiKadry = false; const trwa = () => nagranie?.stan === 'robi' || robiKadry;
 
     async function nagraj(zlecenie, wav = null) {
         const z = oczyscZlecenie(zlecenie); if (trwa()) throw blad('Jedno nagranie już trwa.', 409); const zaj = cfg.zajete?.(); if (zaj) throw blad(zaj, 409);
@@ -45,13 +47,26 @@ export function utworzFilmyTeoQuest(cfg) {
     }
     const publicznie = (n) => { if (!n) return null; const { praca: _p, ...r } = n; return r; };
 
+    /** Otwiera odcinek w grze i czeka, aż stanie na planie. Szkic Stada (`o-…`) gra pobiera z mostu. */
+    async function plan(prz, odcinek, jezyk, okno) {
+        const s = await prz.newPage(), bledy = []; s.on('pageerror', (e) => bledy.push(e.message)); await s.setViewport(okno);
+        await s.goto(`${cfg.adresMostu}/apki/teoquest/?film=${odcinek}&jezyk=${jezyk}&klatki&nagranie`, { waitUntil: 'load', timeout: 90_000 });
+        await s.waitForFunction(() => window.__gra?.film || window.__gra?.bladFilmu || window.__gra?.stan === 'blad', { timeout: 120_000 }).catch(() => { throw new Error(`Gra nie pokazała odcinka. ${bledy[0] ?? 'Zbudowana gra nie zna trybu kinowego?'}`); });
+        const film = await s.evaluate(async () => { const f = window.__gra?.film; if (!f) return { blad: String(window.__gra?.bladFilmu ?? 'gra zgłosiła błąd przed pierwszą klatką') }; await document.fonts.ready; await f.graj(); return { trwa: f.film.trwa }; }); if (film.blad) throw new Error(`Gra odrzuciła odcinek: ${film.blad}`); return { s, bledy, film };
+    }
+    /** 📸 Kilka zdjęć odcinka dla Izby zgód. `chwile` = ułamki długości, rosnąco. */
+    async function kadry(odcinek, chwile, pliki, jezyk = 'pl') {
+        if (trwa()) throw blad('Jedno nagranie już trwa.', 409); const zaj = cfg.zajete?.(); if (zaj) throw blad(zaj, 409); robiKadry = true; let prz = null;
+        try { prz = await cfg.otworz(); const { s, bledy, film } = await plan(prz, odcinek, jezyk, { width: 960, height: 540, deviceScaleFactor: 1 }); let t = 0;
+            for (const [i, u] of chwile.entries()) { const cel = film.trwa * u; await s.evaluate(async (ile) => { for (let k = 0; k < ile; k++) { window.__gra.krok(1 / 20); await null; } window.__gra.rysuj(); }, Math.max(1, Math.round((cel - t) * 20))); t = cel; await fs.mkdir(path.dirname(pliki[i]), { recursive: true }); await s.screenshot({ path: pliki[i] }); }
+            if (bledy.length) throw new Error(`Gra zgłosiła błąd: ${bledy[0]}`); return { trwa: film.trwa, pliki };
+        } finally { robiKadry = false; await prz?.close().catch(() => {}); }
+    }
+
     async function praca(n, wav) {
         const K = path.join(cfg.katalogProdukcji, PROJEKT, 'praca', n.id); await fs.mkdir(K, { recursive: true }); await fs.mkdir(montaz, { recursive: true }); let prz = null, ff = null;
         try {
-            prz = await cfg.otworz(); const s = await prz.newPage(), bledy = []; s.on('pageerror', (e) => bledy.push(e.message)); await s.setViewport(UKLADY[n.uklad]);
-            await s.goto(`${cfg.adresMostu}/apki/teoquest/?film=${n.odcinek}&jezyk=${n.jezyk}&klatki&nagranie`, { waitUntil: 'load', timeout: 90_000 });
-            await s.waitForFunction(() => window.__gra?.film || window.__gra?.stan === 'blad', { timeout: 120_000 }).catch(() => { throw new Error(`Gra nie pokazała odcinka. ${bledy[0] ?? 'Zbudowana gra nie zna trybu kinowego?'}`); });
-            const film = await s.evaluate(async () => { const f = window.__gra?.film; if (!f) return null; await document.fonts.ready; await f.graj(); return { trwa: f.film.trwa }; }); if (!film) throw new Error('Gra zgłosiła błąd przed pierwszą klatką.');
+            prz = await cfg.otworz(); const { s, bledy, film } = await plan(prz, n.odcinek, n.jezyk, UKLADY[n.uklad]);
             const dzwiek = path.join(K, 'dzwiek.wav'); if (!wav) wav = Buffer.from(await s.evaluate(() => window.__gra.film.dzwiek()), 'base64'); if (!czyWav(wav)) throw new Error('Gra nie złożyła dźwięku.'); await fs.writeFile(dzwiek, wav);
             const ile = Math.round(film.trwa * fps), obraz = path.join(K, 'obraz.mp4'); let err = '', padl = null;
             ff = spawn(cfg.ffmpeg, ['-hide_banner', '-loglevel', 'error', '-y', '-f', 'image2pipe', '-c:v', 'mjpeg', '-framerate', String(fps), '-i', 'pipe:0', '-vf', 'scale=trunc(iw/2)*2:trunc(ih/2)*2:in_range=pc:out_range=tv,format=yuv420p', '-c:v', 'libx264', '-preset', 'medium', '-crf', '18', '-color_range', 'tv', obraz], { stdio: ['pipe', 'ignore', 'pipe'], windowsHide: true });
@@ -67,7 +82,7 @@ export function utworzFilmyTeoQuest(cfg) {
             if (fsSync.statSync(gotowy).size < 20_000) throw new Error('Film wyszedł pusty.'); await fs.rename(gotowy, path.join(montaz, nazwa)); n.plik = nazwa;
         } finally { if (ff) { ff.stdin.destroy(); ff.kill(); } await prz?.close().catch(() => {}); await fs.rm(K, { recursive: true, force: true }).catch(() => {}); }
     }
-    return { nagraj, stan: () => publicznie(nagranie), odcinki, pliki, trwa, montaz };
+    return { nagraj, kadry, stan: () => publicznie(nagranie), odcinki, pliki, trwa, montaz };
 }
 export function zamontujTrasyFilmowTeoQuest(app, F, { surowe }) {
     const odp = (res, p) => p.then((d) => res.json({ success: true, ...d })).catch((e) => res.status(e.status ?? 500).json({ success: false, message: e.message }));

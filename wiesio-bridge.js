@@ -304,6 +304,7 @@ import { utworzMuzykeFlash, zamontujTrasyMuzykiFlash } from './services/MuzykaFl
 import { utworzRadioGier, zamontujTrasyRadiaGier } from './services/RadioGier.js';
 import { utworzBiegSprawnosci, zamontujTrasyBieguSprawnosci } from './services/BiegSprawnosci.js';
 import { utworzFilmyTeoQuest, zamontujTrasyFilmowTeoQuest } from './services/FilmyTeoQuest.js';
+import { utworzOdcinkiStada, zamontujTrasyOdcinkow, zeStory } from './services/OdcinkiStada.js';
 import { celNocy, licznikKsiegi, utworzDrzewo, zamontujTrasyDrzewa } from './services/DrzewoKatedry.js';
 import { utworzBudowniczego, zamontujTrasyBudowniczego, generatorWProcesie } from './services/BudowniczyPokojow.js';
 import { utworzArenaStada, zamontujTrasyArenyStada } from './services/ArenaStada.js';
@@ -17308,10 +17309,21 @@ const FilmyTeoQuest = utworzFilmyTeoQuest({ katalogGry: path.join(APKI_DIR, 'teo
     zajete: () => (NocnyBieg.trwa() || BiegSprawnosci.trwa() ? 'Trwa bieg modelu. Jedna przeglądarka naraz.' : null),
     otworz: async () => (await import('puppeteer')).default.launch({ headless: true, defaultViewport: null, args: ['--no-sandbox', '--mute-audio', '--autoplay-policy=no-user-gesture-required', ...glNocnegoBiegu()] }) });
 zamontujTrasyFilmowTeoQuest(app, FilmyTeoQuest, { surowe: express.raw({ type: 'audio/wav', limit: '60mb' }) });
+// 🎬 Odcinki Stada (services/OdcinkiStada.js): TeOgochi piszą scenopisy PL i EN, kamerę układa kod gry, ✓ w Izbie wkłada odcinek do kina.
+const KinoStory = zeStory({ polaczone: () => DrzewoKatedry.polaczone('story', 'teoquest'), pamiec: (s) => rezyserPamiec(ANTIGRAVITY_DIR, s), zaloz: (n, o) => utworzProjekt(ANTIGRAVITY_DIR, n, o), dodaj: (s, o) => dodajOdcinek(ANTIGRAVITY_DIR, s, o), zmien: (s, id, o) => zmienOdcinek(ANTIGRAVITY_DIR, s, id, o) });
+const OdcinkiStada = utworzOdcinkiStada({ katalog: path.join(ANTIGRAVITY_DIR, 'odcinki-stada'), katalogGry: path.join(APKI_DIR, 'teoquest'), story: KinoStory,
+    pisz: async ({ system, prompt, model }) => (await piszModelem(model, system, prompt, { json: true })).tekst,
+    model: (agent) => TrybKatedry.modelDla(ModeleAgentow.modelZPamieci(agent) || modelMechanika()),
+    karta: async (agent) => (await Persony.karta(agent))?.tresc ?? null,
+    czyWyklute: async (agent) => ((await stanDlaTelefonu()).gatunki ?? []).some((g) => g.id === agent && g.wyklute),
+    kadry: (id, chwile, pliki) => FilmyTeoQuest.kadry(id, chwile, pliki),
+    nagroda: (o) => nagrodaZaPrace(o), jajo: { decyzja: (o) => Jajo.decyzja(o), wiesc: (o) => Jajo.wiesc(o) } });
+zamontujTrasyOdcinkow(app, OdcinkiStada); Izba.zarejestruj(OdcinkiStada.zrodloIzby); OdcinkiStada.startPetli();
 RadioGier.startPetli();
 // 🌳 Żywe Drzewo Katedry (services/DrzewoKatedry.js): Korzeń i studia, węzły produkcyjne gier (GDD, kamienie, historia z gita) i synapsy między segmentami.
 const apkaHuba = (id) => async () => (fsSync.existsSync(path.join(__dirname, 'public', 'apps', id, 'index.html')) ? { stan: 'dziala', tekst: 'Studio gotowe do otwarcia' } : { stan: 'brak', tekst: 'Studio nie jest zbudowane w tej Katedrze' });
 const DrzewoKatedry = utworzDrzewo({
+    kino: async (tak) => KinoStory.polacz(tak, await OdcinkiStada.wGrze()),   // 🎬 TeO Story ↔ TeoQuest
     katalog: path.join(ANTIGRAVITY_DIR, 'drzewo-katedry'), katalogi: { apki: APKI_DIR, studia: path.join(APKI_DIR, '..'), most: __dirname }, katalogPaczek: path.join(ANTIGRAVITY_DIR, 'gry-paczki'), katalogProdukcji: path.join(ANTIGRAVITY_DIR, 'produkcje'),
     uruchom: execFileAsync, szyna: Szyna, wczytajGdd: (gra) => Gdd.wczytaj(gra), produkcjaTrwa: (gra) => Gdd.produkcja(gra)?.stan === 'trwa', biegi: () => BiegSprawnosci.lista(), filmBiegu: (id) => path.join(ANTIGRAVITY_DIR, 'bieg-sprawnosci', id, 'filmy', 'skrot.mp4'),
     pula: (p) => { if (!DarmowaPula) throw new Error('Darmowa Pula jeszcze nie wstała.'); return DarmowaPula.pisz({ ...p, tryb: 'tlo', mecz: 'katedra-tlo' }); },
