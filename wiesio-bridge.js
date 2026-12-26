@@ -293,6 +293,8 @@ import { CZCIONKI as CZCIONKI_NAPISOW } from './services/PowitanieDnia.js';
 import { utworzZlotaRybke, zamontujTrasyRybki } from './services/ZlotaRybka.js';
 import { utworzIzbe, zamontujTrasyIzby } from './services/IzbaZgod.js';
 import { utworzWarsztat, zamontujTrasyWarsztatu } from './services/WarsztatStada.js';
+import { utworzLupyStada, zamontujTrasyLupow } from './services/LupyStada.js';
+import { utworzSakiewke, zamontujTrasySakiewki } from './services/SakiewkaGier.js';
 import { utworzZwiadowceDystrybucji, zamontujTrasyDystrybucji } from './services/ZwiadowcaDystrybucji.js';
 import { utworzPaczkeJoPuso, zamontujTrasyPaczki } from './services/PaczkaJoPuso.js';
 import { utworzPokoje, zamontujTrasyPokojow } from './services/PokojeSwiatow.js';
@@ -4872,6 +4874,15 @@ const WlasnoscGrv = utworzWlasnosc({
     podpisz: (t) => Wizytowka.podpiszTekst(t),
 });
 zamontujTrasyWlasnosci(app, WlasnoscGrv);
+// 🪙 Sakiewka gier (services/SakiewkaGier.js): GRV znalezione i wydane w grach to to samo saldo właściciela, co w całej Katedrze.
+const SakiewkaGier = utworzSakiewke({
+    katalog: ANTIGRAVITY_DIR, katalogApek: APKI_DIR, szyna: ({ tresc, dane }) => { Promise.resolve(Szyna.nadaj({ agent: 'bilans', rodzaj: 'grv', tresc, dane })).catch(() => {}); },
+    ksiega: {
+        wlasciciel: () => wlascicielKsiegi(), zarzadca: () => zarzadcaKsiegi(), saldo: async (w) => (await loadGrvLedger()).nodes[w]?.grv ?? 0,
+        przelej: async (od, doWezla, kwota, notatka) => { const w = await przelejGrv(od, doWezla, kwota); await sealGrv('gra', { od, do: doWezla, kwota, ...notatka }); await saveGrvLedger(); return w; },
+    },
+});
+zamontujTrasySakiewki(app, SakiewkaGier);
 app.get('/api/grv/genesis', async (req, res) => {
     const L = await loadGrvLedger();
     res.json({
@@ -16362,6 +16373,15 @@ const Warsztat = utworzWarsztat({ katalog: path.join(ANTIGRAVITY_DIR, 'warsztat-
 zamontujTrasyWarsztatu(app, Warsztat);
 Izba.zarejestruj(Jukebox.zrodloIzby);   // 📚 księgi zgłoszone Kluczem Venue — publikuje dopiero ✓ Suwerena
 Izba.zarejestruj(Warsztat.zrodloIzby);
+// 🎁 Łupy Stada (services/LupyStada.js): TeOgochi projektują talizmany do TeoQuest z list gry, ✓ Suwerena wkłada je do łupów.
+const LupyStada = utworzLupyStada({ katalog: path.join(ANTIGRAVITY_DIR, 'lupy-stada'), katalogGry: path.join(APKI_DIR, 'teoquest'),
+    pisz: async ({ system, prompt, model }) => (await piszModelem(model, system, prompt, { json: true })).tekst,
+    model: (agent) => TrybKatedry.modelDla(ModeleAgentow.modelZPamieci(agent) || modelMechanika()),
+    karta: async (agent) => (await Persony.karta(agent))?.tresc ?? null,
+    czyWyklute: async (agent) => ((await stanDlaTelefonu()).gatunki ?? []).some((g) => g.id === agent && g.wyklute),
+    zrzut: ({ zapytanie, plik }) => AppStudio.zrzutGry('teoquest', { zapytanie, plik, czekajMs: 400 }),
+    nagroda: (o) => nagrodaZaPrace(o), jajo: { decyzja: (o) => Jajo.decyzja(o), wiesc: (o) => Jajo.wiesc(o) } });
+zamontujTrasyLupow(app, LupyStada); Izba.zarejestruj(LupyStada.zrodloIzby);
 Izba.zarejestruj(KsiegaWielowymiarowa.zrodloIzby);   // 🌌 gałęzie Żywych Ksiąg z innych Katedr — ✓/✕ także z telefonu
 Izba.zarejestruj(Jason.zrodloIzby);   // 🎛️ pakiety kampanii Jasona (utwór Suno + okładka) — ✓/✕ także z telefonu
 // 👕🔭 Zwiadowca kanałów dystrybucji (services/ZwiadowcaDystrybucji.js): POD/marketplace/sklepy twórców dla merchu Teterhii i Mini —
@@ -16402,7 +16422,7 @@ ${p.opis ?? ''}`,
         : akcja === 'odrzuc' ? SklepMini.odrzuc(id)
         : akcja === 'wznow' ? SklepMini.wznow(id, { zgodaKredyty: SKLEP_BUDZET })
         : SklepMini.przyjmij(id, { zgodaKredyty: SKLEP_BUDZET }) });
-Warsztat.startPetli();
+Warsztat.startPetli(); LupyStada.startPetli();
 zamontujTrasyIzby(app, Izba, { dostep: dostepStada });
 
 // ── 🎭 Aktorzy i wywiad o filmie (services/WywiadAktorow.js) ──

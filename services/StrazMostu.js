@@ -64,6 +64,8 @@ export const SCIEZKI_TYLKO_LOKALNE = [
     '/api/mame-leon',   // 🦎 Mame Leon Show: model, głos, nagranie, publikacja — tylko przy maszynie
     '/api/zywa-ksiega',   // 📖 Żywa Księga: wpisy Suwerena, nagranie twarzy, stado (model, FLUX) — tylko przy maszynie (publiczny odczyt = wizytówka, krok 3)
     '/api/grv/wlasnosc',     // 🌀 Księga własności przedmiotów (portale między grami) — tylko przy maszynie
+    '/api/grv/gry',          // 🪙 Sakiewka gier: GRV znalezione i wydane w grach — tylko przy maszynie
+    '/api/teoquest/',        // 🎁 Łupy Stada: talizmany do TeoQuest (model, puppeteer) — przy maszynie; z telefonu decyzje idą przez Izbę zgód
     '/api/grv/przedmioty',   // 🔏 Pieczęć Katedry na przedmiotach gier: podpis kluczem wizytówki — tylko przy maszynie
     '/api/firma/',   // 🏢 Firma: profil biznesu, Skarbnik (przychody/koszty), Mecenas (szkice dokumentów) — tylko przy maszynie
     '/api/zebrra-fashion',   // 👗 Zebrra Fashion: FLUX, model, głos, publikacja — tylko przy maszynie
