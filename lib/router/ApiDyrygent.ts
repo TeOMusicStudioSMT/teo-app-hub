@@ -80,22 +80,28 @@ export const CLOUD_MODELS: CloudModelOption[] = [
     // ⚠️ `tier` steruje routerem i portfelem: 'fast' = tani/szybki, 'heavy' = drogi.
     // Fable 5 jest NAJDROŻSZY z rodziny — w tierze 'fast' zjadałby budżet przy
     // każdym „szybkim" zapytaniu. Kolejność: od najtańszego do najmocniejszego.
-    { id: 'claude-haiku-4-5',  label: 'Claude Haiku 4.5',  tier: 'fast'     },
+    // Sprawdzone 2026-12-03 na koncie Suwerena (`GET /api/modele/chmura`):
+    // konto serwuje DOKŁADNIE te cztery. Zdjęte, bo konto ich nie zna:
+    // `claude-haiku-4-5` (jest 5.5), `claude-sonnet-5`, `claude-opus-5`,
+    // `claude-fable-5-1` (jest 5.2).
+    { id: 'claude-haiku-5-5',  label: 'Claude Haiku 5.5',  tier: 'fast'     },
     { id: 'claude-sonnet-5-5', label: 'Claude Sonnet 5.5', tier: 'balanced' },
-    { id: 'claude-sonnet-5',   label: 'Claude Sonnet 5',   tier: 'balanced' },
     { id: 'claude-opus-5-5',   label: 'Claude Opus 5.5',   tier: 'heavy'    },
-    { id: 'claude-opus-5',     label: 'Claude Opus 5',     tier: 'heavy'    },
-    { id: 'claude-fable-5-1',  label: 'Claude Fable 5.1',  tier: 'heavy'    },
+    { id: 'claude-fable-5-2',  label: 'Claude Fable 5.2',  tier: 'heavy'    },
     // ── Gemini (Google) ────────────────────────────────────────────
     // Nazwa = to, co idzie do Google API. Dawniej „Gemini 3.x” po cichu wysyłało gemini-1.5-* (wycofane przez
     // Google) — teraz idzie prawdziwa nazwa; gdy jej nie ma na koncie, Google odpowie błędem wprost.
     // Aktualna lista z konta: most → GET /api/modele/chmura (klucz udostępniony mostowi w Kiblu).
-    { id: 'gemini-3.1-pro',        label: 'Gemini 3.1 Pro',        tier: 'heavy' },
-    { id: 'gemini-3.5-flash',      label: 'Gemini 3.5 Flash',      tier: 'fast'  },
-    { id: 'gemini-3-flash',        label: 'Gemini 3 Flash',        tier: 'fast'  },
-    { id: 'gemini-3.1-flash-lite', label: 'Gemini 3.1 Flash-Lite', tier: 'fast'  },
-    { id: 'gemini-2.5-pro',        label: 'Gemini 2.5 Pro',        tier: 'heavy' },
-    { id: 'gemini-2.5-flash',      label: 'Gemini 2.5 Flash',      tier: 'fast'  },
+    // ⚗️ Google nazywa teraz modele PIERWIASTKAMI (mail „MODEL DEPRECATION”
+    // 2026-12-02 + quickstart AI Studio z `gemini-4-hydrogen`). Ta lista jest
+    // SPRAWDZONA na koncie Suwerena przez `GET /api/modele/chmura`, nie zgadnięta.
+    // `gemini-4-argon` celowo POMINIĘTY: od 15.12.2026 przestaje być osobnym
+    // modelem, a żądania i tak przekierują się na carbon — nie ma po co go wybierać.
+    { id: 'gemini-4-carbon',       label: 'Gemini 4 Carbon',       tier: 'heavy' },
+    { id: 'gemini-4-neon',         label: 'Gemini 4 Neon',         tier: 'fast'  },
+    // ⚠️ Hydrogen jest w quickstarcie Google, ale jego klasy NIE ZNAM —
+    // mail mówi tylko o argonie, carbonie i neonie. Do sprawdzenia w boju.
+    { id: 'gemini-4-hydrogen',     label: 'Gemini 4 Hydrogen',     tier: 'fast'  },
 ];
 
 export const ApiDyrygent = {
@@ -189,9 +195,9 @@ export const ApiDyrygent = {
         if (typeof window !== 'undefined') {
             return localStorage.getItem('otakos_cloud_fast_model') ||
                    localStorage.getItem('otakos_cloud_model') || // kompatybilność wsteczna
-                   'claude-haiku-4-5';
+                   'claude-haiku-5-5';
         }
-        return 'claude-haiku-4-5';
+        return 'claude-haiku-5-5';
     },
 
     /** Model chmury dla Adamusa (ciężki) — z localStorage */

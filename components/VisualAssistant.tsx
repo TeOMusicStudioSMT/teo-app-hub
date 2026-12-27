@@ -193,7 +193,11 @@ export const VisualAssistant: React.FC<{ onClose: () => void }> = ({ onClose }) 
                 // Gemini Flash zazwyczaj zwraca tekst. Jeśli masz dostęp do modelu multimodalnego
                 // zwracającego obraz, nazwa modelu musi być poprawna.
                 const response = await ai.models.generateContent({
-                    model: 'gemini-2.5-flash-image', // Upewnij się co do nazwy modelu! Może 'gemini-1.5-pro' lub 'imagen-3.0-generate-001'?
+                    // ⚗️ SPRAWDZONE na koncie Suwerena 2026-12-02 (v1beta/models, 50 modeli):
+                    // obrazowe NIE przeszły na pierwiastki — są `gemini-3.1-flash-image`
+                    // (stabilny, lekki), `gemini-3-pro-image` i stary `gemini-2.5-flash-image`.
+                    // Rodzina Gemini 4 (argon/carbon/hydrogen/neon) nie ma wariantu obrazowego.
+                    model: 'gemini-3.1-flash-image',
                     contents: {
                         parts: [
                             { inlineData: { data: imageData, mimeType: 'image/jpeg' } },

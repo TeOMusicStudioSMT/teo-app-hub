@@ -21,7 +21,7 @@ import fs from 'fs/promises';
 import fsSync from 'fs';
 import path from 'path';
 
-export const DOMYSLNE_MODELE = { anthropic: 'claude-sonnet-5-5', gemini: 'gemini-3.8-flash' };
+export const DOMYSLNE_MODELE = { anthropic: 'claude-sonnet-5-5', gemini: 'gemini-4-neon' };
 export const DOMYSLNY_LIMIT = 2_000_000;   // tokenów dziennie (wejście + wyjście)
 
 const dzisiaj = (teraz) => new Date(teraz()).toISOString().slice(0, 10);
@@ -37,14 +37,20 @@ export function utworzTryb({ katalog, klucz, ollamaBase, fetch: f = globalThis.f
     const zapisz = () => { clearTimeout(zapisDo); zapisDo = setTimeout(() => { fs.mkdir(katalog, { recursive: true }).then(() => fs.writeFile(plik, JSON.stringify(s, null, 2), 'utf8')).catch(() => {}); }, 500); };
     const nowyDzien = () => { const d = dzisiaj(teraz); if (s.dzien !== d) { s.dzien = d; s.tokeny = 0; s.wywolan = 0; } };
 
-    /** Dostawca i model chmury, którym naprawdę możemy mówić — albo null z powodem. */
-    function chmura() {
+    /** Dostawcy chmury z kluczem, w kolejności prób (auto: Claude → Gemini). */
+    function kandydaciChmury() {
         const kolejnosc = s.dostawca === 'auto' ? ['anthropic', 'gemini'] : [s.dostawca];
+        const lista = [];
         for (const d of kolejnosc) {
             const k = klucz(d);
-            if (k) return { dostawca: d, model: (s.model && (s.dostawca === d)) ? s.model : DOMYSLNE_MODELE[d], klucz: k };
+            if (k) lista.push({ dostawca: d, model: (s.model && (s.dostawca === d)) ? s.model : DOMYSLNE_MODELE[d], klucz: k });
         }
-        return null;
+        return lista;
+    }
+
+    /** Dostawca i model chmury, którym naprawdę możemy mówić — albo null z powodem. */
+    function chmura() {
+        return kandydaciChmury()[0] ?? null;
     }
 
     /** Czy TERAZ mówimy z chmurą (tryb + klucz + limit). */
@@ -161,19 +167,22 @@ export function utworzTryb({ katalog, klucz, ollamaBase, fetch: f = globalThis.f
                 return null;   // cała pula padła — lokalna Ollama
             }
         }
-        const model = `${a.dostawca === 'anthropic' ? 'claude' : 'gemini'}:${a.model}`;
-        try {
-            const w = await mow(a, { ...wejscie, json, temperatura });
-            nowyDzien(); s.tokeny += w.wej + w.wyj; s.wywolan++; zapisz();
-            const czesc = trasa === '/api/chat' ? { message: { role: 'assistant', content: w.tekst } } : { response: w.tekst };
-            const pusta = trasa === '/api/chat' ? { message: { role: 'assistant', content: '' } } : { response: '' };
-            const koniec = { model, created_at: new Date(teraz()).toISOString(), done: true, done_reason: 'stop', prompt_eval_count: w.wej, eval_count: w.wyj, ...pusta };
-            return strumien ? odpowiedz([{ model, done: false, ...czesc }, koniec], true) : odpowiedz([{ ...koniec, ...czesc }], false);
-        } catch (e) {
-            // Chmura padła (kredyty, sieć) — nie wywracamy modułu: idzie lokalnie, a powód zostaje w stanie.
-            s.ostatniBlad = { kiedy: new Date(teraz()).toISOString(), tekst: String(e.message).slice(0, 300) }; zapisz();
-            return null;
+        for (const kandydat of kandydaciChmury()) {
+            const model = `${kandydat.dostawca === 'anthropic' ? 'claude' : 'gemini'}:${kandydat.model}`;
+            try {
+                const w = await mow(kandydat, { ...wejscie, json, temperatura });
+                nowyDzien(); s.tokeny += w.wej + w.wyj; s.wywolan++; zapisz();
+                const czesc = trasa === '/api/chat' ? { message: { role: 'assistant', content: w.tekst } } : { response: w.tekst };
+                const pusta = trasa === '/api/chat' ? { message: { role: 'assistant', content: '' } } : { response: '' };
+                const koniec = { model, created_at: new Date(teraz()).toISOString(), done: true, done_reason: 'stop', prompt_eval_count: w.wej, eval_count: w.wyj, ...pusta };
+                return strumien ? odpowiedz([{ model, done: false, ...czesc }, koniec], true) : odpowiedz([{ ...koniec, ...czesc }], false);
+            } catch (e) {
+                // Chmura padła (kredyty, sieć) — zapisujemy powód i próbujemy kolejnego dostawcy (np. Gemini w trybie auto),
+                // a dopiero gdy wszyscy zawiodą, spadamy do lokalnej Ollamy.
+                s.ostatniBlad = { kiedy: new Date(teraz()).toISOString(), tekst: String(e.message).slice(0, 300) }; zapisz();
+            }
         }
+        return null;
     }
 
     return { stan, ustaw, modelDla, przechwyc, aktywna };

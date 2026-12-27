@@ -1,6 +1,6 @@
 /**
  * 👑 GlownyCzat — rozmowa z Głównym (Claude Code w tle, services/Glowny.js) w Hubie: Creative Zone, KatedraChat, Orb.
- * ⚗️ Ten sam czat prowadzi też Argo BoBa (Gemini z narzędziami, services/ArgoBob.js, /api/argo/*) — przełącznik
+ * ⚗️ Ten sam czat prowadzi też Neon BoBa (Gemini z narzędziami, services/ArgoBob.js, /api/argo/*) — przełącznik
  * w nagłówku (localStorage `otakos_operator`); sesje, prośby i zgody mają ten sam kształt.
  *
  * Zamiast okna terminala, którego nikt nie widział: wiadomości, narzędzia, odpowiedzi i PROŚBY na żywo (SSE).
@@ -22,7 +22,7 @@ type Operator = 'glowny' | 'argo';
 
 const OPERATORZY: Record<Operator, { znak: string; imie: string; dopelniacz: string; opis: string; kluczModelu: string; ramka: string; dymek: string; przycisk: string }> = {
     glowny: { znak: '👑', imie: 'Główny', dopelniacz: 'Głównego', opis: 'Claude Code w Katedrze', kluczModelu: 'otakos_glowny_model', ramka: 'border-amber-500/30', dymek: 'bg-amber-950/30', przycisk: 'bg-amber-600/80 hover:bg-amber-500' },
-    argo: { znak: '⚗️', imie: 'Argo BoB', dopelniacz: 'Argo BoBa', opis: 'Gemini z narzędziami Katedry', kluczModelu: 'otakos_argo_model', ramka: 'border-violet-500/40', dymek: 'bg-violet-950/40', przycisk: 'bg-violet-600/80 hover:bg-violet-500' },
+    argo: { znak: '⚗️', imie: 'Neon BoB', dopelniacz: 'Neon BoBa', opis: 'Gemini z narzędziami Katedry', kluczModelu: 'otakos_argo_model', ramka: 'border-violet-500/40', dymek: 'bg-violet-950/40', przycisk: 'bg-violet-600/80 hover:bg-violet-500' },
 };
 /** Trasy wypisane wprost (Rewizor Mostu sprawdza każdą z osobna — zmienna w środku ścieżki byłaby dla niego ślepa). */
 const TRASY: Record<Operator, { stan: string; sesje: string; wiadomosc: string; sesja: (id: string) => string; strumien: (id: string) => string; prosba: (id: string, p: string) => string; przerwij: (id: string) => string }> = {
@@ -162,7 +162,7 @@ export const GlownyCzat: React.FC<{ zrodlo?: string; zadanie?: string; obrazy?: 
                 <div className="flex items-center gap-1.5">
                     {stan && (operator === 'argo' ? stan.status !== 'offline' : !stan.chmura) && (
                         <select value={model} onChange={(e) => wybierzModel(e.target.value)}
-                            title={`Model ${operator === 'argo' ? 'Argo BoBa (Gemini z Twojego konta)' : 'Głównego (Ollama)'}. Zmiana działa od następnej wiadomości — także w trwającej rozmowie.`}
+                            title={`Model ${operator === 'argo' ? 'Neon BoBa (Gemini z Twojego konta)' : 'Głównego (Ollama)'}. Zmiana działa od następnej wiadomości — także w trwającej rozmowie.`}
                             className={`max-w-44 rounded-sm border bg-black/50 px-1.5 py-0.5 text-[11px] ${operator === 'glowny' && slabyModel(modelTeraz) ? 'border-amber-500/70 text-amber-200' : 'border-slate-700'}`}>
                             <option value="">domyślny ({stan.model})</option>
                             {listaModeli.map((m) => <option key={m} value={m}>{operator === 'glowny' && slabyModel(m) ? '⚠ ' : ''}{m}</option>)}
@@ -179,7 +179,7 @@ export const GlownyCzat: React.FC<{ zrodlo?: string; zadanie?: string; obrazy?: 
                 </div>
             </div>
             {stan === null && <div className="text-[11px] text-rose-300">⚠ Most offline (:3001) albo bez tras {TRASY[operator].stan.replace(/\/stan$/, '')} (starszy most — zrestartuj go) — {O.imie} działa przez most Katedry.</div>}
-            {operator === 'argo' && stan?.status === 'offline' && <div className="text-[11px] text-rose-300">⚠ Argo BoB offline: {stan.powod}</div>}
+            {operator === 'argo' && stan?.status === 'offline' && <div className="text-[11px] text-rose-300">⚠ Neon BoB offline: {stan.powod}</div>}
             {operator === 'glowny' && stan && !stan.chmura && malyModel(modelTeraz) && (
                 <div className="text-[10px] text-amber-300/90">⚠ {modelTeraz} to mały model — Claude Code potrzebuje mocnego w narzędziach (np. qwen3-coder, gpt-oss:20b, gemma4 26B/31B). Mały często mówi „nie mam narzędzia”, choć Katedra je ma.</div>
             )}
@@ -190,7 +190,7 @@ export const GlownyCzat: React.FC<{ zrodlo?: string; zadanie?: string; obrazy?: 
             {/* Rozmowa to treść (Suweren ↔ Główny), nie interfejs — Tłumacz ekranu jej nie rusza. */}
             <div data-bez-tlumaczenia className={`space-y-1.5 overflow-y-auto pr-1 ${kompaktowy ? 'max-h-64' : 'max-h-112'}`}>
                 {!sesja && <div className="text-[11px] text-slate-400">{operator === 'argo'
-                    ? 'Napisz zadanie — Argo BoB czyta Katedrę i Game Studio sam, a każdą zmianę pliku (po Tarczy Prawdy) i diagnostykę (rewizor, testy, tsc) pokazuje Ci do ✓.'
+                    ? 'Napisz zadanie — Neon BoB czyta Katedrę i Game Studio sam, a każdą zmianę pliku (po Tarczy Prawdy) i diagnostykę (rewizor, testy, tsc) pokazuje Ci do ✓.'
                     : 'Napisz zadanie — Główny czyta i zmienia pliki Katedry sam, zleca pracę TeOgochi, a o polecenia (instalacje, git, usuwanie…) prosi Cię z wyjaśnieniem.'}</div>}
                 {sesja?.wpisy.map((w, i) => {
                     if (w.kto === 'suweren') return (

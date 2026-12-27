@@ -82,8 +82,11 @@ test('pętla: odczyt bez pytania → odpowiedź; zmiana pliku = prośba, zapis d
     assert.match(s.prosby[0].polecenie, /- a = 1\n\+ a = 42/);
     assert.deepEqual(inspekcje, [path.join('services', 'X.js')]);
     assert.equal(await fs.readFile(path.join(katedra, 'services', 'X.js'), 'utf8'), 'export const a = 1;\nexport const b = 2;\n', 'bez ✓ nic nie zapisane');
-    // system prompt = kotwica tożsamości z imieniem Suwerena i pamięcią spotkania
-    assert.match(zapytania[0].body.systemInstruction.parts[0].text, /Argo BoB[\s\S]*Mistrz Arkadiusz[\s\S]*po japońsku/);
+    // system prompt = kotwica tożsamości z imieniem Suwerena i pamięcią spotkania.
+    // ⚗️ „Neon BoB" od 2026-12-02 (Suweren przemianował, gdy Google wygasiło
+    // model `gemini-4-argon`). Ten test SŁUSZNIE padł przy przemianowaniu —
+    // pilnuje, że kotwica tożsamości naprawdę dociera do modelu.
+    assert.match(zapytania[0].body.systemInstruction.parts[0].text, /Neon BoB[\s\S]*Mistrz Arkadiusz[\s\S]*po japońsku/);
     assert.equal(zapytania[0].klucz, 'AIza-test');
     assert.ok(zapytania[0].body.tools[0].functionDeclarations.some((f) => f.name === 'uruchom_diagnostyke'));
     // drugie zapytanie niesie wynik odczytu

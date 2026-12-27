@@ -67,7 +67,7 @@ export const getModelLokalny = (): string => czytaj(KLUCZ_MODELU_LOKALNEGO, 'gem
 const doMozgu = (pole: 'lokalny' | 'chmuraLekki' | 'chmuraCiezki', m: string) => { void import('../mozgKatedry').then((x) => x.ustawMozg({ [pole]: m })).catch((e) => console.warn('🧠 Mózg Katedry nie przyjął zmiany:', (e as Error).message)); };
 export const setModelLokalny = (m: string): string => { zapisz(KLUCZ_MODELU_LOKALNEGO, m); doMozgu('lokalny', m); return m; };
 
-export const getModelChmuryLekki = (): string => czytaj(KLUCZ_MODELU_CHMURY_SZYBKI, 'claude-haiku-4-5');
+export const getModelChmuryLekki = (): string => czytaj(KLUCZ_MODELU_CHMURY_SZYBKI, 'claude-haiku-5-5');
 export const setModelChmuryLekki = (m: string): string => { zapisz(KLUCZ_MODELU_CHMURY_SZYBKI, m); doMozgu('chmuraLekki', m); return m; };
 
 export const getModelChmuryCiezki = (): string => czytaj(KLUCZ_MODELU_CHMURY_CIEZKI, 'claude-opus-5-5');

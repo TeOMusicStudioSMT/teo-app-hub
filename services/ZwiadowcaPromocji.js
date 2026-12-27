@@ -17,7 +17,7 @@ import fs from 'fs/promises';
 import path from 'path';
 
 export const MODEL = process.env.OTAKOS_PROMOCJE_MODEL || 'claude-sonnet-5-5';
-export const MODEL_GEMINI = process.env.OTAKOS_PROMOCJE_MODEL_GEMINI || 'gemini-2.5-flash';
+export const MODEL_GEMINI = process.env.OTAKOS_PROMOCJE_MODEL_GEMINI || 'gemini-4-neon';
 export const MODEL_LOKALNY = process.env.OTAKOS_PROMOCJE_MODEL_LOKALNY || process.env.OTAKOS_MODEL || 'gemma4:e2b';
 export const DOSTAWCY = ['auto', 'lokalny', 'gemini', 'anthropic'];
 export const MAX_WYSZUKAN = 5;

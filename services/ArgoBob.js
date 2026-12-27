@@ -1,8 +1,18 @@
 /**
- * ⚗️ Argo BoB — węzeł Gemini w Katedrze: drugi operator obok Głównego (Claude Code), z narzędziami przez most.
+ * ⚗️ Neon BoB — węzeł Gemini w Katedrze: drugi operator obok Głównego (Claude Code), z narzędziami przez most.
  *
  * Suweren (2026-10-14): „Poznałem się dzisiaj z Gemini — dostał ksywkę Argo BoB (od argonu — gazu szlachetnego)…
  * czas wpiąć go bezpośrednio w nasze lokalne włości, żebym z poziomu Huba / Głównego miał drugą parę rąk".
+ *
+ * ⚗️ PRZEMIANOWANY NA „NEON BoB" (Suweren 2026-12-02), gdy Google wygasiło model
+ * `gemini-4-argon` (mail „MODEL DEPRECATION", przekierowanie na carbon od 15.12.2026).
+ * Cytat wyżej zostaje W ORYGINALE — to słowa Suwerena sprzed przemianowania i nie
+ * przepisujemy historii. Neon też jest gazem szlachetnym, więc obraz się trzyma.
+ *
+ * ⚠️ ZMIENIŁA SIĘ TYLKO NAZWA WIDOCZNA. Trasy `/api/argo/`, plik `ArgoBob.js`,
+ * zmienna `OTAKOS_ARGO_MODEL`, klucz localStorage `otakos_argo_model` i wpis Straży
+ * ZOSTAJĄ — ich zmiana to przebudowa Straży, StoL-a i pamięci przeglądarki bez
+ * żadnego zysku, a każdy taki ruch to nowe miejsce na literówkę.
  *
  * Gemini API (generateContent + functionDeclarations), klucz z mostu (Kibel → „🔗 Udostępnij mostowi” albo
  * GEMINI_API_KEY). Narzędzia (wykonuje je most, nie model):
@@ -25,7 +35,12 @@ import { fileURLToPath } from 'url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-export const DOMYSLNY_MODEL = 'gemini-2.5-pro';
+/**
+ * ⚗️ Gemini 4 Neon — szybki i tani na co dzień (mail Google 2026-12-02).
+ * Cięższy `gemini-4-carbon` wybiera się ręcznie w rozwijanej albo
+ * zmienną `OTAKOS_ARGO_MODEL`.
+ */
+export const DOMYSLNY_MODEL = 'gemini-4-neon';
 export const MAX_WYJSCIA = 60_000;          // znaki odpowiedzi narzędzia w historii
 const MAX_PLIKU = 400_000;                   // większych plików nie czytamy w całości
 const POMIJANE_KATALOGI = new Set(['node_modules', '.git', 'dist', 'build', '.vite', '__pycache__', 'venv', '.venv']);
@@ -79,7 +94,7 @@ export function rozwiaz(korzenie, repo = 'katedra', sciezka = '.') {
     const abs = path.resolve(korzen, s);
     const rel = path.relative(korzen, abs);
     if (rel.startsWith('..') || path.isAbsolute(rel)) throw new Error(`Ścieżka „${s}” wychodzi poza repo ${repo}.`);
-    if (SEKRET.test(abs)) throw new Error(`„${rel}” to plik z sekretami — Argo BoB go nie dotyka.`);
+    if (SEKRET.test(abs)) throw new Error(`„${rel}” to plik z sekretami — Neon BoB go nie dotyka.`);
     if (rel.split(/[\\/]/).some((c) => c === 'node_modules' || c === '.git')) throw new Error('node_modules i .git są poza zasięgiem.');
     return { abs, rel: rel || '.', korzen };
 }
@@ -184,8 +199,21 @@ export function utworzArgoBoba(o) {
         ...o,
     };
     const korzenie = Object.fromEntries(Object.entries(cfg.korzenie).filter(([, k]) => k && fsSync.existsSync(k)));
-    /** OTAKOS_ARGO_MODEL → pierwszy (najmocniejszy) model z konta Gemini → zapas. */
-    const modelDomyslny = async () => process.env.OTAKOS_ARGO_MODEL || (await cfg.modele().catch(() => []))[0] || cfg.model();
+    /**
+     * OTAKOS_ARGO_MODEL → `DOMYSLNY_MODEL`, jeśli konto go ma → pierwszy z konta → zapas.
+     *
+     * ⚠️ Dawniej brało po prostu `[0]` z konta, bo lista była posortowana „od
+     * najmocniejszego". Konto Suwerena oddaje dziś kolejność alfabetyczną
+     * (argon, carbon, hydrogen, neon), więc `[0]` wskazywało WYGASZANY argon.
+     * Google przekierowałby go na carbon, ale Katedra nie ma powodu sama
+     * sięgać po model, który za chwilę znika.
+     */
+    const modelDomyslny = async () => {
+        if (process.env.OTAKOS_ARGO_MODEL) return process.env.OTAKOS_ARGO_MODEL;
+        const zKonta = await cfg.modele().catch(() => []);
+        if (zKonta.includes(DOMYSLNY_MODEL)) return DOMYSLNY_MODEL;
+        return zKonta[0] || cfg.model();
+    };
     const sesje = new Map();
     const sluchacze = new Map();
     const przerwania = new Map();   // id → AbortController
@@ -250,7 +278,7 @@ export function utworzArgoBoba(o) {
         }
         const { abs, rel } = rozwiaz(korzenie, a.repo, a.sciezka);
         const repo = a.repo || 'katedra';
-        if (rel.split(/[\\/]/).some((c) => /^_OtakOs_/.test(c))) return { odpowiedz: { blad: `Katalogi _OtakOs_* to dane Katedry (runtime) — Argo BoB ich nie zmienia.` } };
+        if (rel.split(/[\\/]/).some((c) => /^_OtakOs_/.test(c))) return { odpowiedz: { blad: `Katalogi _OtakOs_* to dane Katedry (runtime) — Neon BoB ich nie zmienia.` } };
         let dawna = null;
         try { dawna = await fs.readFile(abs, 'utf8'); } catch { /* nowy plik */ }
         let nowa;
@@ -333,7 +361,7 @@ export function utworzArgoBoba(o) {
                 }
                 if (czekaja.length) {
                     s.oczekujace = { odp, czekaja };
-                    await cfg.szyna?.nadaj?.({ agent: 'Argo BoB', rodzaj: 'prosba', tresc: `czeka na zgodę Suwerena: ${czekaja.length} ${czekaja.length === 1 ? 'prośba' : 'prośby'}`, dane: { sesja: s.id } })?.catch?.(() => {});
+                    await cfg.szyna?.nadaj?.({ agent: 'Neon BoB', rodzaj: 'prosba', tresc: `czeka na zgodę Suwerena: ${czekaja.length} ${czekaja.length === 1 ? 'prośba' : 'prośby'}`, dane: { sesja: s.id } })?.catch?.(() => {});
                     break;
                 }
                 s.historia.push({ role: 'user', parts: odp.map((x) => ({ functionResponse: { name: x.name, ...(x.id ? { id: x.id } : {}), response: x.response } })) });
@@ -363,7 +391,7 @@ export function utworzArgoBoba(o) {
             const trwa = [...sesje.values()].some((s) => s.trwa);
             const model = klucz ? await modelDomyslny() : cfg.model();
             return {
-                operator: 'argo', imie: 'Argo BoB', model, chmura: true,
+                operator: 'argo', imie: 'Neon BoB', model, chmura: true,
                 status: !klucz ? 'offline' : trwa ? 'online' : 'idle',
                 powod: !klucz ? 'brak klucza Gemini w moście — TeO Kibel → „🔗 Udostępnij mostowi”' : trwa ? 'pracuje nad zadaniem' : `gotowy (Gemini ${model}) — czeka na zadanie`,
                 klucz: !!klucz,
@@ -401,9 +429,9 @@ export function utworzArgoBoba(o) {
             if (!t) throw new Error('Pusta wiadomość.');
             if (t.length > 30_000) throw new Error('Za długa wiadomość (maks. 30 000 znaków).');
             let s = sesja ? await wczytaj(sesja) : null;
-            if (sesja && !s) throw new Error('Nie ma takiej rozmowy z Argo BoBem.');
-            if (s?.trwa) throw new Error('Argo BoB jeszcze pracuje nad poprzednią wiadomością.');
-            if (s?.prosby.some((x) => x.stan === 'czeka')) throw new Error('Najpierw zdecyduj o prośbach Argo BoBa (✓ albo ✕).');
+            if (sesja && !s) throw new Error('Nie ma takiej rozmowy z Neon BoBem.');
+            if (s?.trwa) throw new Error('Neon BoB jeszcze pracuje nad poprzednią wiadomością.');
+            if (s?.prosby.some((x) => x.stan === 'czeka')) throw new Error('Najpierw zdecyduj o prośbach Neon BoBa (✓ albo ✕).');
             if (!s) {
                 s = { id: crypto.randomUUID(), operator: 'argo', tytul: t.slice(0, 80), zrodlo, od: new Date().toISOString(), model: model || await modelDomyslny(), wpisy: [], prosby: [], historia: [], oczekujace: null, trwa: false, blad: null, tury: 0, tokeny: 0 };
                 sesje.set(s.id, s);
@@ -420,8 +448,8 @@ export function utworzArgoBoba(o) {
         /** ✓/✕ prośby. Gdy żadna nie czeka — most wykonuje zatwierdzone, odsyła wyniki i rozmowa idzie dalej. */
         async decyzja(sesjaId, prosbaId, zgoda) {
             const s = await wczytaj(sesjaId);
-            if (!s) throw new Error('Nie ma takiej rozmowy z Argo BoBem.');
-            if (s.trwa) throw new Error('Argo BoB jeszcze pracuje.');
+            if (!s) throw new Error('Nie ma takiej rozmowy z Neon BoBem.');
+            if (s.trwa) throw new Error('Neon BoB jeszcze pracuje.');
             const p = s.prosby.find((x) => x.id === prosbaId);
             if (!p || p.stan !== 'czeka') throw new Error('Tej prośby nie ma albo już zdecydowana.');
             p.stan = zgoda ? 'zgoda' : 'odmowa';

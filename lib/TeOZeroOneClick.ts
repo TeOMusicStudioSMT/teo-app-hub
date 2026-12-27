@@ -269,8 +269,11 @@ class TeOZeroOneClick {
   ): ZeroClawConfig {
     const models: Record<string, string> = {
       ollama: 'gemma4',
-      openrouter: 'anthropic/claude-sonnet-4-20250514',
-      anthropic: 'claude-sonnet-4-20250514',
+      // anthropic: sprawdzone 2026-12-03 na koncie Suwerena.
+      // openrouter: OpenRouter ma WŁASNY katalog, którego stąd nie sprawdzę —
+      // forma 'anthropic/<id>' to jego konwencja, ale NIE potwierdziłem jej.
+      openrouter: 'anthropic/claude-sonnet-5-5',
+      anthropic: 'claude-sonnet-5-5',
       openai: 'gpt-4o',
     };
 

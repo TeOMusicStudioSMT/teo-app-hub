@@ -572,7 +572,11 @@ const dostawca = (m) => String(m).split(':')[0];
 /** Siła modelu chmury w obrębie dostawcy: rodzina (opus > fable > sonnet > haiku; pro > flash > lite), potem wersja. */
 function silaChmury(m) {
     const n = String(m).toLowerCase();
-    const rodzina = /opus/.test(n) ? 4 : /fable/.test(n) ? 3 : /sonnet/.test(n) ? 2 : /haiku/.test(n) ? 1 : /pro/.test(n) ? 3 : /lite/.test(n) ? 1 : 2;
+    // ⚗️ Gemini 4 nazywa się PIERWIASTKAMI — „carbon" bierze więcej tokenów na
+    // trudnych zadaniach (mail Google 2026-12-02), „neon" jest szybki i tani.
+    // Bez tych dwóch warunków każdy model Gemini 4 dostawał tę samą, średnią
+    // siłę i łańcuch zapasowych ustawiał je losowo.
+    const rodzina = /opus/.test(n) ? 4 : /carbon|argon/.test(n) ? 3 : /fable/.test(n) ? 3 : /sonnet/.test(n) ? 2 : /neon/.test(n) ? 2 : /haiku/.test(n) ? 1 : /pro/.test(n) ? 3 : /lite/.test(n) ? 1 : 2;
     const wersja = Number((n.match(/(\d+(?:[.-]\d+)?)/)?.[1] ?? '0').replace('-', '.')) || 0;
     return rodzina * 100 + wersja;
 }

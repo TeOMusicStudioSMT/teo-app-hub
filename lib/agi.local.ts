@@ -55,7 +55,7 @@ export const AGI_LOCAL: AgiManifest = {
     { id: 'glowny', label: 'Główny (Claude Code)', labelEn: 'Lead (Claude Code)', emoji: '👑', layer: 'CORE',
       desc: 'Claude Code w tle czatu — działa w Katedrze, na zmiany rdzenia pyta o zgodę.',
       descEn: 'Claude Code behind the chat — works in the Cathedral, asks consent for core changes.' },
-    { id: 'argo', label: 'Argo BoB (Gemini)', labelEn: 'Argo BoB (Gemini)', emoji: '⚗️', layer: 'CORE',
+    { id: 'argo', label: 'Neon BoB (Gemini)', labelEn: 'Neon BoB (Gemini)', emoji: '⚗️', layer: 'CORE',
       desc: 'Węzeł Gemini z narzędziami — czyta Katedrę i Game Studio, zmiany przez Tarczę i za zgodą Suwerena.',
       descEn: 'Gemini node with tools — reads the Cathedral and Game Studio, changes pass the Shield and need consent.' },
     { id: 'mechanik', label: 'Mechanik', labelEn: 'Mechanic', emoji: '🔧', layer: 'CORE',

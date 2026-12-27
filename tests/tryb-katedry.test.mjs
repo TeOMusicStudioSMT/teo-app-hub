@@ -69,7 +69,7 @@ test('CLOUD z Gemini (brak Claude): format JSON i odpowiedź Gemini', async () =
     assert.equal(d.response, '{"ok":true}');
     assert.match(ch.wolania[0].url, /generativelanguage/);
     assert.equal(ch.wolania[0].b.generationConfig.responseMimeType, 'application/json');
-    assert.equal(t.modelDla('m'), 'gemini:gemini-3.8-flash');
+    assert.equal(t.modelDla('m'), 'gemini:gemini-4-neon');
 });
 
 test('uczciwie lokalnie: obrazy, narzędzia, rozgrzewka i inne trasy Ollamy', async () => {
@@ -125,4 +125,32 @@ test('ustaw: zły tryb/dostawca = błąd; stan przetrwa nowy obiekt (plik)', asy
     const t2 = utworzTryb({ katalog, klucz: () => 'sk-ant-x', ollamaBase: OLLAMA, fetch: async () => new Response('{}') });
     assert.equal(t2.stan().tryb, 'chmura');
     assert.equal(t2.modelDla('m'), 'claude:claude-opus-5-5');
+});
+
+test('CLOUD auto: gdy Claude padnie (brak kredytów), przechodzi na Gemini zanim spadnie lokalnie', async () => {
+    const katalog = await fs.mkdtemp(path.join(os.tmpdir(), 'tryb-fb-'));
+    const wolania = [];
+    const t = utworzTryb({
+        katalog,
+        klucz: (d) => (d === 'anthropic' ? 'sk-ant-x' : 'AIza' + 'x'.repeat(35)),
+        ollamaBase: OLLAMA,
+        fetch: async (url) => {
+            wolania.push(String(url));
+            if (String(url).includes('anthropic')) {
+                return new Response(JSON.stringify({ error: { message: 'credit balance too low' } }), { status: 400 });
+            }
+            return new Response(JSON.stringify({
+                candidates: [{ content: { parts: [{ text: 'odpowiedź z Gemini' }] } }],
+                usageMetadata: { promptTokenCount: 5, candidatesTokenCount: 4 },
+            }), { status: 200 });
+        },
+    });
+    t.ustaw({ tryb: 'chmura', dostawca: 'auto' });
+    const r = await t.przechwyc(`${OLLAMA}/api/generate`, post({ prompt: 'hej', stream: false }));
+    const d = await r.json();
+    assert.equal(d.response, 'odpowiedź z Gemini');
+    assert.equal(wolania.length, 2);
+    assert.match(wolania[0], /anthropic/);
+    assert.match(wolania[1], /generativelanguage/);
+    assert.match(t.stan().ostatniBlad.tekst, /credit balance too low/);
 });

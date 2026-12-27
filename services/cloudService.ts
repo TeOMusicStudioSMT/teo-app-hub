@@ -108,7 +108,7 @@ export async function callClaude(
     messages: CloudMessage[],
     apiKey: string,
     onChunk: (chunk: StreamChunk) => void,
-    model = 'claude-sonnet-4-20250514',
+    model = 'claude-sonnet-5-5',
     systemPrompt?: string
 ): Promise<void> {
 
@@ -243,7 +243,7 @@ export async function cloudRouter(
             if (!claudeKey) throw new Error('Klucz Anthropic nie znaleziony w Kiblu. Wrzuć sk-ant-... do Skarbca.');
             await callClaude(
                 messages, claudeKey, onChunk,
-                config.model ?? 'claude-sonnet-4-20250514',
+                config.model ?? 'claude-sonnet-5-5',
                 config.systemPrompt
             );
             break;
@@ -372,7 +372,7 @@ export const generateContent = async (
         if (!apiKey) return "Resonance Failed: Brak klucza Gemini w Kiblu.";
         try {
             const genAI = new GoogleGenerativeAI(apiKey);
-            for (const modelName of ['gemini-2.5-flash', 'gemini-2.5-pro']) {
+            for (const modelName of ['gemini-4-neon', 'gemini-4-carbon']) {
                 try {
                     const model = genAI.getGenerativeModel({ model: modelName });
                     const result = await model.generateContent(prompt);

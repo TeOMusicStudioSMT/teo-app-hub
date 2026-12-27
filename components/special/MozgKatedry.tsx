@@ -108,9 +108,16 @@ const MozgKatedry: React.FC = () => {
           <span>🏋️ Lokalny ciężki (Adamus)</span>
           <select value={s.mozg.lokalnyCiezki ?? ''} onChange={(e) => void zrob('lokalny ciężki', () => ustawMozg({ lokalnyCiezki: e.target.value }))} style={pole}>{opcje(s.mozg.lokalnyCiezki ?? '', s.mozg.domyslny)}</select>
           <span>☁️ Chmura lekka</span>
-          <input defaultValue={s.mozg.chmuraLekki ?? ''} placeholder="np. claude-haiku-5-5" onBlur={(e) => e.target.value !== (s.mozg.chmuraLekki ?? '') && void zrob('chmura lekka', () => ustawMozg({ chmuraLekki: e.target.value }))} style={pole} />
+          <input defaultValue={s.mozg.chmuraLekki ?? ''} placeholder="np. gemini-4-neon albo claude-haiku-5-5" onBlur={(e) => e.target.value !== (s.mozg.chmuraLekki ?? '') && void zrob('chmura lekka', () => ustawMozg({ chmuraLekki: e.target.value }))} style={pole} />
           <span>☁️ Chmura ciężka</span>
-          <input defaultValue={s.mozg.chmuraCiezki ?? ''} placeholder="np. claude-opus-5-5" onBlur={(e) => e.target.value !== (s.mozg.chmuraCiezki ?? '') && void zrob('chmura ciężka', () => ustawMozg({ chmuraCiezki: e.target.value }))} style={pole} />
+          <input defaultValue={s.mozg.chmuraCiezki ?? ''} placeholder="np. gemini-4-carbon albo claude-opus-5-5" onBlur={(e) => e.target.value !== (s.mozg.chmuraCiezki ?? '') && void zrob('chmura ciężka', () => ustawMozg({ chmuraCiezki: e.target.value }))} style={pole} />
+          {/* ⚗️ Google nazywa modele pierwiastkami — „flash"/„pro" już nie istnieją.
+              Pełna lista z konta: most → GET /api/modele/chmura. */}
+          <span />
+          <span style={{ fontSize: 10, color: '#64748b' }}>
+            ⚗️ Gemini 4: <b>neon</b> (szybki, tani) · <b>carbon</b> (cięższy) ·
+            argon wygasa 15.12.2026 i przekierowuje na carbon
+          </span>
           <span>💬 Tryb czatów Huba</span>
           <select value={tryb} onChange={(e) => { const t = setTryb(e.target.value as TrybPracy); setTrybLok(t); }} style={pole}>{(Object.keys(OPIS_TRYBU) as TrybPracy[]).map((t) => <option key={t} value={t}>{OPIS_TRYBU[t].ikona} {OPIS_TRYBU[t].etykieta}</option>)}</select>
           <span>🌉 Tryb Katedry (most)</span>

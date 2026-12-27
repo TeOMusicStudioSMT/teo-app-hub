@@ -96,7 +96,7 @@ export const KlaudiuszTerminal: React.FC<KlaudiuszTerminalProps> = ({
     const [isConnected, setConnected]     = useState<boolean | null>(null);
     // 'claude' = przez bridge → Anthropic API, 'ollama' = lokalny model
     const [mode, setMode]                 = useState<'claude' | 'ollama'>('claude');
-    const [model, setModel]               = useState('claude-sonnet-4-20250514');
+    const [model, setModel]               = useState('claude-sonnet-5-5');
     const [ollamaModel, setOllamaModel]   = useState('gemma3:4b');
     const [ollamaModels, setOllamaModels] = useState<string[]>([]);
     const [showSettings, setSettings]     = useState(false);
@@ -404,9 +404,10 @@ export const KlaudiuszTerminal: React.FC<KlaudiuszTerminalProps> = ({
                                     value={model}
                                     onChange={e => setModel(e.target.value)}
                                 >
-                                    <option value="claude-sonnet-4-6">Sonnet 4.6 (domyślny)</option>
-                                    <option value="claude-opus-4-7">Opus 4.7 (najpotężniejszy)</option>
-                                    <option value="claude-haiku-4-5-20251001">Haiku 4.5 (najszybszy)</option>
+                                    <option value="claude-sonnet-5-5">Sonnet 5.5 (domyślny)</option>
+                                    <option value="claude-opus-5-5">Opus 5.5 (najpotężniejszy)</option>
+                                    <option value="claude-haiku-5-5">Haiku 5.5 (najszybszy)</option>
+                                    <option value="claude-fable-5-2">Fable 5.2</option>
                                 </select>
                                 <span style={{ ...S.settLabel, marginLeft: 12, color: readKibelKey('anthropic') ? '#4ade80' : '#f87171' }}>
                                     {readKibelKey('anthropic') ? '🔑 Klucz OK' : '⚠ Brak klucza Anthropic'}
