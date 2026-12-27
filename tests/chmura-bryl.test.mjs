@@ -9,15 +9,18 @@ import * as Assety3D from '../services/Assety3D.js';
 import { zapiszGlb } from '../services/Siatka3D.js';
 
 const GLB = Buffer.concat([Buffer.from('glTF'), Buffer.alloc(60)]);
-/** Atrapa Meshy: saldo, przyjęcie zlecenia, dwa odczyty statusu, plik GLB. */
+/**
+ * Atrapa Meshy w kształcie API **v2**: saldo, przyjęcie zlecenia (oddaje CAŁE zadanie z `id`, nie `{ result }`),
+ * stan z jednej trasy `GET /tasks/<id>`, wynik w `output`, plik GLB.
+ */
 function atrapa({ saldo = 100, status = ['IN_PROGRESS', 'SUCCEEDED'], kodPost = 200 } = {}) {
     const wolania = [];
     let odczyt = 0;
     const f = async (url, o = {}) => {
         wolania.push({ url, metoda: o.method ?? 'GET', cialo: o.body ? JSON.parse(o.body) : null, auth: o.headers?.Authorization });
-        if (url.endsWith('/balance')) return { ok: true, json: async () => ({ balance: saldo }) };
-        if (o.method === 'POST') return { ok: kodPost === 200, status: kodPost, json: async () => (kodPost === 200 ? { result: 'meshy-123' } : { message: 'Insufficient credits' }) };
-        if (url.includes('/meshy-123')) { const s = status[Math.min(odczyt++, status.length - 1)]; return { ok: true, json: async () => ({ status: s, progress: s === 'SUCCEEDED' ? 100 : 40, model_urls: { glb: 'https://cdn.meshy/wynik.glb' }, consumed_credits: 10, task_error: s === 'FAILED' ? { message: 'zły model' } : null }) }; }
+        if (url.endsWith('/balance')) return { ok: true, json: async () => ({ balance: saldo, monthly_credits: saldo, permanent_credits: 0 }) };
+        if (o.method === 'POST') return { ok: kodPost === 200, status: kodPost, json: async () => (kodPost === 200 ? { id: 'meshy-123', status: 'PENDING', progress: 0, output: null } : { type: 'invalid_request_error', code: 'insufficient_credits', message: 'Insufficient credits' }) };
+        if (url.endsWith('/tasks/meshy-123')) { const s = status[Math.min(odczyt++, status.length - 1)]; return { ok: true, json: async () => ({ id: 'meshy-123', status: s, progress: s === 'SUCCEEDED' ? 100 : 40, output: s === 'SUCCEEDED' ? { model_urls: { glb: 'https://cdn.meshy/wynik.glb' }, texture_urls: [] } : null, consumed_credits: 10, task_error: s === 'FAILED' ? { type: 'generation_failed', code: 'generation_failed', message: 'zły model' } : null }) }; }
         if (url === 'https://cdn.meshy/wynik.glb') return { ok: true, arrayBuffer: async () => GLB.buffer.slice(GLB.byteOffset, GLB.byteOffset + GLB.length) };
         throw new Error(`nieoczekiwany adres ${url}`);
     };
@@ -32,7 +35,13 @@ test('zlecenie sprawdzone, wycena z cennika (Meshy 2026-10-09), ciało API', () 
     const r = oczyscZlecenie({ rodzaj: 'retekstura', styl: 'opalowa sierść', rozdzielczosc: '8k', pbr: 1 });
     assert.deepEqual(wycena(r), { kredyty: 15, usdOkolo: 0.3, cennik: CENNIK_MESHY.zrodlo });
     assert.equal(wycena(oczyscZlecenie({ rodzaj: 'remesh', sciany: 20000, topologia: 'quad' })).kredyty, 5);
-    assert.deepEqual(cialoMeshy(r, 'data:x'), { model_url: 'data:x', text_style_prompt: 'opalowa sierść', texture_resolution: '8k', enable_pbr: true, enable_original_uv: false, target_formats: ['glb'] });
+    // 🔀 v2: `text_style_prompt` → `texture_prompt`, `enable_original_uv` → `uv_mode`, doszedł obowiązkowy `texture_model`.
+    assert.deepEqual(cialoMeshy(r, 'data:x'), { model_url: 'data:x', texture_prompt: 'opalowa sierść', texture_model: 'meshy-7', texture_resolution: '8k', enable_pbr: true, uv_mode: 'regenerate', target_formats: ['glb'] });
+    assert.equal(cialoMeshy(oczyscZlecenie({ rodzaj: 'retekstura', styl: 'opal', oryginalneUV: true }), 'data:x').uv_mode, 'preserve');
+    // v2 odbija nieznane pola (400 parameter_unknown) — żadne z v1 nie może tu zostać
+    for (const stare of ['text_style_prompt', 'enable_original_uv', 'ai_model', 'art_style', 'symmetry_mode', 'name']) {
+        assert.equal(cialoMeshy(r, 'data:x')[stare], undefined, `pole v1 „${stare}” nie może iść do v2`);
+    }
 });
 
 test('bez klucza — błąd wprost; bez zgody na kwotę — nic nie wychodzi', async () => {
@@ -53,12 +62,13 @@ test('wycena z saldem; zlecenie: plik jako data URI → status → pobranie GLB 
     assert.deepEqual([w.kredyty, w.saldo, w.wystarczy, w.zaDuzy], [15, 12, false, false]);
     const z = await C.zlec('kot', { rodzaj: 'retekstura', styl: 'opal nocą' }, { zgodaKredyty: 10 });
     const post = wolania.find((x) => x.metoda === 'POST');
-    assert.match(post.url, /\/retexture$/);
+    assert.match(post.url, /\/openapi\/v2\/retexture$/);
     assert.match(post.cialo.model_url, /^data:application\/octet-stream;base64,Z2xURg/);
     assert.equal(post.auth, 'Bearer msy_test');
     const k = await czekaj(C, z.id);
     assert.equal(k.stan, 'gotowe', k.blad);
     assert.equal(k.asset, 'kot-nowa');
+    assert.ok(wolania.some((x) => x.metoda === 'GET' && /\/openapi\/v2\/tasks\/meshy-123$/.test(x.url)), 'stan czytany z jednej trasy v2 /tasks/<id>');
     assert.equal(zapisane[0].glb.toString('ascii', 0, 4), 'glTF');
     assert.deepEqual([zapisane[0].wpis.usluga, zapisane[0].wpis.rodzaj, zapisane[0].wpis.kredyty], ['meshy', 'retekstura', 10]);
     const odmowa = utworzChmureBryl({ klucz: () => 'msy_test', plikBryly: async () => ({ bajty: GLB }), zapiszWersje: async () => ({}), fetch: atrapa({ kodPost: 402 }).f });
@@ -115,7 +125,9 @@ test('🧊 Image-to-3D i 🦴 rig: wycena z cennika, ciało API, rig tylko z tek
     assert.equal(wycena(oczyscZlecenie({ rodzaj: 'obraz3d', model: 'meshy-6-lite' })).kredyty, 15);
     assert.throws(() => oczyscZlecenie({ rodzaj: 'obraz3d', model: 'meshy-6-lite', rozdzielczosc: '4k' }), /tylko tekstury 2K/);
     const o = oczyscZlecenie({ rodzaj: 'obraz3d', poza: 't-pose', pbr: true });
-    assert.deepEqual(cialoMeshy(o, 'data:image/png;base64,x'), { image_url: 'data:image/png;base64,x', ai_model: 'latest', should_texture: true, enable_pbr: true, texture_resolution: '2k', pose_mode: 't-pose', target_formats: ['glb'] });
+    assert.deepEqual(cialoMeshy(o, 'data:image/png;base64,x'), { image_url: 'data:image/png;base64,x', ai_model: 'latest', texture_model: 'meshy-7', should_texture: true, enable_pbr: true, texture_resolution: '2k', pose_mode: 't-pose', target_formats: ['glb'] });
+    // Meshy 6 lite umie tylko 2K — i teksturuje sobą, nie „siódemką”
+    assert.equal(cialoMeshy(oczyscZlecenie({ rodzaj: 'obraz3d', model: 'meshy-6-lite' }), 'data:x').texture_model, 'meshy-6-lite');
     const r = oczyscZlecenie({ rodzaj: 'rig', wzrost: 1.8, akcje: [4, 4, 92, '10'] });
     assert.deepEqual(r.akcje, [4, 92, 10]);
     assert.equal(wycena(r).kredyty, 5 + 3 * 3);
@@ -132,10 +144,10 @@ test('🦴 rig: bryła bez tekstur odmawia; z teksturami → rig (input_task_id)
     const f = async (url, o = {}) => {
         wolania.push({ url, metoda: o.method ?? 'GET', cialo: o.body ? JSON.parse(o.body) : null });
         if (url.endsWith('/balance')) return { ok: true, json: async () => ({ balance: 500 }) };
-        if (url.endsWith('/rigging') && o.method === 'POST') return { ok: true, json: async () => ({ result: 'rig-1' }) };
-        if (url.endsWith('/animations') && o.method === 'POST') return { ok: true, json: async () => ({ result: 'anim-1' }) };
-        if (url.includes('/rigging/rig-1')) return { ok: true, json: async () => (odczytRig++ ? { status: 'SUCCEEDED', progress: 100, consumed_credits: 5, result: { rigged_character_glb_url: 'https://cdn/rig.glb', basic_animations: { walking_glb_url: 'https://cdn/walk.glb', running_glb_url: 'https://cdn/run.glb' } } } : { status: 'IN_PROGRESS', progress: 50 }) };
-        if (url.includes('/animations/anim-1')) return { ok: true, json: async () => (odczytAnim++ ? { status: 'SUCCEEDED', progress: 100, consumed_credits: 6, result: { animation_glb_url: 'https://cdn/akcje.glb' } } : { status: 'IN_PROGRESS', progress: 10 }) };
+        if (url.endsWith('/rigging') && o.method === 'POST') return { ok: true, json: async () => ({ id: 'rig-1', status: 'PENDING', output: null }) };
+        if (url.endsWith('/animations') && o.method === 'POST') return { ok: true, json: async () => ({ id: 'anim-1', status: 'PENDING', output: null }) };
+        if (url.endsWith('/tasks/rig-1')) return { ok: true, json: async () => (odczytRig++ ? { id: 'rig-1', type: 'rig', status: 'SUCCEEDED', progress: 100, consumed_credits: 5, output: { rigged_character_glb_url: 'https://cdn/rig.glb', rigged_character_fbx_url: null, basic_animations: { walking_glb_url: 'https://cdn/walk.glb', running_glb_url: 'https://cdn/run.glb' } } } : { id: 'rig-1', status: 'IN_PROGRESS', progress: 50, output: null }) };
+        if (url.endsWith('/tasks/anim-1')) return { ok: true, json: async () => (odczytAnim++ ? { id: 'anim-1', type: 'animate', status: 'SUCCEEDED', progress: 100, consumed_credits: 6, output: { animation_glb_url: 'https://cdn/akcje.glb', animation_fbx_url: null } } : { id: 'anim-1', status: 'IN_PROGRESS', progress: 10, output: null }) };
         if (url.startsWith('https://cdn/')) return { ok: true, arrayBuffer: async () => GLB.buffer.slice(GLB.byteOffset, GLB.byteOffset + GLB.length) };
         throw new Error(`nieoczekiwany adres ${url}`);
     };
@@ -156,14 +168,19 @@ test('🦴 rig: bryła bez tekstur odmawia; z teksturami → rig (input_task_id)
     assert.ok(ruchy.every((r) => r[0] === 'kot-tex-rig' && r[2] === 'glTF' && r[3] === 'meshy'));
 });
 
-test('📚 biblioteka animacji Meshy: odczyt, filtr, pamięć', async () => {
-    let wolan = 0;
+test('📚 biblioteka animacji Meshy (v2): goła tablica, rig_type, odczyt, filtr, pamięć', async () => {
+    let wolan = 0, adres = '';
+    // v2 oddaje biblioteę jako TABLICĘ na wierzchu (nie `{ result: [...] }`) i dokłada `rig_type`
     const C = utworzChmureBryl({ klucz: () => 'msy_test', plikBryly: async () => ({ bajty: GLB }), zapiszWersje: async () => ({}),
-        fetch: async () => { wolan++; return { ok: true, json: async () => ({ result: [{ action_id: 4, name: 'Attack', key: 'attack', category: 'Fighting', sub_category: 'AttackingwithWeapon', preview_url: 'https://x/p.mp4' }, { action_id: 1, name: 'Walk', key: 'walk', category: 'WalkAndRun' }, { name: 'bez id' }] }) }; } });
-    assert.deepEqual((await C.akcje()).map((a) => a.id), [4, 1]);
+        fetch: async (url) => { wolan++; adres = url; return { ok: true, json: async () => ([{ action_id: 4, name: 'Attack', key: 'attack', category: 'Fighting', sub_category: 'AttackingwithWeapon', preview_url: 'https://x/p.gif', rig_type: 'biped' }, { action_id: 1, name: 'Walk', key: 'walk', category: 'WalkAndRun', rig_type: 'biped' }, { action_id: 9, name: 'Dog Walk', key: 'dog_walk', category: 'dog', rig_type: 'quadruped' }, { name: 'bez id' }]) }; } });
+    assert.deepEqual((await C.akcje()).map((a) => a.id), [4, 1, 9]);
+    assert.match(adres, /\/openapi\/v2\/animations\/library$/);
     assert.deepEqual((await C.akcje({ kategoria: 'Fighting' })).map((a) => a.nazwa), ['Attack']);
-    assert.deepEqual((await C.akcje({ szukaj: 'WAL' })).map((a) => a.id), [1]);
+    assert.deepEqual((await C.akcje({ szukaj: 'WAL' })).map((a) => a.id), [1, 9]);
     assert.equal(wolan, 1, 'biblioteka z pamięci');
+    // 🐕 pies nie wejdzie do zestawu dla postaci na dwóch nogach — Meshy odbiłoby CAŁĄ paczkę
+    assert.deepEqual(dobierzAkcje('walka', await C.akcje()).map((a) => a.id), [4]);
+    assert.deepEqual(dobierzAkcje('gra', [...await C.akcje(), { id: 11, nazwa: 'Dog Idle', klucz: 'dog_idle', kategoria: 'dog', rigTyp: 'quadruped' }]).map((a) => a.id), [4]);
 });
 
 test('🎛️ akcje: auto-zestaw z biblioteki; kolejna paczka na TYM SAMYM rigu → akcje2 (bez nowej wersji)', async () => {
@@ -188,8 +205,8 @@ test('🎛️ akcje: auto-zestaw z biblioteki; kolejna paczka na TYM SAMYM rigu 
     const f = async (url, o = {}) => {
         wolania.push({ url, metoda: o.method ?? 'GET', cialo: o.body ? JSON.parse(o.body) : null });
         if (url.endsWith('/balance')) return { ok: true, json: async () => ({ balance: 100 }) };
-        if (url.endsWith('/animations') && o.method === 'POST') return { ok: true, json: async () => ({ result: 'anim-7' }) };
-        if (url.includes('/animations/anim-7')) return { ok: true, json: async () => (odczyt++ ? { status: 'SUCCEEDED', consumed_credits: 9, result: { animation_glb_url: 'https://cdn/a.glb' } } : { status: 'IN_PROGRESS' }) };
+        if (url.endsWith('/animations') && o.method === 'POST') return { ok: true, json: async () => ({ id: 'anim-7', status: 'PENDING', output: null }) };
+        if (url.endsWith('/tasks/anim-7')) return { ok: true, json: async () => (odczyt++ ? { id: 'anim-7', status: 'SUCCEEDED', consumed_credits: 9, output: { animation_glb_url: 'https://cdn/a.glb' } } : { id: 'anim-7', status: 'IN_PROGRESS', output: null }) };
         if (url.startsWith('https://cdn/')) return { ok: true, arrayBuffer: async () => GLB.buffer.slice(GLB.byteOffset, GLB.byteOffset + GLB.length) };
         throw new Error(`nieoczekiwany adres ${url}`);
     };
@@ -210,10 +227,10 @@ test('🔺 rig bryły > 300 000 ścian: wycena z Remeshem, zlecenie Remesh → r
     const f = async (url, o = {}) => {
         wolania.push({ url, metoda: o.method ?? 'GET', cialo: o.body ? JSON.parse(o.body) : null });
         if (url.endsWith('/balance')) return { ok: true, json: async () => ({ balance: 100 }) };
-        if (url.endsWith('/remesh') && o.method === 'POST') return { ok: true, json: async () => ({ result: 'rm-1' }) };
-        if (url.endsWith('/rigging') && o.method === 'POST') return { ok: true, json: async () => ({ result: 'rig-9' }) };
-        if (url.includes('/remesh/rm-1')) return { ok: true, json: async () => (odczytR++ ? { status: 'SUCCEEDED', consumed_credits: 5, model_urls: { glb: 'https://cdn/rm.glb' } } : { status: 'IN_PROGRESS' }) };
-        if (url.includes('/rigging/rig-9')) return { ok: true, json: async () => (odczytRig++ ? { status: 'SUCCEEDED', consumed_credits: 5, result: { rigged_character_glb_url: 'https://cdn/rig.glb', basic_animations: { walking_glb_url: 'https://cdn/walk.glb' } } } : { status: 'IN_PROGRESS' }) };
+        if (url.endsWith('/remesh') && o.method === 'POST') return { ok: true, json: async () => ({ id: 'rm-1', status: 'PENDING', output: null }) };
+        if (url.endsWith('/rigging') && o.method === 'POST') return { ok: true, json: async () => ({ id: 'rig-9', status: 'PENDING', output: null }) };
+        if (url.endsWith('/tasks/rm-1')) return { ok: true, json: async () => (odczytR++ ? { id: 'rm-1', type: 'remesh', status: 'SUCCEEDED', consumed_credits: 5, output: { model_urls: { glb: 'https://cdn/rm.glb' } } } : { id: 'rm-1', status: 'IN_PROGRESS', output: null }) };
+        if (url.endsWith('/tasks/rig-9')) return { ok: true, json: async () => (odczytRig++ ? { id: 'rig-9', type: 'rig', status: 'SUCCEEDED', consumed_credits: 5, output: { rigged_character_glb_url: 'https://cdn/rig.glb', basic_animations: { walking_glb_url: 'https://cdn/walk.glb', running_glb_url: null } } } : { id: 'rig-9', status: 'IN_PROGRESS', output: null }) };
         if (url.startsWith('https://cdn/')) return { ok: true, arrayBuffer: async () => GLB.buffer.slice(GLB.byteOffset, GLB.byteOffset + GLB.length) };
         throw new Error(`nieoczekiwany adres ${url}`);
     };

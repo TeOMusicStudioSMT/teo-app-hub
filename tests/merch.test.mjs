@@ -26,11 +26,13 @@ function atrapa() {
         wolania.push({ url, metoda: o.method ?? 'GET', cialo: o.body ? JSON.parse(o.body) : null });
         const json = (d) => ({ ok: true, status: 200, json: async () => d });
         if (url.endsWith('/balance')) return json({ balance: 980 });
-        if (o.method === 'POST') return json({ result: url.includes('prototype') ? 'pro-1' : url.includes('build') ? 'bud-1' : url.includes('analyze') ? 'ana-1' : 'mc-1' });
+        // Creative Lab został na v1 (`{ result: "<id>" }`), druk poszedł na v2 (całe zadanie z `id`)
+        if (o.method === 'POST' && url.includes('/creative-lab/')) return json({ result: url.includes('prototype') ? 'pro-1' : 'bud-1' });
+        if (o.method === 'POST') return json({ id: url.includes('analyze') ? 'ana-1' : 'mc-1', status: 'PENDING', output: null });
         if (url.endsWith('/keychain/v1/prototype/pro-1')) return json(zadanie(url, { consumed_credits: 6, image_urls: ['https://cdn/koncept.png'] }));
         if (url.endsWith('/keychain/v1/build/bud-1')) return json(zadanie(url, { consumed_credits: 20, model_urls: { glb: 'https://cdn/brelok.glb' }, thumbnail_url: 'https://cdn/mini.png' }));
-        if (url.endsWith('/print/analyze/ana-1')) return json(zadanie(url, { printability: { status: 'warning', error_count: 0, warning_count: 1, metrics: { is_watertight: true, holes: 0, non_manifold_edges: 2, degenerate_faces: 0 }, thin_walls: { has_thin_walls: true, thin_area_ratio: 0.04, status: 'healthy' }, intended_print: { dimensions_mm: [40, 40, 4], wall_thickness_mm: 0.8 } } }));
-        if (url.endsWith('/print/multi-color/mc-1')) return json(zadanie(url, { consumed_credits: 10, model_urls: { '3mf': 'https://cdn/druk.3mf' } }));
+        if (url.endsWith('/tasks/ana-1')) return json(zadanie(url, { output: { printability: { status: 'warning', error_count: 0, warning_count: 1, metrics: { is_watertight: true, holes: 0, non_manifold_edges: 2, degenerate_faces: 0 }, thin_walls: { has_thin_walls: true, thin_area_ratio: 0.04, status: 'healthy' }, intended_print: { dimensions_mm: [40, 40, 4], wall_thickness_mm: 0.8 } } } }));
+        if (url.endsWith('/tasks/mc-1')) return json(zadanie(url, { consumed_credits: 10, output: { model_urls: { '3mf': 'https://cdn/druk.3mf' } } }));
         if (url.startsWith('https://cdn/')) { const b = url.endsWith('.png') ? PNG : GLB; return { ok: true, arrayBuffer: async () => b.buffer.slice(b.byteOffset, b.byteOffset + b.length) }; }
         throw new Error(`nieoczekiwany adres ${url}`);
     };
@@ -95,7 +97,9 @@ test('druk z bryły: zadanie Meshy idzie jako input_task_id, sama analiza bez kr
         const m = await M.druk({ bryla: 'kot-343a', ustawienia: { drukarkaTyp: 'sla', mm: 120 } });
         const a = wolania.find((x) => x.url.endsWith('/print/analyze'));
         assert.deepEqual(a.cialo, { input_task_id: 'retex-9', printer_type: 'sla', intended_print_longest_side_mm: 120 });
+        assert.match(a.url, /\/openapi\/v2\/print\/analyze$/);   // 🔀 druk na v2, Creative Lab osobno na v1
         const g = await czekaj(M, m.id, (x) => x.stan === 'gotowy');
+        assert.ok(wolania.some((x) => /\/openapi\/v2\/tasks\/ana-1$/.test(x.url)), 'stan analizy z jednej trasy v2 /tasks/<id>');
         assert.deepEqual([g.rodzaj, g.kredyty, g.pliki.druk], ['druk', 0, undefined]);
         assert.equal(wolania.some((x) => x.url.includes('multi-color')), false);
     } finally { await fs.rm(kat, { recursive: true, force: true }); }

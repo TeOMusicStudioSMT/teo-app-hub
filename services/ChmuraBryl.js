@@ -17,6 +17,23 @@
  * ZGODA: `zlec` wymaga `zgodaKredyty` równego wycenie (UI pokazuje kwotę i saldo, Suweren klika) — bez tego nic
  * nie wychodzi z Katedry. Wynik: GLB z TEKSTURAMI → nowa wersja bryły obok starej (model.glb z teksturą ≤ 2K pod
  * kartę graficzną, master.glb w pełnej rozdzielczości); rig dokłada ruchy (`ruch-chod|bieg|akcje.glb`) do tej wersji.
+ *
+ * ═══════════════════════════════════════════════════════════════════════════
+ *  🔀 API v2 (migracja 2026-12-03; mail „Meshy API v2 is here” + docs.meshy.ai/en/api/migrate-to-v2)
+ * ═══════════════════════════════════════════════════════════════════════════
+ * Daty Meshy: 15.01.2027 v1 przestaje dostawać nowości, 15.03.2027 v1 PRZESTAJE DZIAŁAĆ. Zmieniło się czworo:
+ *   1. ŚCIEŻKA  — `/openapi/v1/…` → `/openapi/v2/…` (te same nazwy endpointów).
+ *   2. STAN     — koniec z `GET /remesh/<id>`, `/rigging/<id>`…: JEDNA trasa `GET /tasks/<id>` dla każdego
+ *                 rodzaju (stare trasy = 404 `route_not_found`). Samo id wystarczy, też dla zadań z v1.
+ *   3. KSZTAŁT  — założenie zadania oddaje CAŁE zadanie (id w `id`, nie `{ result }`), a wynik siedzi
+ *                 w `output` (`output.model_urls.glb`, `output.rigged_character_glb_url`,
+ *                 `output.animation_glb_url`). `status`, `progress`, `consumed_credits`, `task_error`
+ *                 zostają na wierzchu. Błąd ma `code` — i to `code`, nie `message`, się rozpoznaje.
+ *   4. POLA     — ⚠️ NAJGROŹNIEJSZA zmiana: v1 MILCZĄCO IGNOROWAŁO nieznane pola, v2 odbija je 400
+ *                 `parameter_unknown`. Czyli literówka albo pole z v1 nie „nic nie robi”, tylko kładzie
+ *                 całe zlecenie. Retekstura: `text_style_prompt` → `texture_prompt`,
+ *                 `enable_original_uv` → `uv_mode` (`preserve`/`regenerate`), `ai_model` → `texture_model`.
+ * Creative Lab (`services/Merch.js`) v2 NIE MA — zostaje na v1 i jego zadań `GET /tasks/<id>` nie zna.
  */
 export const CENNIK_MESHY = {
     zrodlo: 'docs.meshy.ai/api/pricing (2026-10-09)',
@@ -31,8 +48,53 @@ export const MAX_AKCJI = 10;
 /** Rig Meshy przyjmuje najwyżej tyle ścian (docs: „more than 300,000 faces are not supported for rigging”). Image-to-3D
  *  oddaje bywa ~1 mln (kot tancerz: 963 244) → przed rigiem sam Remesh do `scianyRig` (domyślnie 100 000 — postać do gry). */
 export const LIMIT_SCIAN_RIGU = 300_000;
-const BAZA = process.env.OTAKOS_MESHY_URL || 'https://api.meshy.ai/openapi/v1';
+const BAZA = process.env.OTAKOS_MESHY_URL || 'https://api.meshy.ai/openapi/v2';
+/** Ścieżki ZAKŁADANIA zadania (w v2 te same nazwy, tylko pod `/openapi/v2`). */
 const SCIEZKA = { retekstura: 'retexture', remesh: 'remesh', obraz3d: 'image-to-3d', rig: 'rigging', akcje: 'animations' };
+/** v1 zostaje jako furtka (`OTAKOS_MESHY_URL=…/openapi/v1`) do 15.03.2027 — wtedy Meshy wyłącza v1. */
+const V2 = !/\/v1\/?$/.test(BAZA);
+/** Gdzie pytać o stan zadania: v2 ma JEDNĄ trasę dla wszystkich rodzajów, v1 miało osobną pod każdym. */
+const sciezkaStanu = (rodzaj, zadanie) => (V2 ? `tasks/${zadanie}` : `${SCIEZKA[rodzaj]}/${zadanie}`);
+/**
+ * Wynik zadania: v2 chowa go w `output`, v1 trzymał rig/animacje w `result`, a bryły (`model_urls`)
+ * wprost w zadaniu. Jedno miejsce na tę różnicę — reszta kodu czyta pola po nazwie, jak dotąd.
+ */
+export const wynikZadania = (d) => d?.output ?? d?.result ?? d ?? {};
+/** Id założonego zadania: v2 oddaje CAŁE zadanie (`id`), v1 oddawało samo `{ result: "<id>" }`. */
+export const idZadania = (d) => (typeof d?.id === 'string' && d.id) || (typeof d?.result === 'string' && d.result) || null;
+/**
+ * 🎨 Model TEKSTUR (v2 `texture_model`, pole OBOWIĄZKOWE przy teksturowaniu — v1 miało tu `ai_model`).
+ * Tylko `meshy-7` robi 4K i 8K; `meshy-6-lite` i `meshy-n1` umieją wyłącznie 2K (inaczej Meshy daje 400).
+ * Retekstura idzie zawsze `meshy-7`, bo CENNIK_MESHY wycenia właśnie jego rozdzielczości — ceny lite
+ * dla retekstury nie znamy, więc jej nie zmyślamy.
+ */
+export const MODEL_TEKSTUR_RETEKSTURY = 'meshy-7';
+const TEKSTURY_DLA = { latest: 'meshy-7', 'meshy-6-lite': 'meshy-6-lite' };
+/** Kody błędów v2 po ludzku (v2 każe rozpoznawać `code`, nie `message`). */
+const KODY_MESHY = {
+    parameter_missing: 'brakuje pola w zapytaniu',
+    parameter_unknown: 'Meshy nie zna któregoś pola — to API v2, pola z v1 są odrzucane',
+    parameters_conflict: 'sprzeczne pola w zapytaniu',
+    parameter_invalid_value: 'zła wartość pola',
+    parameter_out_of_range: 'wartość poza zakresem',
+    input_task_not_found: 'Meshy nie zna zadania wejściowego',
+    input_task_not_ready: 'zadanie wejściowe jeszcze się liczy',
+    input_task_unsupported: 'Meshy nie przyjmuje takiego zadania na wejściu',
+    // Zmierzone 2026-12-03 na żywym v2: stare zadanie obraz3d (czułkowiec) → `404 input_task_expired`.
+    // Pliki zadania leżą u Meshy tylko jakiś czas; po nim id jest martwe i trzeba zrobić bryłę od nowa
+    // albo zesłać GLB plikiem (to drugie tylko do MAX_MB). Odmowa pada PRZED założeniem zadania = 0 kredytów.
+    input_task_expired: 'pliki zadania wejściowego wygasły u Meshy — zrób bryłę od nowa (ta jest za stara)',
+    task_not_found: 'Meshy nie zna tego zadania',
+    route_not_found: 'Meshy nie zna tej ścieżki',
+    // Zmierzone 2026-12-03: plan Suwerena pozwala na 10 zadań naraz (kolejkowanych + liczonych).
+    // To NIE jest limit tempa zapytań, tylko RÓWNOLEGŁOŚCI — czekanie pomaga, zwalnianie nie.
+    // Przychodzi jako 429, więc bez tej linii dostawało ogólne „limit zapytań — za chwilę”.
+    pending_task_limit_reached: 'Meshy liczy już 10 zadań naraz (tyle pozwala plan) — poczekaj, aż któreś skończy',
+};
+/** Powód odmowy: najpierw kod v2, potem status HTTP. */
+export function powodOdmowy(status, d) {
+    return KODY_MESHY[d?.code] ?? { 401: 'zły klucz', 402: 'za mało kredytów na koncie Meshy', 429: 'limit zapytań — za chwilę' }[status] ?? '';
+}
 
 /**
  * 🎛️ Auto-dobór akcji (Suweren 2026-10-09: „można wybrać tylko 10 z dużej listy… niech jakaś automatyczna opcja”):
@@ -56,7 +118,9 @@ export const ZESTAWY_AKCJI = {
 export function dobierzAkcje(zestaw, biblioteka, { pominac = [], ile = MAX_AKCJI } = {}) {
     const z = ZESTAWY_AKCJI[zestaw];
     if (!z) throw new Error(`Nieznany zestaw akcji „${zestaw}”. Są: ${Object.keys(ZESTAWY_AKCJI).join(', ')}.`);
-    const wolne = biblioteka.filter((a) => !pominac.includes(a.id));
+    // Wszystkie zestawy Katedry są dla postaci na dwóch nogach; pies czy koń z biblioteki v2 wywróciłby
+    // całą paczkę (Meshy: rig_type animacji musi pasować do riga). Brak pola (v1) = bierzemy, jak dotąd.
+    const wolne = biblioteka.filter((a) => !pominac.includes(a.id) && a.rigTyp !== 'quadruped');
     const out = [];
     if (z.klucze) for (const k of z.klucze) {
         const a = wolne.find((x) => !out.includes(x) && String(x.klucz).toLowerCase() === k.toLowerCase());
@@ -123,13 +187,20 @@ export function wycena(z) {
     return { kredyty, usdOkolo: Math.round(kredyty * USD_ZA_KREDYT * 100) / 100, cennik: CENNIK_MESHY.zrodlo };
 }
 
-/** Ciało zapytania Meshy ze sprawdzonego zlecenia. `wejscie` = data URI pliku (GLB albo obraz) albo { zadanie } Meshy. */
+/**
+ * Ciało zapytania Meshy ze sprawdzonego zlecenia. `wejscie` = data URI pliku (GLB albo obraz) albo { zadanie } Meshy.
+ * ⚠️ Nazwy pól są z API v2 — v2 ODRZUCA (400 `parameter_unknown`) każde pole, którego nie zna, więc stare nazwy z v1
+ * nie są już po cichu ignorowane: `text_style_prompt` → `texture_prompt`, `enable_original_uv` → `uv_mode`,
+ * przy teksturach `ai_model` → `texture_model` (obowiązkowe). `target_formats` w v2 i tak domyślnie daje sam GLB,
+ * ale zostaje wypisane wprost, żeby było widać, po co prosimy.
+ */
 export function cialoMeshy(z, wejscie) {
-    if (z.rodzaj === 'remesh') return { model_url: wejscie, topology: z.topologia, target_polycount: z.sciany, target_formats: ['glb'] };
-    if (z.rodzaj === 'obraz3d') return { image_url: wejscie, ai_model: z.model, should_texture: true, enable_pbr: z.pbr, texture_resolution: z.rozdzielczosc, ...(z.poza ? { pose_mode: z.poza } : {}), target_formats: ['glb'] };
+    const we = (w) => (typeof w === 'object' && w?.zadanie ? { input_task_id: w.zadanie } : { model_url: w });
+    if (z.rodzaj === 'remesh') return { ...we(wejscie), topology: z.topologia, target_polycount: z.sciany, target_formats: ['glb'] };
+    if (z.rodzaj === 'obraz3d') return { image_url: wejscie, ai_model: z.model, texture_model: TEKSTURY_DLA[z.model], should_texture: true, enable_pbr: z.pbr, texture_resolution: z.rozdzielczosc, ...(z.poza ? { pose_mode: z.poza } : {}), target_formats: ['glb'] };
     if (z.rodzaj === 'akcje') return { rig_task_id: wejscie.zadanie, action_ids: z.akcje };
-    if (z.rodzaj === 'rig') return { ...(typeof wejscie === 'object' && wejscie?.zadanie ? { input_task_id: wejscie.zadanie } : { model_url: wejscie }), height_meters: z.wzrost };
-    return { model_url: wejscie, text_style_prompt: z.styl, texture_resolution: z.rozdzielczosc, enable_pbr: z.pbr, enable_original_uv: z.oryginalneUV, target_formats: ['glb'] };
+    if (z.rodzaj === 'rig') return { ...we(wejscie), height_meters: z.wzrost };
+    return { ...we(wejscie), texture_prompt: z.styl, texture_model: MODEL_TEKSTUR_RETEKSTURY, texture_resolution: z.rozdzielczosc, enable_pbr: z.pbr, uv_mode: z.oryginalneUV ? 'preserve' : 'regenerate', target_formats: ['glb'] };
 }
 
 /**
@@ -153,11 +224,15 @@ export function oczyscStyl(t) {
     return s.slice(0, 800);
 }
 
-/** Wpis biblioteki animacji Meshy → bezpieczna postać. */
+/**
+ * Wpis biblioteki animacji Meshy → bezpieczna postać.
+ * v2 dokłada `rig_type` (biped | quadruped) — animacja nie pasująca do riga wywraca CAŁĄ paczkę (400),
+ * więc nosimy ją ze sobą jako `rigTyp` (w v1 pola nie było → null).
+ */
 export function akcjaZBiblioteki(a) {
     if (!a || !Number.isInteger(a.action_id)) return null;
     const t = (v, n) => String(v ?? '').slice(0, n);
-    return { id: a.action_id, nazwa: t(a.name, 80), klucz: t(a.key, 80), kategoria: t(a.category, 40), podkategoria: t(a.sub_category, 60), podglad: /^https:\/\//.test(a.preview_url ?? '') ? a.preview_url : null };
+    return { id: a.action_id, nazwa: t(a.name, 80), klucz: t(a.key, 80), kategoria: t(a.category, 40), podkategoria: t(a.sub_category, 60), rigTyp: t(a.rig_type, 20) || null, podglad: /^https:\/\//.test(a.preview_url ?? '') ? a.preview_url : null };
 }
 
 /**
@@ -225,14 +300,19 @@ export function utworzChmureBryl({ klucz, plikBryly, obrazBryly = null, metaBryl
         return { zlecenie: z, ...w, saldo: s, wystarczy: s >= w.kredyty, mb, zaDuzy: mb > MAX_MB };
     }
 
-    /** Czekanie na zadanie Meshy: `sciezka`/id → obiekt zadania po SUCCEEDED; FAILED/CANCELED/limit = błąd wprost. */
-    async function czekaj(zad, sciezka, meshyId) {
+    /**
+     * Czekanie na zadanie Meshy → obiekt zadania po SUCCEEDED; FAILED/CANCELED/limit = błąd wprost.
+     * W v2 stan KAŻDEGO rodzaju czyta się z jednej trasy `GET /tasks/<id>` — trasy pod endpointem (`/remesh/<id>`)
+     * już nie istnieją (404 `route_not_found`), dlatego `rodzaj` służy tu tylko furtce v1.
+     */
+    async function czekaj(zad, rodzaj, meshyId) {
         const t0 = Date.now();
         while (Date.now() - t0 < limitMs) {
             await new Promise((r) => setTimeout(r, coMs));
+            if (zad.przerwane) throw new Error('Przerwane przez Suwerena — Meshy dalej liczy zadanie po swojej stronie, ale Katedra już go nie śledzi.');
             let d;
             try {
-                const r = await f(`${BAZA}/${sciezka}/${meshyId}`, { headers: naglowki(), signal: AbortSignal.timeout(20000) });
+                const r = await f(`${BAZA}/${sciezkaStanu(rodzaj, meshyId)}`, { headers: naglowki(), signal: AbortSignal.timeout(20000) });
                 d = await r.json();
                 if (!r.ok) throw new Error(`HTTP ${r.status}`);
             } catch { continue; }   // mrugnięcie sieci — następna próba
@@ -257,24 +337,28 @@ export function utworzChmureBryl({ klucz, plikBryly, obrazBryly = null, metaBryl
             return { r, d: await r.json().catch(() => ({})) };
         };
         let { r, d } = await zRigu({ input_task_id: zad.remesh });
-        if (!r.ok && r.status === 400 && dr.model_urls?.glb) {
-            const glb = await pobierz(dr.model_urls.glb);
+        // Rig bierze zadanie wejściowe tylko wtedy, gdy ma ono podgląd — inaczej v1 dawało 400, a v2 daje
+        // 404 `input_task_unsupported`. Obie odmowy znaczą to samo: ześlij GLB Remeshu plikiem.
+        const glbRemeshu = wynikZadania(dr).model_urls?.glb;
+        if (!r.ok && [400, 404].includes(r.status) && glbRemeshu) {
+            const glb = await pobierz(glbRemeshu);
             if (glb.length / 1e6 > MAX_MB) throw new Error(`Remesh gotowy (${zad.remesh}), ale rig go nie przyjął przez id, a plik ma ${(glb.length / 1e6).toFixed(1)} MB — za duży do wysłania.`);
             ({ r, d } = await zRigu({ model_url: `data:application/octet-stream;base64,${glb.toString('base64')}` }));
         }
-        if (!r.ok || !d.result) throw new Error(`Remesh gotowy (${zad.remesh}), ale Meshy odmówiło riga (HTTP ${r.status}): ${JSON.stringify(d).slice(0, 200)}`);
-        zad.meshyId = d.result;
+        if (!r.ok || !idZadania(d)) throw new Error(`Remesh gotowy (${zad.remesh}), ale Meshy odmówiło riga (HTTP ${r.status}${powodOdmowy(r.status, d) ? ` — ${powodOdmowy(r.status, d)}` : ''}): ${JSON.stringify(d).slice(0, 200)}`);
+        zad.meshyId = idZadania(d);
         zad.etap = 'rig';
     }
 
     async function sledz(zad) {
         const z = zad.zlecenie;
         if (z.rodzaj === 'rig' && z.przedRigiem && !zad.remesh) await remeshPrzedRigiem(zad);
-        const d = await czekaj(zad, SCIEZKA[z.rodzaj], zad.meshyId);
+        const d = await czekaj(zad, z.rodzaj, zad.meshyId);
         let kredyty = Number(d.consumed_credits ?? zad.kredyty) + (zad.kredytyRemesh ?? 0);
+        const w = wynikZadania(d);
         if (z.rodzaj === 'akcje') {
             // 🎞️ paczka akcji na gotowym rigu → ta sama wersja bryły, kolejny plik ruchu: akcje, akcje2, akcje3…
-            const ua = d.result?.animation_glb_url;
+            const ua = w.animation_glb_url;
             if (!ua) throw new Error('Meshy skończyło animacje, ale nie oddało GLB.');
             const m = await metaBryly(zad.bryla);
             const zajete = new Set((m?.ruchy ?? []).map((r) => r.ruch));
@@ -285,7 +369,7 @@ export function utworzChmureBryl({ klucz, plikBryly, obrazBryly = null, metaBryl
             await szyna?.nadaj?.({ agent: 'Assety3D', rodzaj: 'praca', tresc: `☁️ Meshy: ${z.akcje.length} akcji na rigu „${zad.bryla}” → ruch „${nazwa}” (${kredyty} kredytów)`, dane: { asset: zad.bryla } }).catch(() => {});
             return;
         }
-        const url = z.rodzaj === 'rig' ? d.result?.rigged_character_glb_url : d.model_urls?.glb;
+        const url = z.rodzaj === 'rig' ? w.rigged_character_glb_url : w.model_urls?.glb;
         if (!url) throw new Error('Meshy skończyło, ale nie oddało GLB.');
         const glb = await pobierz(url);
         const wpis = { usluga: 'meshy', rodzaj: z.rodzaj, zlecenie: z, zadanie: zad.meshyId, kredyty, kiedy: new Date().toISOString() };
@@ -294,7 +378,7 @@ export function utworzChmureBryl({ klucz, plikBryly, obrazBryly = null, metaBryl
         if (z.rodzaj === 'rig') {
             // 🦴 darmowy chód i bieg z riggingu + akcje z biblioteki (osobne zadanie animacji)
             zad.ruchy = [];
-            const podst = d.result?.basic_animations ?? {};
+            const podst = w.basic_animations ?? {};
             for (const [ruch, u] of [['chod', podst.walking_glb_url], ['bieg', podst.running_glb_url]]) {
                 if (!u || !zapiszRuch) continue;
                 try { await zapiszRuch(nowa.id, ruch, await pobierz(u), { zrodlo: 'meshy', opis: ruch === 'chod' ? 'chód (Meshy)' : 'bieg (Meshy)' }); zad.ruchy.push(ruch); }
@@ -304,10 +388,10 @@ export function utworzChmureBryl({ klucz, plikBryly, obrazBryly = null, metaBryl
                 zad.stan = 'animacje';
                 const r = await f(`${BAZA}/animations`, { method: 'POST', headers: naglowki(), signal: AbortSignal.timeout(60000), body: JSON.stringify({ rig_task_id: zad.meshyId, action_ids: z.akcje }) });
                 const a = await r.json().catch(() => ({}));
-                if (!r.ok || !a.result) throw new Error(`Rig gotowy (${nowa.id}, ruchy: ${zad.ruchy.join(', ') || 'brak'}), ale Meshy odmówiło animacji (HTTP ${r.status}): ${JSON.stringify(a).slice(0, 160)}`);
-                const da = await czekaj(zad, 'animations', a.result);
+                if (!r.ok || !idZadania(a)) throw new Error(`Rig gotowy (${nowa.id}, ruchy: ${zad.ruchy.join(', ') || 'brak'}), ale Meshy odmówiło animacji (HTTP ${r.status}${powodOdmowy(r.status, a) ? ` — ${powodOdmowy(r.status, a)}` : ''}): ${JSON.stringify(a).slice(0, 160)}`);
+                const da = await czekaj(zad, 'akcje', idZadania(a));
                 kredyty += Number(da.consumed_credits ?? 0);
-                const ua = da.result?.animation_glb_url;
+                const ua = wynikZadania(da).animation_glb_url;
                 if (!ua) throw new Error('Meshy skończyło animacje, ale nie oddało GLB.');
                 await zapiszRuch(nowa.id, 'akcje', await pobierz(ua), { zrodlo: 'meshy', opis: `akcje Meshy: ${z.akcje.join(', ')}`, akcje: z.akcje });
                 zad.ruchy.push('akcje');
@@ -330,11 +414,11 @@ export function utworzChmureBryl({ klucz, plikBryly, obrazBryly = null, metaBryl
             : { sciezka: SCIEZKA[z.rodzaj], cialo: cialoMeshy(z, we.wartosc) };
         const r = await f(`${BAZA}/${pierwszy.sciezka}`, { method: 'POST', headers: naglowki(), signal: AbortSignal.timeout(120000), body: JSON.stringify(pierwszy.cialo) });
         const d = await r.json().catch(() => ({}));
-        if (!r.ok || !d.result) {
-            const powod = { 401: 'zły klucz', 402: 'za mało kredytów na koncie Meshy', 429: 'limit zapytań — za chwilę' }[r.status] ?? '';
+        if (!r.ok || !idZadania(d)) {
+            const powod = powodOdmowy(r.status, d);
             throw new Error(`Meshy odmówiło (HTTP ${r.status}${powod ? ` — ${powod}` : ''}): ${JSON.stringify(d).slice(0, 200)}`);
         }
-        const zad = { id: `ch-${Date.now().toString(36)}`, bryla: id, meshyId: d.result, zlecenie: z, kredyty: w.kredyty, stan: 'w-kolejce', postep: 0, od: new Date().toISOString(), asset: null, blad: null };
+        const zad = { id: `ch-${Date.now().toString(36)}`, bryla: id, meshyId: idZadania(d), zlecenie: z, kredyty: w.kredyty, stan: 'w-kolejce', postep: 0, od: new Date().toISOString(), asset: null, blad: null };
         zadania.set(zad.id, zad);
         sledz(zad).catch((e) => { zad.stan = 'blad'; zad.blad = e.message; void szyna?.nadaj?.({ agent: 'Assety3D', rodzaj: 'blad', tresc: `☁️ Meshy „${id}”: ${e.message}` }).catch(() => {}); });
         return zad;
@@ -360,7 +444,14 @@ export function utworzChmureBryl({ klucz, plikBryly, obrazBryly = null, metaBryl
         return dobierzAkcje(nazwa, await akcje(), { pominac });
     }
 
-    return { saldo, wycen, zlec, akcje, zestaw, zadanie: (id) => zadania.get(id) ?? null, lista: () => [...zadania.values()], stan: () => ({ maKlucz: !!klucz(), cennik: CENNIK_MESHY, usdZaKredyt: USD_ZA_KREDYT }) };
+    /** ⏹️ Zatrzymaj dalszą produkcję w Meshy: żywe zadania przestają być śledzone, rig→animacje i remesh→rig nie ruszą. */
+    function zatrzymaj() {
+        const zywe = [...zadania.values()].filter((z) => !['gotowe', 'blad'].includes(z.stan));
+        for (const z of zywe) z.przerwane = true;
+        return zywe.map((z) => z.id);
+    }
+
+    return { saldo, wycen, zlec, akcje, zestaw, zatrzymaj, zadanie: (id) => zadania.get(id) ?? null, lista: () => [...zadania.values()], stan: () => ({ maKlucz: !!klucz(), cennik: CENNIK_MESHY, usdZaKredyt: USD_ZA_KREDYT, api: V2 ? 'v2' : 'v1' }) };
 }
 
-export default { utworzChmureBryl, LIMIT_SCIAN_RIGU, dobierzAkcje, ZESTAWY_AKCJI, oczyscZlecenie, wycena, cialoMeshy, promptStylu, oczyscStyl, akcjaZBiblioteki, CENNIK_MESHY, USD_ZA_KREDYT, MAX_AKCJI };
+export default { utworzChmureBryl, LIMIT_SCIAN_RIGU, dobierzAkcje, ZESTAWY_AKCJI, oczyscZlecenie, wycena, cialoMeshy, promptStylu, oczyscStyl, akcjaZBiblioteki, wynikZadania, idZadania, powodOdmowy, CENNIK_MESHY, USD_ZA_KREDYT, MAX_AKCJI, MODEL_TEKSTUR_RETEKSTURY };

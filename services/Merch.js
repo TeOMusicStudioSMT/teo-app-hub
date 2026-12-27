@@ -9,19 +9,35 @@
  *          GLB z teksturą gotowy do druku.
  *     Produkty: figurka, brelok (grawer ≤ 10 znaków, kształt odznaki, mm), magnes (kształt, mm) — sprawdzone w
  *     dokumentacji; winylowa figurka i figurka z klocków — ten sam wzór ścieżek (NIEsprawdzone, błąd Meshy wprost).
- *   · DRUK Z BRYŁY — `POST /openapi/v1/print/analyze` (DARMOWA analiza drukowalności: szczelność, dziury, cienkie
- *     ściany dla FDM/SLA/full-color w zadanym rozmiarze) i `POST /openapi/v1/print/multi-color` (10 kr.) → plik 3MF
+ *   · DRUK Z BRYŁY — `POST /openapi/v2/print/analyze` (DARMOWA analiza drukowalności: szczelność, dziury, cienkie
+ *     ściany dla FDM/SLA/full-color w zadanym rozmiarze) i `POST /openapi/v2/print/multi-color` (10 kr.) → plik 3MF
  *     wielokolorowy pod drukarkę (Bambu, Prusa, Creality…; 1–16 kolorów; `realistic` z teksturą albo `cartoon` —
  *     przyjmuje też kolory wierzchołków, czyli bryły TRELLIS).
  * Zasada jak w ChmuraBryl: każde płatne zlecenie TYLKO z `zgodaKredyty` = wycena. Gotowy merch → Wystawa (obraz
  * w wizytówce) i Marketplace (produkt za GRV, plik 3MF/GLB w payloadzie). Katalog: `_OtakOs_Wymiar/merch/<id>/`.
+ *
+ * 🔀 MIGRACJA v2 (2026-12-03) — ten plik żyje w DWÓCH wersjach API naraz, i to nie z lenistwa:
+ *   · DRUK idzie na v2 (ścieżki `/openapi/v2/print/*`, stan z `GET /tasks/<id>`, raport w `output.printability`,
+ *     3MF w `output.model_urls['3mf']`),
+ *   · CREATIVE LAB ZOSTAJE NA v1 — Meshy nie zrobiło mu wersji v2, a jego zadania na trasie `/tasks/<id>`
+ *     odbijają się `task_not_found`. Nic tu nie „zapomniano zmigrować”.
  */
 import fs from 'fs/promises';
 import path from 'path';
 import crypto from 'crypto';
+import { wynikZadania, idZadania, powodOdmowy } from './ChmuraBryl.js';
 
-const BAZA = process.env.OTAKOS_MESHY_URL || 'https://api.meshy.ai/openapi/v1';
-const LAB = (process.env.OTAKOS_MESHY_URL || 'https://api.meshy.ai/openapi/v1').replace(/\/v1$/, '') + '/creative-lab';
+const BAZA = process.env.OTAKOS_MESHY_URL || 'https://api.meshy.ai/openapi/v2';
+/**
+ * ⚠️ Creative Lab NIE MA wersji v2 (docs: „the other v1 endpoints have no v2 version”) — zostaje na v1,
+ * ma własne trasy stanu i jego zadań `GET /tasks/<id>` nie zna (odbija `task_not_found`). Dlatego z adresu
+ * bazowego ścinamy numer wersji (`/v1` ALBO `/v2`) — dawniej regex łapał tylko `/v1` i po migracji
+ * zrobiłby z tego „…/openapi/v2/creative-lab”, czyli 404 na każdym breloku.
+ */
+const LAB = (process.env.OTAKOS_MESHY_URL || 'https://api.meshy.ai/openapi/v2').replace(/\/v\d+\/?$/, '') + '/creative-lab';
+const V2 = !/\/v1\/?$/.test(BAZA);
+/** Stan zadania druku: v2 = jedna trasa `tasks/<id>`, v1 = trasa pod endpointem. Creative Lab ma swoją (v1). */
+const stanDruku = (endpoint, zadanie) => (V2 ? `${BAZA}/tasks/${zadanie}` : `${BAZA}/${endpoint}/${zadanie}`);
 
 export const PRODUKTY = {
     figurka: { slug: 'figure', nazwa: 'Figurka (chibi)', sprawdzone: true },
@@ -97,11 +113,11 @@ export function utworzMerch({ katalog, klucz, obrazBryly, glbBryly, szyna = null
     async function wyslij(url, cialo) {
         const r = await f(url, { method: 'POST', headers: naglowki(), signal: AbortSignal.timeout(120000), body: JSON.stringify(cialo) });
         const d = await r.json().catch(() => ({}));
-        if (!r.ok || !d.result) {
-            const powod = { 401: 'zły klucz', 402: 'za mało kredytów na koncie Meshy', 404: 'Meshy nie zna tej ścieżki (produkt niesprawdzony w dokumentacji?)', 429: 'limit zapytań — za chwilę' }[r.status] ?? '';
+        if (!r.ok || !idZadania(d)) {
+            const powod = powodOdmowy(r.status, d) || { 404: 'Meshy nie zna tej ścieżki (produkt niesprawdzony w dokumentacji?)' }[r.status] || '';
             throw new Error(`Meshy odmówiło (HTTP ${r.status}${powod ? ` — ${powod}` : ''}): ${JSON.stringify(d).slice(0, 200)}`);
         }
-        return d.result;
+        return idZadania(d);
     }
     async function czekaj(url, m, etap) {
         const t0 = Date.now();
@@ -143,6 +159,7 @@ export function utworzMerch({ katalog, klucz, obrazBryly, glbBryly, szyna = null
         m.zadania = { prototyp: await wyslij(`${LAB}/${slug}/v1/prototype`, cialoPrototypu(z, obraz)) };
         await zapisz(m);
         wTle(m, async () => {
+            // Creative Lab = v1: wynik leży wprost w zadaniu, nie w `output` (żadnego `wynikZadania` tutaj).
             const d = await czekaj(`${LAB}/${slug}/v1/prototype/${m.zadania.prototyp}`, m, 'prototyp');
             const u = d.image_urls?.[0];
             if (!u) throw new Error('Meshy skończyło prototyp, ale nie oddało obrazu.');
@@ -195,14 +212,14 @@ export function utworzMerch({ katalog, klucz, obrazBryly, glbBryly, szyna = null
         await zapisz(m);
         wTle(m, async () => {
             const a = await wyslij(`${BAZA}/print/analyze`, { ...wejscie, printer_type: u.drukarkaTyp, intended_print_longest_side_mm: u.mm });
-            const da = await czekaj(`${BAZA}/print/analyze/${a}`, m, 'analiza');
-            m.druk.raport = raportDruku(da.printability);
+            const da = await czekaj(stanDruku('print/analyze', a), m, 'analiza');
+            m.druk.raport = raportDruku(wynikZadania(da).printability);
             m.druk.stan = z3mf ? '3mf' : 'gotowe';
             await zapisz(m);
             if (z3mf) {
                 const t = await wyslij(`${BAZA}/print/multi-color`, { ...wejscie, max_colors: u.kolory, style: u.styl, ...(u.styl === 'realistic' ? { max_depth: 4 } : {}), printer_brand: u.marka });
-                const dt = await czekaj(`${BAZA}/print/multi-color/${t}`, m, 'druk 3MF');
-                const url = dt.model_urls?.['3mf'];
+                const dt = await czekaj(stanDruku('print/multi-color', t), m, 'druk 3MF');
+                const url = wynikZadania(dt).model_urls?.['3mf'];
                 if (!url) throw new Error('Meshy skończyło druk, ale nie oddało 3MF.');
                 await fs.writeFile(path.join(dirM(m.id), 'druk.3mf'), await pobierz(url));
                 m.kredyty += Number(dt.consumed_credits ?? CENNIK_MERCHU.druk3mf);
