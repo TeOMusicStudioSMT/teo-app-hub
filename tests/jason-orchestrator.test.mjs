@@ -378,8 +378,11 @@ test('🎨 przerysowanie okładki przyjętej kampanii: nowy prompt, stara zostaj
         assert.equal(k.stan, 'przyjeta');
         assert.equal(k.okladka.rysuje, undefined);
         assert.equal(k.okladka.wersja, 2);
-        assert.match(prompty[1], /inside a late-night retro diner/, 'przerysowanie bierze NOWY prompt, nie stary z kampanii');
-        assert.doesNotMatch(prompty[1], /StarLight/);
+        // ⚠️ 2026-12-07: ten test pilnował DAWNEJ reguły — „przerysuj bez promptu” podstawiało KLIMAT_OKLADKI,
+        // czyli opis nocnego baru należący do albumu Zero Gravity Heart. Na albumie świątecznym narysowało to
+        // sześć nocnych barów, zanim ktokolwiek zauważył. Teraz „przerysuj bez promptu” znaczy „TO SAMO jeszcze
+        // raz, innym losem”: bierzemy prompt zapisany przy kampanii. Domyślka należy do tego, kto ją pisał.
+        assert.equal(prompty[1], 'StarLight Diner at night, neon sign', 'przerysowanie bez ciała bierze prompt ZAPISANY przy kampanii');
         const coverPo = await fs.readFile(path.join(kat, 'cover_3000x3000.jpg'));
         assert.deepEqual(wymiaryJpeg(coverPo), { wys: 3000, szer: 3000 });
         assert.notDeepEqual(coverPo, coverPrzed, 'paczka dostała nową okładkę');
@@ -898,7 +901,7 @@ test('🎼 Opodysk z partyturą 0.00G: nagranie Teatru (webm) → mp4 w paczce, 
         assert.match(kart.partytura.url, /\/opodysk\/partytura\/wideo\?v=1$/);
         assert.equal((await fetch(`${baza}/api/jason/kampanie/${id}/opodysk/partytura/wideo`)).status, 200);
         assert.equal((await wyslij(id, pelne)).partytura.wersja, 2, 'ponowne nagranie podmienia plik');
-        assert.equal(czyDlaSparowanych('POST', `/api/jason/kampanie/${id}/opodysk/partytura`), false, 'nagranie tylko przy maszynie');
+        assert.equal(czyDlaSparowanych(`/api/jason/kampanie/${id}/opodysk/partytura`), false, 'nagranie tylko przy maszynie');
     } finally { srv.close(); await fs.rm(tmp, { recursive: true, force: true }); }
 });
 
@@ -1041,7 +1044,7 @@ test('📱🟢🏛️ Spotify Canvas 8 s 9:16 (prawdziwy ffmpeg), adres albumu �
         assert.equal(await fs.access(path.join(kat, '.canvas')).then(() => true, () => false), false, 'katalog roboczy posprzątany');
         assert.equal((await fetch(`${baza}/api/jason/kampanie/${id1}/canvas/wideo`)).status, 200);
         assert.equal((await wyslij(id1, pelne, '?wariant=teofon&od=10&ms=8010')).canvas.wersja, 2, 'ponowny Canvas podmienia plik');
-        assert.equal(czyDlaSparowanych('POST', `/api/jason/kampanie/${id1}/canvas`), false, 'Canvas tylko przy maszynie');
+        assert.equal(czyDlaSparowanych(`/api/jason/kampanie/${id1}/canvas`), false, 'Canvas tylko przy maszynie');
         assert.equal((await J.opodyski()).utwory.find((u) => u.id === id1).canvas.wariant, 'teofon');
 
         // ── adres Spotify: jedno pole dla albumu, własny adres stacji wygrywa ──
@@ -1057,7 +1060,7 @@ test('📱🟢🏛️ Spotify Canvas 8 s 9:16 (prawdziwy ffmpeg), adres albumu �
         assert.equal((await zadaj('POST', '/api/jason/opodyski/wystaw', { cenaEur: 0.1 })).success, false, 'cena poza zakresem');
         assert.equal((await W.katalogPubliczny()).length, 0, 'przed wystawieniem nic nie jest publiczne');
         // stary duplikat tej samej stacji (spektakl `opodysk-02-…`) jest wystawiony → po wystawieniu księgi wypada z katalogu
-        await W.publikuj({ book: { id: 'opodysk-02-stary-dubel', title: 'Stary dubel', pages: [{ chapterTitle: 'x', narrativeText: 'Dłuższy tekst narracji strony.', dialogueLines: [] }] }, rentalTier: 'rental_48h', cenaEur: 2.99 });
+        await W.publikuj({ book: { id: 'opodysk-02-stary-dubel', title: 'Stary dubel', subtitle: `Elara · ${kat0.utwory[0].album}`, pages: [{ chapterTitle: 'x', narrativeText: 'Dłuższy tekst narracji strony.', dialogueLines: [] }] }, rentalTier: 'rental_48h', cenaEur: 2.99 });
         assert.equal((await W.katalogPubliczny()).length, 1);
         const wy = await zadaj('POST', '/api/jason/opodyski/wystaw', { cenaEur: 2.5 });
         assert.equal(wy.success, true, wy.message); assert.equal(wy.bledy.length, 0, wy.bledy.join(' ')); assert.equal(wy.zrobione.length, 2);

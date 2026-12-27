@@ -11,7 +11,7 @@ import { promisify } from 'util';
 import ffmpegPath from 'ffmpeg-static';
 import { utworzBoxy, zamontujTrasyBoxow } from '../services/BoxyMuzyki.js';
 import { utworzWydaniaBoxow } from '../services/WydaniaBoxow.js';
-import { utworzJasona, zamontujTrasyJasona, stacjaZUtworuBoxu, albumBoxu, kluczStacji, okladkaZPlikow, naglowekWav, folderWydania, idPlaylistySuno, kluczTytulu, dopasujKlipy, czystyTekst, rozdzialDlaAktu, rozdzialyProzy, odczytajKwestie, albumZPodtytulu, dubelStacji } from '../services/JasonOrchestrator.js';
+import { ALBUM, utworzJasona, zamontujTrasyJasona, stacjaZUtworuBoxu, albumBoxu, kluczStacji, okladkaZPlikow, naglowekWav, folderWydania, idPlaylistySuno, kluczTytulu, dopasujKlipy, czystyTekst, rozdzialDlaAktu, rozdzialyProzy, odczytajKwestie, albumZPodtytulu, dubelStacji } from '../services/JasonOrchestrator.js';
 import { czyDlaSparowanych } from '../services/StrazMostu.js';
 
 const uruchom = promisify(execFile);
@@ -153,6 +153,37 @@ test('Box bez okładki i Box, którego nie ma — powody wprost', async () => {
         assert.ok(!k.spotify.pliki.includes('cover_3000x3000.jpg'));
         assert.equal(JSON.parse(await fs.readFile(path.join(tmp, 'muzyka', ...k.spotify.folder.split('/'), 'spotify_metadata.json'), 'utf8')).files.cover, null);
         await assert.rejects(() => J.importujBox('nie-ma-takiego'), /Box/i);
+    } finally { await fs.rm(tmp, { recursive: true, force: true }); }
+});
+
+test('przerysowanie okładki stacji z Boxu bez promptu: ODMOWA zamiast pożyczonego klimatu cudzego albumu', async () => {
+    // 2026-12-07, prawdziwa pomyłka: `przerysuj-okladke` z pustym ciałem podstawiało KLIMAT_OKLADKI
+    // (nocny bar z albumu „Zero Gravity Heart”), a import z Boxu NIE ZAPISUJE promptu okładki.
+    // Sześć stacji albumu świątecznego dostało przez to nocny bar. Teraz kod woli odmówić z powodem.
+    const { tmp, muzyka, Boxy, Wydania } = await katedra({ okladka: false });
+    // Jason z podłączoną Paletą — inaczej odmowa padłaby z powodu „brak FLUX” i o niczym by nie świadczyła
+    const prompty = [];
+    const J = utworzJasona({ katalog: tmp, katalogMuzyki: muzyka, ffmpeg: ffmpegPath, uruchom,
+        boxy: () => Boxy, wydaniaBoxow: () => Wydania, autor: async () => 'Mistrz Arkadiusz',
+        okladka: async ({ prompt }) => {
+            prompty.push(prompt);
+            const p = path.join(tmp, `flux-${prompty.length}.png`);
+            await uruchom(ffmpegPath, ['-hide_banner', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'color=c=blue:s=64x64', '-frames:v', '1', p]);
+            return p;
+        } });
+    try {
+        await J.importujBox('proba');
+        const k = (await J.lista()).find((x) => x.zBoxu);
+        assert.ok(!k.okladka?.prompt, 'import z Boxu nie zapisuje promptu okładki — to źródło pomyłki');
+        assert.notEqual(k.album, ALBUM, 'stacja z Boxu należy do innego albumu niż domyślny');
+        await assert.rejects(() => J.przerysujOkladke(k.id, {}), /nie ma własnego opisu okładki|innej płyty/,
+            'bez promptu i z cudzym albumem — odmawiamy, zamiast rysować klimat z innej płyty');
+        // z własnym opisem rysuje normalnie
+        const k2 = await J.przerysujOkladke(k.id, { prompt: 'warm winter window, candle light, snow outside' });
+        assert.equal(k2.okladka.rysuje, true);
+        assert.equal(k2.okladka.prompt, 'warm winter window, candle light, snow outside');
+        await J._czekajOkladki(k.id);
+        assert.deepEqual(prompty, ['warm winter window, candle light, snow outside'], 'FLUX dostał TYLKO opis podany wprost — klimat cudzego albumu nigdy tam nie poszedł');
     } finally { await fs.rm(tmp, { recursive: true, force: true }); }
 });
 

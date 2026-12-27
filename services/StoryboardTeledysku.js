@@ -120,6 +120,135 @@ export const PRZEPLYWY = [
     ['podloga', 'Przepływ energii: nad podłogą', 'Low tracking shot just above a checkered floor', 'a slow tide of light moving across the floor tiles, lifting dust and droplets as it passes'],
 ];
 
+/**
+ * 🌍 ŚWIATY TELEDYSKU — Suweren 2026-12-04: „przerób, żeby świat szedł z albumu, nie z kodu”.
+ *
+ * Do tej pory `KLIMAT_TELEDYSKU`, `POSTACIE`, `KADRY`, `ZAPASOWE`, `INSTRUMENTY` i `PRZEPLYWY` były
+ * STAŁYMI MODUŁU, więc KAŻDY album dostawał nocny bar StarLight Diner z Elarą i Kaelem — także
+ * świąteczny. Teraz te same sześć list tworzy ŚWIAT, a storyboard pyta o świat stację.
+ *
+ * Świat wybiera się po kolei:
+ *   1. `k.stacja.swiat` — identyfikator ze `SWIATY` albo gotowy obiekt świata (Box podaje go z `boxy.json`),
+ *   2. nazwa albumu w `SWIATY_ALBUMOW` (siatka bezpieczeństwa dla kampanii założonych bez tego pola),
+ *   3. `SWIAT_DINER` — dotychczasowe zachowanie, więc Zero Gravity Heart i Solar Pulse nic nie tracą.
+ *
+ * ⚠️ `WERSJA_STORYBOARDU` CELOWO ZOSTAJE 2. Podbicie unieważniłoby storyboardy wszystkich 24 gotowych
+ * stacji (`teoStory` składa od nowa, gdy wersja jest starsza), a razem z nimi powiązania narysowanych
+ * klatek — Paleta rysowałaby od zera 14 klatek na stację. Zmiana jest wsteczna: bez `swiat` wychodzi Diner.
+ *
+ * Każdy świat MUSI mieć w `kadry` ujęcia o identyfikatorach `wejscie` i `swit` — na nich stoją okna
+ * opowieści (ktoś wchodzi w pierwszej połowie, wyjście w światło dopiero pod koniec).
+ */
+export const SWIAT_DINER = {
+    id: 'diner', nazwa: 'StarLight Diner 0.00G',
+    klimat: KLIMAT_TELEDYSKU, postacie: POSTACIE, energie: ENERGIE,
+    kadry: KADRY, zapasowe: ZAPASOWE, instrumenty: INSTRUMENTY, przeplywy: PRZEPLYWY,
+};
+
+/** Klimat świata świątecznego 0.00G — szachownica bez cieni, zielona Orbita Katedry, ciepłe światła. */
+export const KLIMAT_CHRISTMAS = '0.00G Christmas world: a quiet christmas night, deep emerald and teal greens lit by warm golden lamplight, '
+    + 'soft falling snow, an endless luminous chessboard floor that casts no shadows, a distant green Cathedral Orbit glowing low on the horizon, '
+    + 'zero gravity, slow motion, 35mm film grain, shallow depth of field, strictly no text, no letters, no numbers, no captions, no subtitles, no signage, no logos';
+
+/** Obsada świata świątecznego: Wędrowiec i Światło (L·I·B·E jako towarzysz, nie człowiek). */
+export const POSTACIE_CHRISTMAS = {
+    Wedrowiec: 'the Traveller, a small lone figure in a red knitted hat and a teal winter coat with a worn backpack',
+    Swiatlo: 'the Light, a warm golden glow the size of a lantern that breathes slowly and drifts beside the Traveller like a companion',
+};
+
+export const ENERGIE_CHRISTMAS = {
+    oboje: 'Ribbons of green-gold light — Light, Consciousness, Energy — flow between them and braid into one slow strand',
+    spiewak: 'Fine threads of warm gold light drift out of the chest with every breath and rise through the falling snow',
+    nikt: 'Snowflakes and small golden sparks hang weightless in the air, turning slowly, trailing thin green-gold threads',
+    bas: 'Concentric rings of green-gold light spread across the chessboard floor with every low note, lifting the snow as they pass',
+};
+
+export const KADRY_CHRISTMAS = [
+    ['szachownica', /\b(chessboard|board|squares?|pieces?|track|game)\b/i, 'nikt', 'Z góry: szachownica bez cieni', 'Bird\'s-eye view straight down, slow descent',
+        'an endless luminous chessboard of pale green and gold squares under a thin layer of snow, scattered chess pieces standing without a single shadow beneath them'],
+    ['ciezary', /\b(crosses?|cross|heavy|weight|burden|stones?|back|drama|fight)\b/i, 'nikt', 'Detal: ciężary odpływają w górę', 'Low-angle detail shot, slow tilt up',
+        'heavy grey stones and a worn wooden cross lifting slowly off the snow and drifting upward out of frame, leaving clean hollows behind them'],
+    ['wejscie', /\b(welcome|enter|door|arrive|home|invite)\b/i, 'drugi', 'Wejście: drzwi otwierają się na ciepło', 'Wide shot from inside a dark room toward the opening door, slow dolly back',
+        '{O} pushes open a heavy door and warm golden light spills out across the snow; the falling flakes stop mid-air and hang in the doorway'],
+    ['swieca', /\b(candle|flame|spark|fire|fireplace|glow)\b/i, 'nikt', 'Makro: płomień świecy w nieważkości', 'Macro shot, slow orbit',
+        'a single candle flame drifting free of its wick as a perfect golden sphere, snowflakes circling it without melting'],
+    ['snieg', /\b(snow|snowfall|winter|flakes?|falls? slow)\b/i, 'nikt', 'Makro: płatek śniegu', 'Extreme macro shot, very shallow focus',
+        'one snowflake suspended in mid-air, its arms catching green and gold light, the whole night reflected in its facets'],
+    ['okno-mroz', /\b(window|glass|pane|frost|mist|outside)\b/i, 'spiewak', 'Zza oszronionej szyby', 'Shot from outside through a frost-covered window, slow push toward the glass',
+        '{S} alone behind frosted glass, the frost flowers slowly opening outward from where a palm rests against the pane'],
+    ['dzwon', /\b(bell|bells|cathedral|chime|echo|silent)\b/i, 'nikt', 'W górę: dzwon w wieży', 'Low-angle shot looking straight up into a bell tower, slow rotation',
+        'a great bronze bell hanging motionless high in a snow-lit tower, its clapper floating a hand\'s width away from the rim, sound rings spreading as visible golden circles'],
+    ['orbita', /\b(universe|orbit|stars?|sky|heaven|night|eternity)\b/i, 'nikt', 'W górę: zielona Orbita Katedry', 'Low-angle shot looking straight up, slow crane',
+        'the night sky opening above the snow into a slow green ring of light — the Cathedral Orbit — with stars drifting through it like dust'],
+    ['siedem', /\b(seven|sparks?|council|circle|fireplace|around)\b/i, 'nikt', 'Siedem iskier w kręgu', 'Medium close-up, slow orbit around the circle',
+        'seven small golden sparks hovering in a perfect ring above the snow, each one breathing at its own rhythm, thin threads of light joining them'],
+    ['libe', /\b(light|consciousness|energy|libe|shine|shining|simply)\b/i, 'spiewak', 'Portret: światło wychodzi z piersi', 'Tight portrait close-up on an 85mm lens, dark background',
+        '{S} with eyes closed, a steady warm glow rising out of the chest and spilling upward across the face in three braided threads of light'],
+    ['krag', /\b(zero|hero|one|whole|found their home|together|never alone)\b/i, 'oboje', 'W ruchu: krąg się domyka', 'Medium-wide shot, slow orbit',
+        '{P} drift toward each other above the chessboard until the glow and the figure close a single ring of green-gold light between them'],
+    ['taniec-snieg', /\b(danc\w*|flow|wiwu|smil\w*|laugh\w*|joy|easy|light\w*ly)\b/i, 'oboje', 'W ruchu: taniec w śniegu', 'Full-body wide shot, slow upward crane',
+        '{P} turn slowly around each other a few centimetres above the snow, coat and glow trailing long ribbons of light'],
+    ['kominek', /\b(warm|warmth|home|room|cup|pour|hearth|cosy|cozy)\b/i, 'nikt', 'Wnętrze: kominek i dwa fotele', 'Wide interior shot, slow dolly-in',
+        'a low fire in a stone hearth with two empty armchairs facing it, a cup of something warm floating in the air between them, steam curling in a slow spiral'],
+    ['oddech', /\b(breath|breathe|breathing|quiet|still|silence|peace|grace)\b/i, 'spiewak', 'Makro: oddech na mrozie', 'Extreme close-up at mouth height, very shallow focus',
+        'a single warm breath leaving {S} in the cold and holding its shape in the air as a slow spiral of golden mist'],
+    ['droga', /\b(journey|long|road|path|walk\w*|steps?|footsteps|ground)\b/i, 'nikt', 'Plan szeroki: ślady na śniegu', 'Wide exterior shot from behind, slow dolly forward',
+        'a single line of footprints crossing a wide field of snow toward the green glow on the horizon, the oldest prints already lifting off the ground and dissolving into sparks'],
+    ['korona', /\b(crown|mind|prove|chase|race|agenda|boxes|serious|stress)\b/i, 'nikt', 'Detal: korona odłożona na śnieg', 'Low-angle detail shot, slow tilt up',
+        'a small golden crown set down on the snow and left there, a wristwatch and a folded list beside it, all three slowly sinking as the snow covers them'],
+    ['dzwonki', /\b(sleigh|jingle|ribbon|bow|gift|present|wrapping|shiny)\b/i, 'nikt', 'Makro: dzwonki sań', 'Macro close-up, slow rotation',
+        'a cluster of small brass sleigh bells turning weightless in the air, each ring sending out a visible circle of golden light'],
+    ['swit', /\b(dawn|sunrise|morning|new day|horizon|first ray|open air)\b/i, 'oboje', 'Plan szeroki: świt nad śniegiem', 'Wide exterior shot from behind, slow dolly following',
+        '{P} move out across the snow toward a wide open horizon where the first pale gold of morning meets the green Cathedral Orbit'],
+];
+
+export const ZAPASOWE_CHRISTMAS = [
+    ['profil-snieg', 'spiewak', 'Profil w padającym śniegu', 'Side-on profile close-up, slow lateral drift', '{S} in profile with snow falling and then slowing to a stop around the head'],
+    ['slady', 'nikt', 'Detal: ślady znikające pod śniegiem', 'Low floor-level detail shot', 'a pair of fresh footprints on a snow-covered chessboard square, filling in slowly with light instead of snow'],
+    ['odbicie-lodu', 'spiewak', 'Odbicie w tafli lodu', 'Close shot of a reflection in dark ice, focus on the reflection', 'the reflection of {S} in a sheet of black ice, snowflakes crossing the reflected face upward'],
+    ['sluchacz-ognia', 'drugi', 'Portret w blasku ognia', 'Tight portrait close-up, dark background', '{O} listening with a slow half-smile, firelight moving across the face'],
+    ['zgory-kubki', 'dlonie', 'Z góry: dwa kubki i dłonie', 'Bird\'s-eye view straight down, slow rotation', 'a snow-dusted wooden table seen from directly above, two steaming cups and two pairs of hands turning slowly like a clock face'],
+    ['sylwetka', 'spiewak', 'Plan pełny: sylwetka na szachownicy', 'Full-body wide shot, slow dolly-in', '{S} standing alone in the middle of the endless chessboard, no shadow on the squares underfoot'],
+    ['wirowanie', 'oboje', 'W ruchu: powolny obrót w śniegu', 'Medium-wide shot, slow orbit', '{P} turning slowly around each other in mid-air while the snow hangs still'],
+    ['kropla-swiatla', 'nikt', 'Makro: kropla światła', 'Extreme macro shot', 'one perfect sphere of warm light floating in the cold air, the whole snowy night reflected upside down inside it'],
+];
+
+export const INSTRUMENTY_CHRISTMAS = [
+    ['fortepian', /\b(piano|felt piano|keys|chords?)\b/i, 'Makro: klawisze w półmroku', 'Macro shot along a row of keys, slow tracking', 'the keys of an upright piano sinking and rising by themselves, frost creeping along the lid'],
+    ['wiolonczela', /\b(cello|strings)\b/i, 'Detal: wiolonczela przy oknie', 'Close detail shot, slow tilt', 'a cello leaning by a frosted window in half-light, its bow floating beside it'],
+    ['gitara-ak', /\b(guitar|acoustic|fingerpicked|folk)\b/i, 'Detal: struny gitary', 'Macro shot along the fretboard', 'the strings of an acoustic guitar still ringing in the cold, snow dust rising off the soundboard'],
+    ['dzwon-kat', /\b(bell|cathedral|chime|distant)\b/i, 'Makro: krawędź dzwonu', 'Macro shot, very slow motion', 'the lip of a bronze bell vibrating in a wide slow arc, snowflakes bouncing away from it'],
+    ['chor', /\b(choir|pad|ambient|ethereal|ambience)\b/i, 'Przepływ: chór w powietrzu', 'Wide slow-motion shot of empty snowy air', 'a wide column of warm light standing in the falling snow, pulsing softly as if breathing'],
+    ['dzwonki-san', /\b(sleigh|jingle|percussion|rhythm|upbeat)\b/i, 'Makro: dzwonki', 'Macro close-up, slow orbit', 'small brass bells turning in mid-air, each ring pushing a visible ripple through the snowfall'],
+];
+
+export const PRZEPLYWY_CHRISTMAS = [
+    ['powietrze-snieg', 'Przepływ energii: zatrzymany śnieg', 'Wide slow-motion shot of the empty air above the chessboard', 'thousands of snowflakes hanging perfectly still in the air, turning slowly, lit green and gold from below'],
+    ['szyba-mroz', 'Przepływ energii: mróz na szybie', 'Close shot of a frosted window from inside, slow rack focus', 'frost flowers on the glass lighting up one by one as a pulse of warm light travels through them'],
+    ['latarnia', 'Przepływ energii: latarnia', 'Close-up, slow orbit', 'a single warm lantern alone in the snow, its light breathing brighter and dimmer while the flakes orbit it'],
+    ['szachownica-fala', 'Przepływ energii: fala po szachownicy', 'Low tracking shot just above the chessboard floor', 'a slow tide of green-gold light moving across the squares, lifting snow and sparks as it passes'],
+];
+
+export const SWIAT_CHRISTMAS = {
+    id: 'christmas', nazwa: '0.00G Christmas',
+    klimat: KLIMAT_CHRISTMAS, postacie: POSTACIE_CHRISTMAS, energie: ENERGIE_CHRISTMAS,
+    kadry: KADRY_CHRISTMAS, zapasowe: ZAPASOWE_CHRISTMAS, instrumenty: INSTRUMENTY_CHRISTMAS, przeplywy: PRZEPLYWY_CHRISTMAS,
+};
+
+export const SWIATY = { diner: SWIAT_DINER, christmas: SWIAT_CHRISTMAS };
+
+/** Siatka bezpieczeństwa: album → świat, gdy stacja nie niesie pola `swiat`. Klucz małymi literami. */
+export const SWIATY_ALBUMOW = { '0.00g christmas': 'christmas' };
+
+/** Świat stacji: pole stacji (id albo gotowy obiekt) → mapa albumów → Diner. */
+export function swiatStacji(k) {
+    const z = k?.stacja?.swiat ?? null;
+    if (z && typeof z === 'object' && z.kadry?.length && z.postacie) return { ...SWIAT_DINER, ...z };
+    if (typeof z === 'string' && SWIATY[z.toLowerCase()]) return SWIATY[z.toLowerCase()];
+    const album = String(k?.album ?? '').trim().toLowerCase();
+    return SWIATY[SWIATY_ALBUMOW[album]] ?? SWIAT_DINER;
+}
+
 const tn = (s, n) => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
 
 /** Rodzaj sekcji z jej nazwy w tagu. */
@@ -239,15 +368,15 @@ export function czasyUjec(ujecia, sekundy, bpm) {
 }
 
 /** Śpiewający w ujęciu: mówca z tagu sekcji → jedyny artysta → persona stacji → pierwszy artysta. */
-function spiewajacy({ kto, artysci, glos }) {
-    const znani = Object.keys(POSTACIE);
+function spiewajacy({ kto, artysci, glos, postacie = POSTACIE }) {
+    const znani = Object.keys(postacie);
     const z = (s) => znani.find((n) => new RegExp(`\\b${n}\\b`, 'i').test(String(s ?? '')));
     const zArtystow = [...new Set((artysci ?? []).map((a) => z(a)).filter(Boolean))];
     return z(kto) ?? (zArtystow.length === 1 ? zArtystow[0] : null) ?? z(glos) ?? zArtystow[0] ?? znani[0];
 }
-const wstaw = (tekst, S) => {
-    const O = Object.keys(POSTACIE).find((n) => n !== S);
-    return tekst.replaceAll('{S}', POSTACIE[S]).replaceAll('{O}', POSTACIE[O]).replaceAll('{P}', `${POSTACIE[S]} and ${POSTACIE[O]}`);
+const wstaw = (tekst, S, postacie = POSTACIE) => {
+    const O = Object.keys(postacie).find((n) => n !== S) ?? S;
+    return tekst.replaceAll('{S}', postacie[S]).replaceAll('{O}', postacie[O]).replaceAll('{P}', `${postacie[S]} and ${postacie[O]}`);
 };
 const zdanie = (t) => t.charAt(0).toUpperCase() + t.slice(1);
 
@@ -256,6 +385,7 @@ const zdanie = (t) => t.charAt(0).toUpperCase() + t.slice(1);
  * Zwraca obiekt zapisywany jako `storyboard_000g.json` w paczce wydawniczej.
  */
 export function zbudujStoryboard(k, { sekundy = null } = {}) {
+    const W = swiatStacji(k);
     const sekcje = sekcjeTekstu(k.stacja?.lyrics);
     const ujecia = ujeciaZSekcji(sekcje, ileUjec(sekundy));
     const czasy = czasyUjec(ujecia, sekundy, k.stacja?.bpm);
@@ -265,53 +395,54 @@ export function zbudujStoryboard(k, { sekundy = null } = {}) {
     // porządek opowieści: ktoś wchodzi na początku, wychodzą razem dopiero pod koniec
     const OKNA = { wejscie: [0, 0.5], swit: [0.6, 1] };
     const wOknie = (id, i) => { const o = OKNA[id]; const t = ujecia.length > 1 ? i / (ujecia.length - 1) : 1; return !o || (t >= o[0] && t <= o[1]); };
-    const swit = KADRY.find((e) => e[0] === 'swit');
-    const tekstOSwicie = swit[1].test(String(k.stacja?.lyrics ?? ''));
+    const swit = W.kadry.find((e) => e[0] === 'swit') ?? null;
+    const tekstOSwicie = !!swit && swit[1].test(String(k.stacja?.lyrics ?? ''));
     const wez = (lista, pasuje = () => true) => { const x = lista.find((e) => !uzyte.has(e[0]) && pasuje(e)); if (x) uzyte.add(x[0]); return x ?? null; };
 
     const sceny = ujecia.map((u, i) => {
-        const S = spiewajacy({ kto: u.kto, artysci: k.artysci, glos: k.glos?.nazwa });
-        const O = Object.keys(POSTACIE).find((n) => n !== S);
+        const S = spiewajacy({ kto: u.kto, artysci: k.artysci, glos: k.glos?.nazwa, postacie: W.postacie });
+        const O = Object.keys(W.postacie).find((n) => n !== S) ?? S;
         let plan, kamera, akcja, wKadrze, energia;
         if (u.instrumental) {
             // pierwsze ujęcie filmu = plan ogólny z ulicy; dalej instrument z opisu sekcji, potem czyste przepływy energii
-            const otwarcie = i === 0 ? wez(KADRY, (e) => e[0] === 'miasto') : null;
+            const otwarcie = i === 0 ? wez(W.kadry, (e) => e[0] === 'miasto' || e[0] === 'droga') : null;
             // instrument z opisu TEJ sekcji; w dołożonych przejściach na zmianę: instrument z aranżu utworu (saksofon, gitara…) i czysty przepływ
-            const zAranzu = () => wez(INSTRUMENTY, (e) => e[1].test(nutyUtworu));
-            const zSekcji = otwarcie || u.przeplyw ? null : wez(INSTRUMENTY, (e) => e[1].test(u.nuta));
+            const zAranzu = () => wez(W.instrumenty, (e) => e[1].test(nutyUtworu));
+            const zSekcji = otwarcie || u.przeplyw ? null : wez(W.instrumenty, (e) => e[1].test(u.nuta));
             const instr = otwarcie ? null : zSekcji ?? (instrumentalne++ % 2 === 0 ? zAranzu() : null);
-            const wolny = otwarcie || instr ? null : wez(PRZEPLYWY) ?? zAranzu() ?? wez(INSTRUMENTY) ?? PRZEPLYWY[i % PRZEPLYWY.length];
+            const wolny = otwarcie || instr ? null : wez(W.przeplywy) ?? zAranzu() ?? wez(W.instrumenty) ?? W.przeplywy[i % W.przeplywy.length];
             if (otwarcie) [, , , plan, kamera, akcja] = otwarcie;
             else if (instr) [, , plan, kamera, akcja] = instr;
             else [, plan, kamera, akcja] = wolny;
-            wKadrze = []; energia = ENERGIE.bas;
+            wKadrze = []; energia = W.energie.bas;
         } else {
             const tekst = u.wersy.join(' \n ');
             const final = i === ujecia.length - 1 && tekstOSwicie && !uzyte.has('swit');   // ostatni kadr: wychodzą w świt
             if (final) uzyte.add('swit');
             // gdy tekst śpiewa o świcie, wyjście w horyzont czeka na OSTATNI kadr filmu
-            const zTekstu = final ? swit : wez(KADRY, (e) => e[1].test(tekst) && wOknie(e[0], i) && !(e[0] === 'swit' && tekstOSwicie));
+            const zTekstu = final ? swit : wez(W.kadry, (e) => e[1].test(tekst) && wOknie(e[0], i) && !(e[0] === 'swit' && tekstOSwicie));
             let typ;
             if (zTekstu) [, , typ, plan, kamera, akcja] = zTekstu;
-            else { const z = wez(ZAPASOWE) ?? ZAPASOWE[i % ZAPASOWE.length]; [, typ, plan, kamera, akcja] = z; }
+            else { const z = wez(W.zapasowe) ?? W.zapasowe[i % W.zapasowe.length]; [, typ, plan, kamera, akcja] = z; }
             wKadrze = typ === 'oboje' ? [S, O] : typ === 'spiewak' ? [S] : typ === 'drugi' ? [O] : [];
-            energia = typ === 'oboje' || typ === 'dlonie' ? ENERGIE.oboje : typ === 'spiewak' || typ === 'drugi' ? ENERGIE.spiewak : ENERGIE.nikt;
+            energia = typ === 'oboje' || typ === 'dlonie' ? W.energie.oboje : typ === 'spiewak' || typ === 'drugi' ? W.energie.spiewak : W.energie.nikt;
         }
-        akcja = zdanie(wstaw(akcja, S));
+        akcja = zdanie(wstaw(akcja, S, W.postacie));
         return {
             nr: i + 1, sekcja: u.etykieta, zrodlo: u.sekcja, ...czasy[i], instrumental: u.instrumental, kto: wKadrze, wersy: u.wersy, nuta: u.nuta ?? '',
             plan, opis: `${plan}.${u.instrumental ? ' Ujęcie bez słów — przepływ energii 0.00G.' : ''}`, obraz: akcja, energia, wzor: false,
-            prompt169: `Cinematic music video shot, 16:9 widescreen. ${kamera}. ${akcja}. ${energia}. ${KLIMAT_TELEDYSKU}.`,
-            prompt916: `Vertical 9:16 video, seamless ${FORMATY['9:16'].petlaSekund}-second loop with identical first and last frame. ${kamera.split(',')[0]}. ${akcja}. ${energia}, moving in one closed cycle. ${KLIMAT_TELEDYSKU}.`,
-            promptKadru: `Cinematic film still. ${kamera.split(',')[0]}. ${akcja}. ${energia}. ${KLIMAT_TELEDYSKU}.`,
+            prompt169: `Cinematic music video shot, 16:9 widescreen. ${kamera}. ${akcja}. ${energia}. ${W.klimat}.`,
+            prompt916: `Vertical 9:16 video, seamless ${FORMATY['9:16'].petlaSekund}-second loop with identical first and last frame. ${kamera.split(',')[0]}. ${akcja}. ${energia}, moving in one closed cycle. ${W.klimat}.`,
+            promptKadru: `Cinematic film still. ${kamera.split(',')[0]}. ${akcja}. ${energia}. ${W.klimat}.`,
             kadry: {},
         };
     });
     return {
         wersja: WERSJA_STORYBOARDU, album: k.album, stacja: { nr: k.stacja.nr, tytul: k.stacja.tytul }, artysci: k.artysci ?? [], bpm: k.stacja.bpm ?? null, sekundy: sekundy ?? null,
         firstFrame: 'cover_3000x3000.jpg', audio: { master: 'master.wav', original: 'original.mp3' }, lyrics: 'lyrics_clean.txt',
-        klimat: KLIMAT_TELEDYSKU, postacie: POSTACIE, energie: ENERGIE, formaty: FORMATY, sceny, utworzono: new Date().toISOString(),
+        swiat: W.id, swiatNazwa: W.nazwa, klimat: W.klimat, postacie: W.postacie, energie: W.energie, formaty: FORMATY, sceny, utworzono: new Date().toISOString(),
     };
 }
 
-export default { zbudujStoryboard, sekcjeTekstu, ujeciaZSekcji, czasyUjec, ileUjec, WERSJA_STORYBOARDU, KLIMAT_TELEDYSKU, POSTACIE, ENERGIE, FORMATY, KADRY, ZAPASOWE, INSTRUMENTY, PRZEPLYWY };
+export default { zbudujStoryboard, sekcjeTekstu, ujeciaZSekcji, czasyUjec, ileUjec, WERSJA_STORYBOARDU, KLIMAT_TELEDYSKU, POSTACIE, ENERGIE, FORMATY, KADRY, ZAPASOWE, INSTRUMENTY, PRZEPLYWY,
+    SWIATY, SWIAT_DINER, SWIAT_CHRISTMAS, SWIATY_ALBUMOW, swiatStacji };

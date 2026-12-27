@@ -431,7 +431,9 @@ export function oczyscStacje(z = {}) {
     if (!artysci.length) throw new Error('Podaj artystę albo wybierz personę głosową.');
     const bpm = Number(z.bpm) || Number((/(\d{2,3})\s*bpm/i.exec(styl) ?? [])[1]) || null;
     return { tytul, bpm: bpm && bpm >= 40 && bpm <= 240 ? Math.round(bpm) : null, artysci, glos: glos || null, gatunek: tn(z.gatunek, 60) || null, jezyk: tn(z.jezyk, 10).toUpperCase() || null,
-        styl, ...(lyrics ? { lyrics } : { opis }), ...(z.instrumental === true ? { instrumental: true } : {}) };
+        styl, ...(lyrics ? { lyrics } : { opis }), ...(z.instrumental === true ? { instrumental: true } : {}),
+        ...(tn(z.swiat, 40) ? { swiat: tn(z.swiat, 40) } : {}),
+        ...(kredytyStacji(z.kredyty).length ? { kredyty: kredytyStacji(z.kredyty) } : {}) };
 }
 
 /** Persona głosowa z listy `voices-list`: id wprost albo nazwa („Kael” → „KAEL (S.M.T.)”) — porównanie po literach i cyfrach. */
@@ -444,6 +446,12 @@ export function dopasujGlos(lista, zadany) {
     return g ? { id: g.id, nazwa: String(g.name ?? '') } : null;
 }
 
+/** Kredyty utworu: lista nazwisk / agentów Katedry, najwyżej 12 po 80 znaków. Puste = nie ma czego pisać. */
+export function kredytyStacji(x) {
+    const l = Array.isArray(x) ? x : String(x ?? '').split(/[;\n]/);
+    return l.map((a) => tn(a, 80)).filter(Boolean).slice(0, 12);
+}
+
 /** Zlecenie → kampania (bez skutków ubocznych). Rzuca przy brakach. */
 export function oczyscZlecenie(z = {}) {
     const wzor = typeof z.stacja === 'object' && z.stacja ? z.stacja : STACJE[Number(z.stacja ?? 1)];
@@ -454,6 +462,8 @@ export function oczyscZlecenie(z = {}) {
         opis: tn(wzor.opis ?? baza.opis, 2800), styl: tn(wzor.styl ?? baza.styl, 900), lyrics: String(wzor.lyrics ?? (wzor.opis ? '' : baza.lyrics) ?? '').trim().slice(0, 4900),
         gatunek: tn(wzor.gatunek ?? baza.gatunek, 60) || null, jezyk: tn(wzor.jezyk ?? baza.jezyk, 10).toUpperCase() || null,
         instrumental: wzor.instrumental === true, sekundy: Number(wzor.sekundy) >= 15 ? Math.min(360, Math.round(Number(wzor.sekundy))) : null,
+        ...(kredytyStacji(wzor.kredyty ?? baza.kredyty).length ? { kredyty: kredytyStacji(wzor.kredyty ?? baza.kredyty) } : {}),
+        ...(tn(wzor.swiat ?? baza.swiat, 40) ? { swiat: tn(wzor.swiat ?? baza.swiat, 40) } : {}),
     };
     if (!stacja.tytul) throw new Error('Stacja bez tytułu.');
     if (!stacja.lyrics && !stacja.opis && !stacja.instrumental) throw new Error('Stacja potrzebuje opisu (tryb prosty) albo tekstu ze stylem (tryb własny).');
@@ -484,6 +494,9 @@ export function stacjaZUtworuBoxu({ box, u, bpm = null, sekundy = null } = {}) {
         nr: Math.max(1, Math.min(999, Number(u.nr) || 1)), tytul, bpm: b >= 40 && b <= 240 ? Math.round(b) : null,
         opis: tn(`Utwór z Boxu „${box?.nazwa ?? box?.id ?? ''}” — master z Katedry, nie z Suno.`, 2800),
         styl: '', lyrics: '', gatunek: null, jezyk: null, instrumental: false,
+        // świat teledysku z `boxy.json` (`swiat: 'christmas'`); bez niego storyboard bierze świat po nazwie albumu
+        ...(tn(box?.swiat, 40) ? { swiat: tn(box.swiat, 40) } : {}),
+        ...(kredytyStacji(box?.kredyty).length ? { kredyty: kredytyStacji(box.kredyty) } : {}),
         sekundy: Number(sekundy) >= 1 ? Math.round(Number(sekundy)) : null,
     };
 }
@@ -686,7 +699,11 @@ export function metadaneSpotify(k, { autor = null, sekundy = null, master = null
         title: k.stacja.tytul, primary_artists: k.artysci, primary_artists_text: k.artysci.join(', '), album: k.album, track_number: k.stacja.nr,
         genre: k.stacja.gatunek ?? baza.gatunek ?? null, language: k.stacja.jezyk ?? baza.jezyk ?? null, bpm: k.stacja.bpm ?? baza.bpm ?? null,
         duration_seconds: sekundy, instrumental: k.stacja.instrumental === true, explicit: null, isrc: null, upc: null, release_date: null,
-        credits: { songwriter: autor || 'Suweren', producer: 'TeO Music Studio', label: 'TeO Music Studio' },
+        credits: { songwriter: autor || 'Suweren', producer: 'TeO Music Studio', label: 'TeO Music Studio',
+            // 🪑 Rada przy stole — Suweren 2026-12-04: „rada dobrała się w dwójki na utwór, można ich umieścić
+            // w kredytach utworu”. Wykonawcą zostaje artysta (`primary_artists`); to jest osobna, jawna lista
+            // tych, którzy utwór wymyślili i złożyli — ludzi i agentów Katedry.
+            ...(Array.isArray(k.stacja.kredyty) && k.stacja.kredyty.length ? { katedra: k.stacja.kredyty } : {}) },
         ai_disclosure: { generated_with: 'Suno', clip_id: k.wybrana?.id ?? null, song_url: k.wybrana?.id ? linkOdsluchu(k.wybrana.id) : null, cover_art: 'FLUX (local)' },
         files: { audio: 'master.wav', audio_format: master ? `WAV ${master.hz} Hz / ${master.bity}-bit / ${master.kanaly} ch` : null, original: 'original.mp3', cover: 'cover_3000x3000.jpg', lyrics: 'lyrics_clean.txt' },
         prepared_by: 'Katedra OtakOS — Jason', prepared_at: new Date().toISOString(),
@@ -1069,7 +1086,22 @@ export function utworzJasona(cfg) {
         if (k.stan === 'robi' || wRobocie.has(k.id)) throw new Error('Ta kampania właśnie pracuje — okładkę przerysujesz, gdy skończy.');
         if (rysowane.has(k.id)) throw new Error('Okładka tej kampanii właśnie się rysuje.');
         if (budowane.has(k.id)) throw new Error('Paczka Spotify właśnie się składa — poczekaj chwilę.');
-        k.okladka = { ...(k.okladka ?? {}), prompt: tn(prompt, 1800) || KLIMAT_OKLADKI, rysuje: true };
+        /**
+         * ⚠️ DOMYŚLKA NALEŻY DO TEGO, KTO JĄ PISAŁ, NIE DO TEGO, KTO JĄ WOŁA (2026-12-07).
+         * Dotąd stało tu `tn(prompt, 1800) || KLIMAT_OKLADKI` — a `KLIMAT_OKLADKI` opisuje nocny bar
+         * i należy do albumu `ALBUM` ('Zero Gravity Heart'). Przerysowanie z pustym ciałem na albumie
+         * świątecznym narysowało sześć nocnych barów, zanim ktokolwiek to zauważył.
+         * Teraz: 1) „przerysuj bez promptu” znaczy „to samo jeszcze raz, innym losem” — bierzemy prompt
+         * zapisany przy kampanii; 2) gdy go NIE MA, a kampania jest z innego albumu (typowo stacja
+         * z Boxu — import okładki nie zapisuje promptu), ODMAWIAMY zamiast pożyczać cudzy klimat.
+         */
+        const zapisanyPrompt = tn(k.okladka?.prompt, 1800);
+        const zadanyPrompt = tn(prompt, 1800);
+        if (!zadanyPrompt && !zapisanyPrompt && tn(k.album, 100) !== ALBUM) {
+            throw new Error(`Ta kampania („${tn(k.stacja?.tytul, 60) || k.id}”, album „${tn(k.album, 100) || '—'}”) nie ma własnego opisu okładki, `
+                + `a domyślny należy do albumu „${ALBUM}” — narysowałby coś z zupełnie innej płyty. Podaj „prompt” opisujący TĘ stację.`);
+        }
+        k.okladka = { ...(k.okladka ?? {}), prompt: zadanyPrompt || zapisanyPrompt || KLIMAT_OKLADKI, rysuje: true };
         delete k.okladka.blad;
         rysowane.set(k.id, Promise.resolve());   // przed zapisem „rysuje” — odczyt nie weźmie jej za ducha
         await zapisz(k);
@@ -1411,6 +1443,8 @@ export function utworzJasona(cfg) {
             const uwagi = [];
             if (bez.length) uwagi.push(`${bez.length} stacji bez tekstu — nie zgaduję, który klip to który (powody przy stacjach).`);
             if (nieuzyte.length) uwagi.push(`${nieuzyte.length} utworów z playlisty nie trafiło do żadnej stacji: ${nieuzyte.map((x) => `„${x.tytul}”`).join(', ')}.`);
+            const bezOkladki = zrobione.filter((x) => !x.okladka && x.powodOkladki);
+            if (bezOkladki.length) uwagi.push(`${bezOkladki.length} stacji bez okładki z Suno — ${bezOkladki.map((x) => `nr ${x.nr}: ${x.powodOkladki}`).join('; ')}.`);
             const bezTekstu = zrobione.filter((x) => !x.znakow).length;
             if (bezTekstu) uwagi.push(`${bezTekstu} dopasowanych klipów nie ma tekstu w Suno (instrumental albo utwór z opisu) — storyboard oprze się na stylu i dźwięku.`);
             if (zrobione.some((x) => x.tekst)) uwagi.push('Teraz „🎬 Projektuj teledysk” złoży storyboard 0.00G z tekstu — dopiero wtedy Opodysk ma z czego opowiadać.');
@@ -1428,9 +1462,19 @@ export function utworzJasona(cfg) {
         const styl = tn(meta.style ?? meta.tags, 900);
         k.stacja = { ...k.stacja, lyrics: tekst, styl: styl || k.stacja.styl || '', instrumental: !tekst && !!styl ? k.stacja.instrumental : k.stacja.instrumental };
         k.suno = { klip: m.klip.id, playlista: idP, tytul: m.klip.tytul, url: dane?.song_url ?? linkOdsluchu(m.klip.id), po: m.po, roznica: m.roznica, kiedy: new Date().toISOString() };
-        let okladka = false;
+        // ⚠️ 2026-12-07: TU BYŁY DWIE CICHE ŚCIEŻKI i oba milczały identycznie.
+        // Sześć stacji albumu „0.00G Christmas” wyszło bez okładki BEZ JEDNEGO SŁOWA w wyniku
+        // i w logu: `catch {}` zjadał błąd pobrania, a warunek `startsWith('https://')`
+        // pomijał bez śladu przypadek „Suno nie podało adresu”. Po plikach widać brak,
+        // po komunikatach — nic, więc następnym razem zjadłoby coś niewidocznego.
+        // Okładka dalej JEST dodatkiem (jej brak nie psuje tekstu), ale POWÓD musi wyjść na wierzch.
+        let okladka = false, powodOkladki = null;
         const adres = okladki ? String(dane?.cover_image_url ?? dane?.cover_image_large_url ?? '') : '';
-        if (adres.startsWith('https://') && cfg.pobierz) {
+        if (!okladki) powodOkladki = 'okładki wyłączone w zleceniu';
+        else if (!adres) powodOkladki = 'Suno nie podało ani cover_image_url, ani cover_image_large_url';
+        else if (!adres.startsWith('https://')) powodOkladki = `adres okładki nie jest https: „${tn(adres, 80)}”`;
+        else if (!cfg.pobierz) powodOkladki = 'Most nie ma podłączonego pobierania plików (cfg.pobierz)';
+        else {
             try {
                 const bajty = await cfg.pobierz(adres);
                 const kat = path.join(katalog, k.id);
@@ -1439,12 +1483,13 @@ export function utworzJasona(cfg) {
                 await fs.writeFile(path.join(kat, nazwa), bajty);
                 k.okladka = { plik: nazwa, wersja: (k.okladka?.wersja ?? 0) + 1, zSuno: m.klip.id, prompt: null };
                 okladka = true;
-            } catch { /* okładka to dodatek — brak nie psuje tekstu */ }
+            } catch (e) { powodOkladki = `pobranie okładki padło — ${tn(e.message, 160)}`; }
         }
+        if (powodOkladki) wiesc(`⚠️ Jason: „${k.stacja.tytul}” bez okładki z Suno — ${powodOkladki}.`);
         await zapisz(k);
         await odswiezPaczkeTekstem(k, { okladka });
         return { nr: k.stacja.nr, tytul: k.stacja.tytul, klip: m.klip.tytul, po: m.po, roznica: m.roznica,
-            tekst: !!tekst, znakow: tekst.length, styl: !!styl, okladka, url: k.suno.url };
+            tekst: !!tekst, znakow: tekst.length, styl: !!styl, okladka, powodOkladki, url: k.suno.url };
     }
 
     /**
@@ -1871,8 +1916,8 @@ export function utworzJasona(cfg) {
         await zapisz(k);
         return k.lektorWersy;
     }
-    /** Cena wypożyczenia (48 h) płatnych Opodysków: 2,99 € (Suweren 2026-11-15); Stacja 1 to darmowy Prolog. */
-    const CENA_DOMYSLNA = 2.99;
+    /** Cena wypożyczenia (48 h) jednej płatnej stacji: 1,99 € (Suweren 2026-12-07; wcześniej 2,99); Stacja 1 to darmowy Prolog. */
+    const CENA_DOMYSLNA = 1.99;
     /** 🧹 Jedna stacja = jedna karta w Wypożyczalni: duble TEGO albumu wycofujemy (nie kasujemy — wracają przez „wystaw”). Co jest dublem, mówi `dubelStacji`. */
     async function wycofajDubleStacji(nr, zachowaj, album = null) {
         if (!cfg.wypozyczalnia?.katalog || !cfg.wypozyczalnia?.wycofaj) return [];
@@ -2373,20 +2418,40 @@ export function utworzJasona(cfg) {
         wiesc(`📚 Jason: spektakl Opodysku „${k.stacja.tytul}” jest w Wypożyczalni teostory.studio (${poziom === 'demo' ? 'za darmo' : `${cena.toFixed(2)} € / 48 h`}, ${strony.length} aktów).`);
         return k;
     }
-    /** 🎭 Cały album jako jeden spektakl: wszystkie stacje z paczką muszą mieć komplet klatek (inaczej odmowa z listą braków). */
-    async function wydajAlbum({ tier = 'rental_48h', cenaEur = 4.99 } = {}) {
+    /**
+     * 🎭 Cały album jako jeden spektakl: wszystkie stacje z paczką muszą mieć komplet klatek (inaczej odmowa z listą braków).
+     *
+     * ⚠️ `album` JEST OBOWIĄZKOWY, odkąd Katedra ma więcej niż jeden album (2026-12-07).
+     * Dotąd ta funkcja brała KAŻDĄ przyjętą kampanię z paczką i odsiewała duble po SAMYM NUMERZE
+     * stacji — dokładnie ta pomyłka, którą `kluczStacji` (album + nr) naprawił w `opodyski`,
+     * `zlozWszystkieKsiegi` i `wystawWszystkie`; tutaj została. ZMIERZONE PRZED POPRAWKĄ na 47
+     * kampaniach: wywołanie złożyłoby księgę zatytułowaną „0.00G Christmas” ze stacji 1–7 albumu
+     * świątecznego I stacji 8–14 albumu „The Story Of HidenGirl”, pod zaszytym na sztywno id
+     * `opodysk-album-zero-gravity-heart`. Id idzie teraz z nazwy albumu: jeden album = jedna księga.
+     *
+     * `wystaw` przechodzi do Wypożyczalni (tam domyślnie `true`), żeby dało się ZŁOŻYĆ spektakl albumu
+     * i obejrzeć go, zanim pójdzie publicznie.
+     */
+    async function wydajAlbum({ album = null, tier = 'rental_48h', cenaEur = 9.99, wystaw = true } = {}) {
         const cena = sprawdzWydanie(tier, cenaEur);
+        const wszystkie = await lista();
+        // Bez podanej nazwy: gdy wydawniczo jest TYLKO JEDEN album, nie ma czego zgadywać — bierzemy go.
+        // Przy dwóch i więcej pytamy, zamiast wybierać za Suwerena (tak powstałby album z dwóch płyt).
+        const albumy = [...new Set(wszystkie.filter((k) => k.stan === 'przyjeta' && k.spotify && k.album).map((k) => tn(k.album, 120)))];
+        const nazwaAlbumu = tn(album, 120) || (albumy.length === 1 ? albumy[0] : '');
+        if (!nazwaAlbumu && albumy.length > 1) throw new Error(`Powiedz, KTÓRY album wydajemy — Katedra ma ich ${albumy.length}: ${albumy.join(' · ')}.`);
         const widziane = new Set(), ks = [];
-        for (const k of await lista()) { if (k.stan !== 'przyjeta' || !k.spotify || widziane.has(k.stacja.nr)) continue; widziane.add(k.stacja.nr); ks.push(k); }
+        for (const k of wszystkie) { if (k.stan !== 'przyjeta' || !k.spotify || tn(k.album, 120) !== nazwaAlbumu || widziane.has(kluczStacji(k))) continue; widziane.add(kluczStacji(k)); ks.push(k); }
         ks.sort((a, b) => a.stacja.nr - b.stacja.nr);
-        if (ks.length < 2) throw new Error('Spektakl albumu potrzebuje co najmniej dwóch stacji z paczką wydawniczą.');
+        if (ks.length < 2) throw new Error(`Spektakl albumu „${nazwaAlbumu || 'bez nazwy'}” potrzebuje co najmniej dwóch stacji z paczką wydawniczą (znalazłem ${ks.length}).`);
         const pages = [], bledy = [];
         for (const k of ks) { try { pages.push(...(await stronyOpodysku(k, { przedrostek: `${String(k.stacja.nr).padStart(2, '0')} ${k.stacja.tytul} — ` })).strony); } catch (e) { bledy.push(e.message); } }
         if (bledy.length) throw new Error(`Album nie jest gotowy do wystawienia: ${bledy.join(' | ')}`);
-        const album = ks[0].album, artysci = [...new Set(ks.flatMap((k) => k.artysci))];
-        const book = { id: 'opodysk-album-zero-gravity-heart', title: `${album.replace(/\s*\(.*\)\s*$/, '')} — 0.00G Musical Theatre`, subtitle: `${artysci.join(' & ')} · ${ks.length} songs`, author: artysci.join(' & '), narrator: artysci.join(' & '),
-            language: 'en', sourceType: 'opodysk', opodysk: { album, stacji: ks.length, aktow: pages.length }, characters: [], pages };
-        const wpis = await cfg.wypozyczalnia.publikuj({ book, rentalTier: tier, cenaEur: cena });
+        const album0 = ks[0].album, artysci = [...new Set(ks.flatMap((k) => k.artysci))];
+        const slimak = nazwaFolderu(album0).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 48) || 'album';
+        const book = { id: `opodysk-album-${slimak}`, title: `${album0.replace(/\s*\(.*\)\s*$/, '')} — 0.00G Musical Theatre`, subtitle: `${artysci.join(' & ')} · ${ks.length} songs`, author: artysci.join(' & '), narrator: artysci.join(' & '),
+            language: 'en', sourceType: 'opodysk', opodysk: { album: album0, stacji: ks.length, aktow: pages.length }, characters: [], pages };
+        const wpis = await cfg.wypozyczalnia.publikuj({ book, rentalTier: tier, cenaEur: cena, wystaw });
         wiesc(`📚 Jason: spektakl albumu „${book.title}” jest w Wypożyczalni teostory.studio (${ks.length} utworów, ${pages.length} aktów).`);
         return { id: wpis.id, tytul: book.title, stacji: ks.length, aktow: pages.length, tier, cenaEur: tier === 'demo' ? 0 : cena, wystawiona: wpis.wystawiona !== false };
     }
@@ -2486,7 +2551,11 @@ export function zamontujTrasyJasona(app, J, { dostep = async () => ({ urzadzenie
     app.post('/api/jason/kampanie/:id/ponow', async (req, res) => { try { res.json({ success: true, kampania: await J.ponow(req.params.id, { okladka: req.body?.okladka === true }) }); } catch (e) { blad(res, e); } });
     // ✓ przyjmij / pobierz {wersja: 1|2|id klipu} = pobranie tej JEDNEJ wersji; odrzuc = bez pobierania
     for (const [trasa, akcja] of [['przyjmij', 'przyjmij'], ['pobierz', 'przyjmij'], ['odrzuc', 'odrzuc']]) {
-        app.post(`/api/jason/kampanie/:id/${trasa}`, async (req, res) => { try { res.json({ success: true, kampania: await J.rozstrzygnij(req.params.id, akcja, { powod: req.body?.powod, wersja: req.body?.wersja ?? null }) }); } catch (e) { blad(res, e); } });
+        // ⚠️ 2026-12-07: trasa NIE przekazywała `kto`, a `rozstrzygnij` ma `kto: kto ?? 'Suweren'`.
+        // Skutek: każda decyzja wywołana przez maszynę lub pomocnika zapisywała się w księdze
+        // jako decyzja SUWERENA — nieprawda o tym, kto co postanowił. Teraz `kto` idzie z żądania,
+        // a gdy go nie ma, dalej domyślnie Suweren (klik w Izbie to jego decyzja).
+        app.post(`/api/jason/kampanie/:id/${trasa}`, async (req, res) => { try { res.json({ success: true, kampania: await J.rozstrzygnij(req.params.id, akcja, { powod: req.body?.powod, kto: req.body?.kto ?? null, wersja: req.body?.wersja ?? null }) }); } catch (e) { blad(res, e); } });
     }
     // 🎬 teledysk: storyboard 0.00G w paczce + projekt w TeO Story Studio (nic nie kosztuje — maszyna albo sparowany telefon)
     app.post('/api/jason/kampanie/:id/teo-story', async (req, res) => {
@@ -2554,7 +2623,7 @@ export function zamontujTrasyJasona(app, J, { dostep = async () => ({ urzadzenie
     app.post('/api/jason/opodyski/opisy', async (req, res) => { try { const wyn = []; const widziane = new Set(); for (const k of await J.lista()) { if (k.stan !== 'przyjeta' || !k.spotify || widziane.has(k.stacja.nr)) continue; widziane.add(k.stacja.nr); wyn.push({ nr: k.stacja.nr, opis: await J.opisKarty(k.id, { odNowa: req.body?.odNowa === true }) }); } res.json({ success: true, opisy: wyn.sort((a, b) => a.nr - b.nr) }); } catch (e) { blad(res, e); } });
     app.post('/api/jason/opodyski/ksiegi', async (_req, res) => { try { res.json({ success: true, ...(await J.zlozWszystkieKsiegi()) }); } catch (e) { blad(res, e); } });
     // 🏛️ Wystaw wszystkie Żywe Księgi Opodysku w Wypożyczalni (publiczne!): Stacja 1 = darmowy Prolog, reszta wypożyczenie 48 h za `cenaEur`
-    app.post('/api/jason/opodyski/wystaw', async (req, res) => { try { res.json({ success: true, ...(await J.wystawWszystkie({ cenaEur: req.body?.cenaEur ?? 2.99 })) }); } catch (e) { blad(res, e); } });
+    app.post('/api/jason/opodyski/wystaw', async (req, res) => { try { res.json({ success: true, ...(await J.wystawWszystkie({ cenaEur: req.body?.cenaEur ?? 1.99 })) }); } catch (e) { blad(res, e); } });
     // 📱 Spotify Canvas 8 s · 9:16: surowe nagranie płótna (video/webm) → mp4 w paczce; `?wariant=fuzja|teofon&od=<sek>&ms=<czas nagrania>`
     if (raw) app.post('/api/jason/kampanie/:id/canvas', raw({ type: ['video/*', 'application/octet-stream'], limit: '400mb' }), async (req, res) => {
         try { const k = await J.zapiszCanvas(req.params.id, req.body, { wariant: String(req.query.wariant ?? 'fuzja'), od: req.query.od ?? null, trwaloMs: req.query.ms != null ? Number(req.query.ms) : null }); res.json({ success: true, canvas: k.canvas }); } catch (e) { blad(res, e); }
@@ -2579,8 +2648,8 @@ export function zamontujTrasyJasona(app, J, { dostep = async () => ({ urzadzenie
         return p && await fs.access(p).then(() => true, () => false) ? res.sendFile(p) : res.status(404).json({ success: false, message: 'Ta kampania nie ma paczki z utworem.' });
     });
     // 📚 Opodysk do Wypożyczalni teostory.studio (tylko maszyna): {tier?: 'demo' | 'rental_48h', cenaEur?} — publikacja wystawia pozycję publicznie
-    app.post('/api/jason/kampanie/:id/wypozyczalnia', async (req, res) => { try { res.json({ success: true, kampania: await J.wydajDoWypozyczalni(req.params.id, { tier: req.body?.tier ?? null, cenaEur: req.body?.cenaEur ?? 2.99 }) }); } catch (e) { blad(res, e); } });
-    app.post('/api/jason/opodyski/album', async (req, res) => { try { res.json({ success: true, spektakl: await J.wydajAlbum({ tier: req.body?.tier ?? 'rental_48h', cenaEur: req.body?.cenaEur ?? 4.99 }) }); } catch (e) { blad(res, e); } });
+    app.post('/api/jason/kampanie/:id/wypozyczalnia', async (req, res) => { try { res.json({ success: true, kampania: await J.wydajDoWypozyczalni(req.params.id, { tier: req.body?.tier ?? null, cenaEur: req.body?.cenaEur ?? 1.99 }) }); } catch (e) { blad(res, e); } });
+    app.post('/api/jason/opodyski/album', async (req, res) => { try { res.json({ success: true, spektakl: await J.wydajAlbum({ album: req.body?.album ?? null, tier: req.body?.tier ?? 'rental_48h', cenaEur: req.body?.cenaEur ?? 9.99, wystaw: req.body?.wystaw !== false }) }); } catch (e) { blad(res, e); } });
     // 🎭 katalog muzycznych opowieści (Teatr Opodysku w TeO Story, Biblioteka Żywych Ksiąg) i 👕 gablota TeO Wear
     app.get('/api/jason/opodyski', async (_req, res) => { try { res.json({ success: true, ...(await J.opodyski()) }); } catch (e) { blad(res, e); } });
     app.get('/api/jason/gablota', async (_req, res) => res.json({ success: true, pozycje: await J.gablota() }));
