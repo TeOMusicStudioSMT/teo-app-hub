@@ -35,6 +35,8 @@ export function zlozTalizman(j, { zasady, rzadkosc, autor, znane }) {
     const id = `teoquest-stado:${slug(n.pl)}`; if (slug(n.pl).length < 3) b.push('nazwa_pl musi mieć litery'); if (znane.some((x) => x.id.split(':')[1] === slug(n.pl) || x.nazwa.pl.toLowerCase() === n.pl.toLowerCase())) b.push(`talizman „${n.pl}” już jest, wymyśl inny`);
     return b.length ? { bledy: b } : { talizman: { id, wersja: 1, rodzaj: 'talizman', nazwa: n, opis: o, rzadkosc, wyglad: { ksztalt: j.ksztalt, barwa: String(j.barwa).toLowerCase(), blask: String(j.blask).toLowerCase() }, cechy, material: j.material, zrodlo: 'stado', autor: autor.replace(/^./, (x) => x.toUpperCase()) } };
 }
+/** Kształt odpowiedzi dla modelu: listy zamknięte pilnuje już samo pisanie (Ollama `format`), a małemu modelowi zostaje to, co umie, czyli nazwa i opis. */
+export function ksztaltTalizmanu(zasady, rzadkosc) { const s = { type: 'string' }, jeden = (o) => ({ type: 'string', enum: Object.keys(o) }), hex = { type: 'string', pattern: '^#[0-9a-f]{6}$' }, ile = zasady.rzadkosci[rzadkosc].cech, p = { nazwa_pl: s, nazwa_en: s, opis_pl: s, opis_en: s, ksztalt: jeden(zasady.ksztalty), barwa: hex, blask: hex, cechy: { type: 'array', items: jeden(zasady.cechy), minItems: ile, maxItems: ile }, material: jeden(zasady.materialy) }; return { type: 'object', properties: p, required: Object.keys(p) }; }
 export function losujRzadkosc(zasady, los = Math.random) { const l = Object.entries(zasady.rzadkosci); let r = los() * l.reduce((a, [, x]) => a + x.waga, 0); return (l.find(([, x]) => (r -= x.waga) <= 0) ?? l[0])[0]; }
 export function promptTalizmanu({ zasady, rzadkosc, znane, rola }) {
     const nazwy = (o) => Object.entries(o).map(([k, v]) => `${k} (${typeof v === 'string' ? v : v.nazwa.pl})`).join(', '), ile = zasady.rzadkosci[rzadkosc].cech;
@@ -78,7 +80,7 @@ export function utworzLupyStada(cfg) {
             pracuje.add(id); await pisz(plik(id), prop);
             try {
                 const system = `${(await cfg.karta(kto)) ?? `Jesteś ${kto}, TeOgochi Katedry OtakOS.`}\n\nTERAZ PROJEKTUJESZ PRZEDMIOT DO GRY. Odpowiadasz samym JSON-em.`, prosba = promptTalizmanu({ zasady, rzadkosc, znane, rola: AUTORZY[kto] }); let bledy = [];
-                for (let i = 0; i < 2 && !prop.talizman; i++) { const w = zlozTalizman(wylowJson(await cfg.pisz({ system, model, prompt: bledy.length ? `${prosba}\n\nPOPRZEDNIA ODPOWIEDŹ MIAŁA BŁĘDY: ${bledy.join('; ')}. Popraw je i oddaj cały JSON jeszcze raz.` : prosba })), { zasady, rzadkosc, autor: kto, znane }); if (w.talizman) prop.talizman = w.talizman; else bledy = w.bledy; }
+                for (let i = 0; i < 2 && !prop.talizman; i++) { const w = zlozTalizman(wylowJson(await cfg.pisz({ system, model, ksztalt: ksztaltTalizmanu(zasady, rzadkosc), prompt: bledy.length ? `${prosba}\n\nPOPRZEDNIA ODPOWIEDŹ MIAŁA BŁĘDY: ${bledy.join('; ')}. Popraw je i oddaj cały JSON jeszcze raz.` : prosba })), { zasady, rzadkosc, autor: kto, znane }); if (w.talizman) prop.talizman = w.talizman; else bledy = w.bledy; }
                 if (!prop.talizman) throw new Error(`model dwa razy nie oddał poprawnego talizmanu: ${bledy.join('; ')}`);
                 if (cfg.zrzut) try { prop.zrzuty = [await cfg.zrzut({ zapytanie: `talizman=${encodeURIComponent(JSON.stringify(prop.talizman))}`, plik: path.join(ZRZUTY, `${id}.png`) })]; } catch (e) { prop.uwagaZrzutu = `bez podglądu: ${e.message}`; }
                 prop.stan = 'do_zgody';

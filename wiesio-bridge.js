@@ -294,6 +294,7 @@ import { utworzZlotaRybke, zamontujTrasyRybki } from './services/ZlotaRybka.js';
 import { utworzIzbe, zamontujTrasyIzby } from './services/IzbaZgod.js';
 import { utworzWarsztat, zamontujTrasyWarsztatu } from './services/WarsztatStada.js';
 import { utworzLupyStada, zamontujTrasyLupow } from './services/LupyStada.js';
+import { utworzWyspyStada, zamontujTrasyWysp } from './services/WyspyStada.js';
 import { utworzSakiewke, zamontujTrasySakiewki } from './services/SakiewkaGier.js';
 import { utworzZwiadowceDystrybucji, zamontujTrasyDystrybucji } from './services/ZwiadowcaDystrybucji.js';
 import { utworzPaczkeJoPuso, zamontujTrasyPaczki } from './services/PaczkaJoPuso.js';
@@ -11503,11 +11504,11 @@ async function piszModelem(model, system, prompt, opcje = {}) {
     const r = await fetch(`${OLLAMA_BASE}/api/generate`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         // think:false — qwen3.x bez tego oddaje pustą treść (zmierzone przy /api/ollama/pisz).
-        // `opcje.json` (🏛️⚡ Kompozytor) → format:'json' Ollamy: model musi oddać poprawny JSON.
+        // `opcje.json` (🏛️⚡ Kompozytor) → format:'json' Ollamy: model musi oddać poprawny JSON. Obiekt = JSON Schema: listy zamknięte pilnuje samo pisanie.
         // stream: true (2026-10-22, Wieczór Tańca „Nu”: Zebrra 2× „fetch failed”) — przy stream:false fetch Node'a czeka na
         // nagłówki najwyżej 300 s (undici headersTimeout), a na zatłoczonej karcie 6 GB model pisze dłużej. Ze strumieniem
         // limit dotyczy tylko ciszy między kawałkami, nie całego pisania. Tryb Katedry (chmura) też oddaje NDJSON.
-        body: JSON.stringify({ model: silnik, system, prompt, stream: true, think: false, ...(options ? { options } : {}), ...(opcje?.json ? { format: 'json' } : {}) }),
+        body: JSON.stringify({ model: silnik, system, prompt, stream: true, think: false, ...(options ? { options } : {}), ...(opcje?.json ? { format: typeof opcje.json === 'object' ? opcje.json : 'json' } : {}) }),
     });
     if (!r.ok) throw new Error(`Ollama HTTP ${r.status}`);
     let tekst = '', reszta = '';
@@ -16385,13 +16386,23 @@ Izba.zarejestruj(Jukebox.zrodloIzby);   // 📚 księgi zgłoszone Kluczem Venue
 Izba.zarejestruj(Warsztat.zrodloIzby);
 // 🎁 Łupy Stada (services/LupyStada.js): TeOgochi projektują talizmany do TeoQuest z list gry, ✓ Suwerena wkłada je do łupów.
 const LupyStada = utworzLupyStada({ katalog: path.join(ANTIGRAVITY_DIR, 'lupy-stada'), katalogGry: path.join(APKI_DIR, 'teoquest'),
-    pisz: async ({ system, prompt, model }) => (await piszModelem(model, system, prompt, { json: true })).tekst,
+    pisz: async ({ system, prompt, model, ksztalt }) => (await piszModelem(model, system, prompt, { json: ksztalt ?? true })).tekst,
     model: (agent) => TrybKatedry.modelDla(ModeleAgentow.modelZPamieci(agent) || modelMechanika()),
     karta: async (agent) => (await Persony.karta(agent))?.tresc ?? null,
     czyWyklute: async (agent) => ((await stanDlaTelefonu()).gatunki ?? []).some((g) => g.id === agent && g.wyklute),
     zrzut: ({ zapytanie, plik }) => AppStudio.zrzutGry('teoquest', { zapytanie, plik, czekajMs: 400 }),
     nagroda: (o) => nagrodaZaPrace(o), jajo: { decyzja: (o) => Jajo.decyzja(o), wiesc: (o) => Jajo.wiesc(o) } });
 zamontujTrasyLupow(app, LupyStada); Izba.zarejestruj(LupyStada.zrodloIzby);
+// 🏝️ Wyspy Stada (services/WyspyStada.js): TeOgochi wymyślają Wyspę Dnia do TeoQuest, mapę układa kod, gra sama sprawdza, że da się ją przejść, ✓ w Izbie wynurza ją z mgły.
+const WyspyStada = utworzWyspyStada({ katalog: path.join(ANTIGRAVITY_DIR, 'wyspy-stada'), katalogGry: path.join(APKI_DIR, 'teoquest'),
+    pisz: async ({ system, prompt, model, ksztalt }) => (await piszModelem(model, system, prompt, { json: ksztalt ?? true })).tekst,
+    model: (agent) => TrybKatedry.modelDla(ModeleAgentow.modelZPamieci(agent) || modelMechanika()),
+    karta: async (agent) => (await Persony.karta(agent))?.tresc ?? null,
+    czyWyklute: async (agent) => ((await stanDlaTelefonu()).gatunki ?? []).some((g) => g.id === agent && g.wyklute),
+    zrzut: ({ zapytanie, plik }) => AppStudio.zrzutGry('teoquest', { zapytanie, plik, szer: 960, wys: 540, warunek: "window.__gra?.stan === 'zdjecie'", czekajMax: 150_000, czekajMs: 300 }),
+    zajete: () => OdcinkiStada.pracuje(),
+    nagroda: (o) => nagrodaZaPrace(o), jajo: { decyzja: (o) => Jajo.decyzja(o), wiesc: (o) => Jajo.wiesc(o) } });
+zamontujTrasyWysp(app, WyspyStada); Izba.zarejestruj(WyspyStada.zrodloIzby);
 Izba.zarejestruj(KsiegaWielowymiarowa.zrodloIzby);   // 🌌 gałęzie Żywych Ksiąg z innych Katedr — ✓/✕ także z telefonu
 Izba.zarejestruj(Jason.zrodloIzby);   // 🎛️ pakiety kampanii Jasona (utwór Suno + okładka) — ✓/✕ także z telefonu
 // 👕🔭 Zwiadowca kanałów dystrybucji (services/ZwiadowcaDystrybucji.js): POD/marketplace/sklepy twórców dla merchu Teterhii i Mini —
@@ -16432,7 +16443,7 @@ ${p.opis ?? ''}`,
         : akcja === 'odrzuc' ? SklepMini.odrzuc(id)
         : akcja === 'wznow' ? SklepMini.wznow(id, { zgodaKredyty: SKLEP_BUDZET })
         : SklepMini.przyjmij(id, { zgodaKredyty: SKLEP_BUDZET }) });
-Warsztat.startPetli(); LupyStada.startPetli();
+Warsztat.startPetli(); LupyStada.startPetli(); WyspyStada.startPetli();
 zamontujTrasyIzby(app, Izba, { dostep: dostepStada });
 
 // ── 🎭 Aktorzy i wywiad o filmie (services/WywiadAktorow.js) ──
