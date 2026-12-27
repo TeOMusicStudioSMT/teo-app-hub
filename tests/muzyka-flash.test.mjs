@@ -82,6 +82,14 @@ test('modele nie wstały → błąd i wyłączenie usługi, którą włączyliś
     assert.deepEqual(a.wywolania, ['service start --staged --quiet', 'service stop --quiet']);
 });
 
+test('🧟 usługa stoi w „failed” → most stawia ją od nowa i robi utwór', async () => {
+    const { muz } = await katalogi();
+    const a = atrapa({ zyje: true, readiness: ['failed', 'warming', 'ready'] });
+    const m = utworzMuzykeFlash({ katalogMuzyki: muz, fetch: a.fetch, uruchom: a.uruchom, spij: async () => {} });
+    await m.zrobUtwor({ opis: 'calm ambient pads, cathedral', tytul: 'Po trupie' });
+    assert.deepEqual(a.wywolania, ['service stop --quiet', 'service start --staged --quiet', 'service stop --quiet']);
+});
+
 test('za krótki opis = odmowa bez dotykania usługi', async () => {
     const a = atrapa();
     const m = utworzMuzykeFlash({ katalogMuzyki: os.tmpdir(), fetch: a.fetch, uruchom: a.uruchom });

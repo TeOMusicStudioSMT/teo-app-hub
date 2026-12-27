@@ -80,11 +80,14 @@ export function utworzMuzykeFlash(cfg) {
         let i = await info();
         let wlaczona = false;
         if (!i) { await uruchom(['service', 'start', '--staged', '--quiet']); wlaczona = true; i = await info(); }
+        // 🧟 Usługa, której modele kiedyś nie wstały, stoi dalej i odpowiada „failed” na zawsze. Sama się nie podniesie, więc stawiamy ją od nowa
+        //    (2026-12-27: trzy utwory krain przepadły na jednym takim trupie). Nieżywa nikomu nie służy, także gdy włączył ją Suweren.
+        else if (i.readiness === 'failed') { await uruchom(['service', 'stop', '--quiet']).catch(() => {}); await uruchom(['service', 'start', '--staged', '--quiet']); wlaczona = true; i = await info(); }
         const koniec = Date.now() + limitStartu;
         try {
             while (i?.readiness !== 'ready') {
-                if (i?.readiness === 'failed') throw new Error('ACE-Music: modele nie wstały (readiness: failed).');
-                if (Date.now() > koniec) throw new Error('ACE-Music: usługa nie była gotowa w limicie startu.');
+                if (i?.readiness === 'failed') throw Object.assign(new Error('ACE-Music: modele nie wstały (readiness: failed).'), { silnik: true });
+                if (Date.now() > koniec) throw Object.assign(new Error('ACE-Music: usługa nie była gotowa w limicie startu.'), { silnik: true });
                 await spij(15_000); i = await info();
             }
         } catch (e) {
