@@ -115,6 +115,7 @@ import { utworzPaczkiGier, zamontujTrasyGier, spakujKatalog } from './services/P
 import { utworzPieczecie, zamontujTrasyPieczeci } from './services/PieczecPrzedmiotu.js';
 import { podzialPliku } from './services/PodzialWhispera.js';
 import { utworzWlasnosc, zamontujTrasyWlasnosci, wstrzyknijPrzystan } from './services/WlasnoscPrzedmiotow.js';
+import { utworzStatki, zamontujTrasyStatkow } from './services/StatkiGrv.js';
 import { zamontujTrasyRingu } from './services/RingTaneczny.js';
 import { zamontujTrasyAreny } from './services/ArenaSieciowa.js';
 import { utworzBazylike } from './services/BazylikaDzwieku.js';
@@ -4890,6 +4891,13 @@ const WlasnoscGrv = utworzWlasnosc({
     podpisz: (t) => Wizytowka.podpiszTekst(t),
 });
 zamontujTrasyWlasnosci(app, WlasnoscGrv);
+// ⛵ Statki GRV (services/StatkiGrv.js): Stocznia w Teterhii buduje, One Jo-Puso pływa, Skarbiec prowadzi podpisaną księgę.
+const StatkiGrv = utworzStatki({
+    katalog: ANTIGRAVITY_DIR, katalogApek: APKI_DIR, szyna: Szyna,
+    nick: async () => (await Wizytowka.profil()).nick || null, klucz: async () => (await Wizytowka.klucz()).publiczny,
+    podpisz: (t) => Wizytowka.podpiszTekst(t),
+});
+zamontujTrasyStatkow(app, StatkiGrv);
 // 🪙 Sakiewka gier (services/SakiewkaGier.js): GRV znalezione i wydane w grach to to samo saldo właściciela, co w całej Katedrze.
 const SakiewkaGier = utworzSakiewke({
     katalog: ANTIGRAVITY_DIR, katalogApek: APKI_DIR, szyna: ({ tresc, dane }) => { Promise.resolve(Szyna.nadaj({ agent: 'bilans', rodzaj: 'grv', tresc, dane })).catch(() => {}); },
