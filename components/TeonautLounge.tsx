@@ -144,8 +144,9 @@ export const TeonautLounge: React.FC<TeonautLoungeProps> = ({ onSubscriptionTogg
     return (
         // GORGOO FIX: Używamy 'absolute inset-0', aby uniezależnić się od wysokości rodzica.
         // To wymusza, że ten DIV zajmie cały ekran i będzie miał własny scrollbar.
+        // Górny odstęp mieści nagłówek (Header, absolute): dawne `md:p-8` kasowało `pt-24` i paski wchodziły pod logo i PEAQ.
         // 'z-0' upewnia się, że jest pod innymi elementami fixed (jak modale).
-        <div className="absolute inset-0 w-full h-full p-4 md:p-8 pt-24 pb-40 text-slate-100 overflow-y-auto animate-[fade-in_1s_ease-out] z-0">
+        <div className="absolute inset-0 w-full h-full px-4 md:px-8 pt-28 md:pt-36 pb-40 text-slate-100 overflow-y-auto animate-[fade-in_1s_ease-out] z-0">
             <AntresolaPanel />
             <div className="max-w-7xl mx-auto relative">
 
