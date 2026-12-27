@@ -26,7 +26,7 @@ export const trescAktu = (a) => `otakos-akt-statku\n${JSON.stringify([a.oferta, 
 const zDowodu = (z, x) => { const s = oczyscZlecenie(x?.zlecenie); return s && ID_OFERTY.test(s.gra) && s.do === z.od && s.gra === z.gra.slice('tantiemy-'.length) ? s : null; };
 
 /** @param o {katalog, nick(), podpisz(t), katedra(nick), katedry(), statki, szyna, fetch?, teraz?()} — rozliczenia dochodzą przez `ustawRozliczenia`. */
-export function utworzSklepStatkow({ katalog, nick, podpisz, katedra, katedry, statki, szyna = null, fetch: f = globalThis.fetch, teraz = () => Date.now() }) {
+export function utworzSklepStatkow({ katalog, nick, podpisz, katedra, katedry, statki, ladunek = null, szyna = null, fetch: f = globalThis.fetch, teraz = () => Date.now() }) {
     const PLIK = path.join(katalog, 'sklep-statkow.json'); let zaplata = null, tantiemy = null, kolejka = Promise.resolve();
     const poKolei = (fn) => { const p = kolejka.then(fn, fn); kolejka = p.catch(() => {}); return p; };
     const czytaj = async () => { try { return { oferty: {}, akty: {}, ...JSON.parse(await fs.readFile(PLIK, 'utf8')) }; } catch (e) { if (e.code === 'ENOENT') return { oferty: {}, akty: {} }; throw blad(500, 'Plik Sklepu Statków jest nieczytelny. Nic nie zmieniam.'); } };
@@ -38,6 +38,7 @@ export function utworzSklepStatkow({ katalog, nick, podpisz, katedra, katedry, s
     // ── sprzedający ──
     const wystaw = ({ id, cena } = {}) => poKolei(async () => {
         const jaNick = await ja(), n = await statki.wezel(id); if (n.stan !== 'w-porcie') throw blad(409, 'Wystawić można tylko statek, który stoi w porcie.');
+        if (await ladunek?.(id)) throw blad(409, 'W ładowni leżą GRV. Wyładuj je w Stoczni, zanim wystawisz statek.');
         if (!Number.isInteger(cena) || cena < MIN_CENA || cena > MAKS_CENA) throw blad(400, `Cena to całe GRV, od ${MIN_CENA} do ${MAKS_CENA}.`);
         const d = await czytaj(); d.oferty[id] = { oferta: `${id}-${crypto.randomBytes(4).toString('hex')}`, cena, kiedy: new Date(teraz()).toISOString() }; await zapisz(d); return { oferta: karta(d.oferty[id], n), podzial: podzialCeny(cena, { tworca: n.projekt.tworca_katedra, sprzedawca: jaNick, procent: n.projekt.tantiemy_procent }) };
     });

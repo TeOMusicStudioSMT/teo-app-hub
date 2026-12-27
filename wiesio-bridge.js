@@ -115,6 +115,7 @@ import { utworzPaczkiGier, zamontujTrasyGier, spakujKatalog } from './services/P
 import { utworzPieczecie, zamontujTrasyPieczeci } from './services/PieczecPrzedmiotu.js';
 import { podzialPliku } from './services/PodzialWhispera.js';
 import { utworzWlasnosc, zamontujTrasyWlasnosci, wstrzyknijPrzystan } from './services/WlasnoscPrzedmiotow.js';
+import { utworzLadownie, zamontujTrasyLadowni } from './services/LadowniaStatkow.js';
 import { utworzSklepStatkow, zamontujTrasySklepuStatkow } from './services/SklepStatkow.js';
 import { utworzStatki, zamontujTrasyStatkow } from './services/StatkiGrv.js';
 import { zamontujTrasyRingu } from './services/RingTaneczny.js';
@@ -4894,11 +4895,20 @@ const WlasnoscGrv = utworzWlasnosc({
 zamontujTrasyWlasnosci(app, WlasnoscGrv);
 // ⛵ Statki GRV (services/StatkiGrv.js): Stocznia w Teterhii buduje, One Jo-Puso pływa, Skarbiec prowadzi podpisaną księgę.
 const StatkiGrv = utworzStatki({
-    katalog: ANTIGRAVITY_DIR, katalogApek: APKI_DIR, szyna: Szyna, naSprzedaz: (id) => SklepStatkow.naSprzedaz(id),
+    katalog: ANTIGRAVITY_DIR, katalogApek: APKI_DIR, szyna: Szyna, naSprzedaz: (id) => SklepStatkow.naSprzedaz(id), poRozbiciu: (x) => LadowniaStatkow.zatop(x),
     nick: async () => (await Wizytowka.profil()).nick || null, klucz: async () => (await Wizytowka.klucz()).publiczny,
     podpisz: (t) => Wizytowka.podpiszTekst(t),
 });
 zamontujTrasyStatkow(app, StatkiGrv);
+// 💰 Ładownia statków, wraki i Pula Skarbów (services/LadowniaStatkow.js): prawdziwe GRV na trzech kontach Księgi.
+const LadowniaStatkow = utworzLadownie({
+    katalog: ANTIGRAVITY_DIR, katalogGry: path.join(APKI_DIR, 'one-jo-puso'), statki: () => StatkiGrv, szyna: Szyna, naSprzedaz: (id) => SklepStatkow.naSprzedaz(id),
+    ksiega: {
+        przelej: async (od, doWezla, kwota, notatka) => { const w = await przelejGrv(od, doWezla, kwota); await sealGrv('ladownia', { od, do: doWezla, kwota, ...notatka }); await saveGrvLedger(); return w; },
+        wlasciciel: () => wlascicielKsiegi(), saldo: async (w) => (await loadGrvLedger()).nodes[w]?.grv ?? 0,
+    },
+});
+zamontujTrasyLadowni(app, LadowniaStatkow);
 // 🪙 Sakiewka gier (services/SakiewkaGier.js): GRV znalezione i wydane w grach to to samo saldo właściciela, co w całej Katedrze.
 const SakiewkaGier = utworzSakiewke({
     katalog: ANTIGRAVITY_DIR, katalogApek: APKI_DIR, szyna: ({ tresc, dane }) => { Promise.resolve(Szyna.nadaj({ agent: 'bilans', rodzaj: 'grv', tresc, dane })).catch(() => {}); },
@@ -9689,7 +9699,7 @@ zamontujTrasySklepuPokojow(app, { sklep: SklepPokojow, rozliczenia: RozliczeniaP
 // ⛵🛒 Sklep Statków (services/SklepStatkow.js): odsprzedaż statków GRV między Katedrami. Zapłata i 10% tantiem dla twórcy to dwie
 // osobne pary Rozliczeń Katedr; po zapłacie kupujący dostaje podpisany akt własności z metryką twórcy.
 const SklepStatkow = utworzSklepStatkow({
-    katalog: path.join(ANTIGRAVITY_DIR, 'sklep-statkow'), statki: StatkiGrv, szyna: Szyna,
+    katalog: path.join(ANTIGRAVITY_DIR, 'sklep-statkow'), statki: StatkiGrv, ladunek: (id) => LadowniaStatkow.ladunek(id), szyna: Szyna,
     nick: async () => (await Wizytowka.profil()).nick || null, podpisz: (t) => Wizytowka.podpiszTekst(t), katedra: (n) => PaczkiGier.katedraZRejestru(n),
     katedry: async () => { const r = await fetch(String(process.env.OTAKOS_REJESTR_URL || 'https://otakos.wtf/api/katedry/meldunek').replace(/\/meldunek$/, ''), { signal: AbortSignal.timeout(10_000) }); if (!r.ok) throw new Error(`Rejestr otakos.wtf odpowiedział HTTP ${r.status}.`); return (await r.json())?.katedry ?? []; },
 });

@@ -64,6 +64,7 @@ export const SCIEZKI_TYLKO_LOKALNE = [
     '/api/mame-leon',   // 🦎 Mame Leon Show: model, głos, nagranie, publikacja — tylko przy maszynie
     '/api/zywa-ksiega',   // 📖 Żywa Księga: wpisy Suwerena, nagranie twarzy, stado (model, FLUX) — tylko przy maszynie (publiczny odczyt = wizytówka, krok 3)
     '/api/grv/wlasnosc',     // 🌀 Księga własności przedmiotów (portale między grami) — tylko przy maszynie
+    '/api/grv/ladownia',   // 💰 Ładownia, wraki i Pula Skarbów: ruch prawdziwych GRV — tylko przy maszynie
     '/api/sklep-statkow',   // ⛵🛒 Sklep Statków: wystawienie i zakup za GRV — tylko przy maszynie
     '/api/grv/statki',       // ⛵ Statki GRV: podpisana księga wodowań, rejsów i rozbić — tylko przy maszynie
     '/api/grv/gry',          // 🪙 Sakiewka gier: GRV znalezione i wydane w grach — tylko przy maszynie
