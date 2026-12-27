@@ -5,8 +5,8 @@
  * i dźwięk układa kod GRY (`src/film/scenopis.ts`), więc mały lokalny model nie musi znać liczb. Zasady scenopisu też są w jednym pliku
  * gry (`src/film/scenopis-zasady.mjs` + `src/dane/film-plan.json`): most importuje go w chwili pracy, bliźniaka nie ma.
  *
- * Droga: raz na noc jeden odcinek (autorzy i wyspy na zmianę) albo `POST /api/teoquest/odcinki/zaproponuj {temat?, kraina?}` → JSON, do dwóch
- * poprawek z listą błędów → trzy zdjęcia z prawdziwej gry → 📥 Izba zgód (źródło `odcinki`, z całym dialogiem w dwóch językach) → ✓ wkłada
+ * Droga: raz na noc jeden odcinek (autorzy i wyspy na zmianę) albo `POST /api/teoquest/odcinki/zaproponuj {temat?, kraina?}` → JSON według
+ * schematu, a poprawki tylko w zepsutych liniach (`services/PioroOdcinkow.js`) → trzy zdjęcia z prawdziwej gry → 📥 Izba zgód (źródło `odcinki`, z całym dialogiem w dwóch językach) → ✓ wkłada
  * scenopis do gry: `public|dist/filmy/stado-<id>.json` + `stado-spis.json`. Od tej chwili widzą go też goście i następna paczka gry.
  *
  * 📚 SERIAL (Suweren 2026-12-26: „niech stado zrobi dla każdej krainy film… potem odcinki serialu, odcinek → poziom gry → odcinek… niech
@@ -23,69 +23,17 @@ import path from 'path';
 import crypto from 'crypto';
 import { pathToFileURL } from 'url';
 import { slug } from './LupyStada.js';
+import { IMIONA, dialog, dialogPL, ksztaltKorekty, napis, napiszOdcinek, promptKorekty, wnies, wylowJson } from './PioroOdcinkow.js';
+export { dialog, linie, promptKorekty, promptOdcinka, wnies, zloz } from './PioroOdcinkow.js';
 
 /** Kto pisze i co wnosi. Kolejność = kolejność nocy. */
 export const AUTORZY = { rezyser: 'reżyser: zaczyna od jednego mocnego obrazu i kończy zaskoczeniem', kronikarz: 'kronikarz: opowiada małą legendę o miejscu', aktor: 'aktor: najważniejszy jest spór albo żart między postaciami', pionek: 'projektant gier: odcinek zachęca, żeby samemu tam pójść' };
-export const WAZNOSC_DNI = 14, XP_ZA_PRZYJECIE = 20, NAJWYZEJ_CZEKA = 10, NOCA_CZEKA = 3, PROB = 3, ID = /^o-[0-9a-f]{8}$/;
+export const WAZNOSC_DNI = 14, XP_ZA_PRZYJECIE = 20, NAJWYZEJ_CZEKA = 10, NOCA_CZEKA = 3, ID = /^o-[0-9a-f]{8}$/;
 const blad = (status, message) => Object.assign(new Error(message), { status });
-const napis = (v) => String(v ?? '').replace(/[<>{}[\]*_#`]/g, '').replace(/\s+/g, ' ').trim().replace(/^["„”“]+|["„”“]+$/g, ''), dwa = (o, p) => ({ pl: napis(o?.pl ?? o?.[`${p}_pl`]), en: napis(o?.en ?? o?.[`${p}_en`]) });
-const wylowJson = (t) => { const s = String(t ?? '').replace(/<think>[\s\S]*?<\/think>/gi, ''), a = s.indexOf('{'), b = s.lastIndexOf('}'); if (a < 0 || b <= a) return null; try { return JSON.parse(s.slice(a, b + 1)); } catch { return null; } };
-
-const IMIE_AUTORA = { rezyser: 'Reżyser', kronikarz: 'Kronikarz', aktor: 'Aktor', pionek: 'Pionek' };
-/** Odpowiedź modelu → scenopis w kształcie gry. Zbędne pola giną, a nieznany gest albo zdarzenie po prostu znika. Czyste. */
-export function zloz(j, { id, nr, kraina, autor, plan, krok = null }) {
-    const film = krok === 'wejscie', fakty = (Array.isArray(j?.fakty) ? j.fakty : []).map((x) => napis(x).slice(0, 200)).filter((x) => x.length >= 10).slice(0, 3);
-    const zna = (o, k) => typeof k === 'string' && Object.hasOwn(o, k), kto = (k) => { const s = slug(k); return zna(plan.glosyPostaci, s) ? s : String(k); };
-    return { teoquest: 'scenopis', wersja: 1, id, nr, autor: IMIE_AUTORA[autor] ?? autor, ...(film ? { rodzaj: 'kraina' } : {}), ...(krok ? { krok } : {}), ...(fakty.length ? { fakty } : {}), tytul: dwa(j?.tytul ?? j, 'tytul'), opis: dwa(j?.opis ?? j, 'opis'), kraina,
-        sceny: (Array.isArray(j?.sceny) ? j.sceny : []).slice(0, 8).map((c) => { const n = dwa(c?.narrator ?? c, 'narrator'), m = slug(c?.miejsce), z = slug(c?.zdarzenie), w = slug(c?.nastroj); return { miejsce: m, nastroj: w, ...(zna(plan.zdarzenia, z) && z !== 'nic' ? { zdarzenie: z } : {}), ...(film ? { opowiesc: (Array.isArray(c?.opowiesc) ? c.opowiesc : []).slice(0, 5).map((o) => dwa(o, 'tekst')) } : n.pl && n.en ? { narrator: n } : {}), kwestie: (Array.isArray(c?.kwestie) ? c.kwestie : []).slice(0, 12).map((k) => ({ kto: kto(k?.kto), ...dwa(k, 'tekst'), ...(zna(plan.gesty, slug(k?.gest)) ? { gest: slug(k.gest) } : {}) })) }; }) };
-}
-/** Prośba do modelu. `serial` = {krok, zadanie, historia, swiat, fakty, wczesniej, wzor}: wszystko, co Stado musi wiedzieć, żeby historia się zgadzała. */
-export function promptOdcinka({ plan, kraina, temat, poprzednie, rola, serial = null }) {
-    const K = plan.krainy[kraina], F = plan.filmKrainy, film = serial?.krok === 'wejscie', l = (o) => Object.entries(o).map(([k, v]) => `${k} (${typeof v === 'string' ? v : v.opis})`).join('; '), strz = Object.values(K.miejsca).some((m) => m.straznik), g = Object.entries(plan.glosyPostaci).filter(([k]) => k !== 'straznik' || strz), lista = (t, x) => (x?.length ? `\n${t}:\n${x.map((y) => `- ${y}`).join('\n')}` : '');
-    return `${film ? 'Napisz krótki film o krainie z gry TeoQuest: Wyprawa we Mgłę. Opowiada narrator, a kamera pokazuje miejsca. Gracz obejrzy go tuż przed wejściem do tej krainy.' : 'Napisz krótki odcinek serialu z gry TeoQuest: Wyprawa we Mgłę. Czwórka małych Teogochi idzie przez wyspy we mgle.'}
-Twój wkład: ${rola}.
-Kraina: ${K.nazwa.pl} (${K.nazwa.en}), ${K.opis}.${lista('Świat (to jest prawda, nie zmieniaj tego)', serial?.swiat)}${lista('Historia tej krainy', serial?.historia)}${lista('To już się wydarzyło w poprzednich odcinkach, nie zaprzeczaj temu', serial?.fakty)}${serial?.wczesniej ? `\nPoprzedni odcinek tej krainy, na który możesz odpowiedzieć:\n${serial.wczesniej}` : ''}${serial?.zadanie ? `\n\nTEN ODCINEK. ${serial.zadanie.wiedza}\nCo ma się wydarzyć: ${serial.zadanie.co}` : ''}${temat ? `\n${serial ? 'Życzenie Suwerena, wpleć je' : 'Temat od reżysera'}: ${temat}` : ''}
-
-Bohaterowie: ${g.map(([k, v]) => `${k}: ${serial?.postacie?.[k] ?? v}`).join('; ')}.
-Po angielsku nazywają się: Krzemik = Flintling, Księżycak = Moonling, Morzyk = Tideling, Klepsydrak = Hourglassling${strz ? ', Strażnik Głazu = Boulder Guardian. Strażnik mówi tylko w miejscu „most”' : ''}.
-
-Oddaj SAM JSON:
-${film ? '{"tytul":{"pl":"","en":""},"opis":{"pl":"","en":""},"fakty":[""],"sceny":[{"miejsce":"","nastroj":"","zdarzenie":"","opowiesc":[{"pl":"","en":""}],"kwestie":[]}]}' : '{"tytul":{"pl":"","en":""},"opis":{"pl":"","en":""},"fakty":[""],"sceny":[{"miejsce":"","nastroj":"","zdarzenie":"","narrator":{"pl":"","en":""},"kwestie":[{"kto":"","pl":"","en":"","gest":""}]}]}'}
-${film ? `- "sceny": ${Object.keys(K.miejsca).length > 3 ? '4' : '3'}, każda w INNYM miejscu
-- "opowiesc": dwa zdania narratora na scenę, każde do ${F.znakow - 10} znaków. Mów prosto, obrazem, z odrobiną humoru
-- "kwestie": puste, a tylko w ostatniej scenie dwie albo trzy krótkie kwestie bohaterów, jako puenta: {"kto":"","pl":"","en":"","gest":""}` : `- "sceny": 2 albo 3, razem od 6 do 10 kwestii, mówi co najmniej dwoje
-- "kwestie": krótkie, żywe, każda do ${plan.znakow - 10} znaków; każda odpowiada na poprzednią
-- "narrator": jedno zdanie albo pusty tekst, najwyżej w dwóch scenach`}
-- "miejsce" jedno z: ${l(K.miejsca)}
-- "nastroj" jeden z: ${l(plan.nastroje)}
-- "zdarzenie" jedno z: ${l(plan.zdarzenia)}
-- "gest" jeden z: ${l(plan.gesty)}
-- "tytul": od ${plan.tytul[0]} do ${plan.tytul[1]} znaków, "opis": jedno zdanie, które zachęca, a nie zdradza końca (do ${plan.opis[1]} znaków)${serial ? '\n- "fakty": jedno albo dwa zdania po polsku: co po tym odcinku jest prawdą w tej historii' : ''}
-Angielski jest dla ludzi z całego świata: naturalny, żywy, z tym samym żartem, a nie słowo w słowo.
-Budowa: jedna konkretna rzecz się dzieje, z niej wynika następna, a na końcu jest puenta. Konkret zamiast nastroju: „kwiaty czekały do południa”, a nie „echo przyszłości”. Bez przemocy, bez cyfr, bez słów film, odcinek, widz i gracz, bez nazw znanych marek.${serial?.wzor ? `\n\nTak brzmi dobry tekst (to inna historia, weź z niej tylko sposób mówienia):\n${serial.wzor}` : ''}${poprzednie.length ? `\nTe tytuły już są, wymyśl inny: ${poprzednie.map((o) => `„${o.tytul.pl}”`).join(', ')}.` : ''}`;
-}
-/** Wszystkie wypowiedziane zdania z numerami: na nich pracuje korekta. */
-export const linie = (s) => s.sceny.flatMap((c) => [...(c.narrator ? [{ kto: 'narrator', o: c.narrator }] : []), ...(c.opowiesc ?? []).map((o) => ({ kto: 'narrator', o })), ...c.kwestie.map((k) => ({ kto: k.kto, o: k }))]).map((x, i) => ({ nr: i + 1, ...x }));
-export const promptKorekty = ({ scenopis, historia, fakty }) => `Sprawdź tekst krótkiego odcinka, linia po linii. Szukasz TYLKO trzech rzeczy: błędów językowych po polsku, nienaturalnego angielskiego i sprzeczności z faktami.
-Fakty:\n${[...historia, ...fakty].map((x) => `- ${x}`).join('\n')}
-
-Tekst:\n${linie(scenopis).map((x) => `${x.nr}. ${x.kto}\n   PL: ${x.o.pl}\n   EN: ${x.o.en}`).join('\n')}
-
-Oddaj SAM JSON: {"poprawki":[{"nr":1,"dlaczego":"","pl":"cała linia po polsku","en":"cała linia po angielsku"}]}. Najwyżej pięć, tylko te naprawdę potrzebne. Nie zmieniaj żartów ani sensu. Gdy wszystko jest dobrze: {"poprawki":[]}`;
-/** Poprawki wchodzą pojedynczo i tylko te, po których tekst dalej przechodzi zasady. Czyste. */
-export function wnies(scenopis, poprawki, bledy) {
-    let s = structuredClone(scenopis); const co = []; for (const p of (Array.isArray(poprawki) ? poprawki : []).slice(0, 5)) { const n = structuredClone(s), x = linie(n).find((y) => y.nr === Number(p?.nr)), pl = napis(p?.pl), en = napis(p?.en); if (!x || !pl || !en || (pl === x.o.pl && en === x.o.en)) continue; const bylo = { pl: x.o.pl, en: x.o.en }; Object.assign(x.o, { pl, en }); if (bledy(n).length) continue; s = n; co.push({ nr: x.nr, bylo, jest: { pl, en }, dlaczego: napis(p.dlaczego).slice(0, 160) }); }
-    return { scenopis: s, poprawki: co };
-}
-/** Dialog do przeczytania w Izbie: polski, a pod nim angielski. Czyste. */
-export const dialog = (s, imiona = {}) => s.sceny.flatMap((c) => [...(c.narrator ? [`Narrator: ${c.narrator.pl} / ${c.narrator.en}`] : []), ...(c.opowiesc ?? []).map((o) => `Narrator: ${o.pl} / ${o.en}`), ...c.kwestie.map((k) => `${imiona[k.kto] ?? k.kto}: ${k.pl} / ${k.en}`)]).join('\n');
-const dialogPL = (s) => linie(s).map((x) => `${IMIONA[x.kto] ?? 'Narrator'}: ${x.o.pl}`).join('\n');
-const IMIONA = { krzemik: 'Krzemik', ksiezycak: 'Księżycak', morzyk: 'Morzyk', klepsydrak: 'Klepsydrak', straznik: 'Strażnik' };
-
 /** Kolejne odcinki tej krainy czyta się w kolejności serialu. */
 const poKolejnosci = (l, kroki) => [...l].sort((a, b) => kroki.indexOf(a.krok) - kroki.indexOf(b.krok));
 /** @param cfg {muzyka?: {poSzkicu(id), przyjety(id, wGrze), dla(id), stan()},
- *  katalog, katalogGry, pisz({system, prompt, model}), model(agent), karta(agent), czyWyklute(agent), kadry?(id, chwile, pliki), story?: {temat(), gotowy({scenopis, temat})}, nagroda?, jajo?, teraz?} */
+ *  pioro?() → model, którym Stado pisze odcinki zamiast własnego, katalog, katalogGry, pisz({system, prompt, model, ksztalt}), model(agent), karta(agent), czyWyklute(agent), kadry?(id, chwile, pliki), story?: {temat(), gotowy({scenopis, temat})}, nagroda?, jajo?, teraz?} */
 export function utworzOdcinkiStada(cfg) {
     const teraz = cfg.teraz ?? Date.now, PROP = path.join(cfg.katalog, 'propozycje'), ZDJECIA = path.join(cfg.katalog, 'zdjecia'), USTAW = path.join(cfg.katalog, 'ustawienia.json'), pracuje = new Set();
     let kolejka = Promise.resolve(), zajete = false; const poKolei = (f) => { const p = kolejka.then(f, f); kolejka = p.catch(() => {}); return p; };
@@ -120,20 +68,17 @@ export function utworzOdcinkiStada(cfg) {
             const Z = await zasady(), { plan, kanon, S } = Z, l = await propozycje(), czeka = l.filter((p) => p.stan === 'do_zgody'); if (czeka.length >= NAJWYZEJ_CZEKA) throw blad(409, `Na decyzję czekają już ${czeka.length} odcinki. Najpierw zdecyduj o nich.`);
             if (kraina !== null && !Object.hasOwn(plan.krainy, kraina)) throw blad(400, `Kraina: jedna z ${Object.keys(plan.krainy).join(', ')}.`); const m = S.nastepnyOdcinek(kanon, await zajeteMiejsca(l), kraina); if (!m.kraina && m.czeka) throw blad(409, `Dalszy ciąg czeka na Twoją decyzję: ${plan.krainy[m.czeka.kraina].nazwa.pl}, ${S.nazwaKroku(kanon, m.czeka.krok).pl.toLowerCase()}. Najpierw przyjmij albo odrzuć tamten szkic.`);
             const t = temat ? napis(temat).slice(0, 300) : '', kto = await wybierzAutora(autor ?? (m.krok === 'wejscie' && await cfg.czyWyklute('kronikarz') ? 'kronikarz' : null), l), zStory = t ? null : await Promise.resolve(cfg.story?.temat?.()).catch(() => null) ?? null;
-            const p = { id: `o-${crypto.randomBytes(4).toString('hex')}`, autor: kto, stan: 'robi', utworzono: czas(), model: cfg.model(kto), kraina: m.kraina ?? kraina ?? najdawniej(Object.keys(plan.krainy), l, 'kraina'), krok: m.krok, temat: t || (zStory ? `${zStory.tytul}. ${zStory.streszczenie ?? ''}`.trim().slice(0, 400) : null), zStory: zStory?.id ?? null, scenopis: null, trwa: null, zdjecia: [], powod: null };
+            /* pióro = wspólny, większy model do pisania; bez niego każdy pisze swoim */ const pioro = await Promise.resolve(cfg.pioro?.()).catch(() => null) ?? null;
+            const p = { id: `o-${crypto.randomBytes(4).toString('hex')}`, autor: kto, stan: 'robi', utworzono: czas(), model: pioro ?? cfg.model(kto), pioro, kraina: m.kraina ?? kraina ?? najdawniej(Object.keys(plan.krainy), l, 'kraina'), krok: m.krok, temat: t || (zStory ? `${zStory.tytul}. ${zStory.streszczenie ?? ''}`.trim().slice(0, 400) : null), zStory: zStory?.id ?? null, scenopis: null, trwa: null, zdjecia: [], powod: null };
             pracuje.add(p.id); await pisz(plik(p.id), p); const praca = pracuj(p, Z, [...await wGrze(), ...czeka.map((x) => x.scenopis)]).finally(() => { pracuje.delete(p.id); zajete = false; }); praca.catch(() => {}); return { propozycja: { ...p }, praca };
         } catch (e) { zajete = false; throw e; }
     }
     async function pracuj(p, Z, poprzednie) {
         const { plan, bledy, S, kanon } = Z; try {
             const serial = p.krok ? await kontekst(Z, p.kraina, p.krok) : { krok: null, zadanie: null, historia: kanon.krainy[p.kraina].historia, swiat: S.faktySwiata(kanon, p.kraina), postacie: kanon.postacie, fakty: [], wczesniej: null, wzor: null };
-            const system = `${(await cfg.karta(p.autor)) ?? `Jesteś ${p.autor}, TeOgochi Katedry OtakOS.`}\n\nTERAZ PISZESZ KRÓTKI ODCINEK FILMU, po polsku i po angielsku. Odpowiadasz samym JSON-em.`, prosba = promptOdcinka({ plan, kraina: p.kraina, temat: p.temat, poprzednie, rola: AUTORZY[p.autor], serial }), nr = Math.max(1, ...poprzednie.map((o) => o.nr)) + 1; let zle = [], ost = null;
-            for (let i = 0; i < PROB && !p.scenopis; i++) {
-                const j = wylowJson(await cfg.pisz({ system, model: p.model, prompt: zle.length ? `${prosba}\n\nTWOJA POPRZEDNIA WERSJA:\n${ost}\n\nMA BŁĘDY:\n- ${zle.slice(0, 10).join('\n- ')}\nPopraw tylko je i oddaj cały JSON jeszcze raz.` : prosba })); if (!j) { zle = ['to nie był poprawny JSON']; ost = '(nieczytelna)'; continue; }
-                const s = zloz(j, { id: p.id, nr, kraina: p.kraina, autor: p.autor, plan, krok: p.krok }); zle = bledy(s); if (poprzednie.some((o) => slug(o.tytul.pl) === slug(s.tytul.pl))) zle.push(`odcinek „${s.tytul.pl}” już jest, wymyśl inny`); if (zle.length) ost = JSON.stringify(j).slice(0, 5000); else p.scenopis = s;
-            }
-            if (!p.scenopis) throw new Error(`model ${PROB} razy nie oddał poprawnego odcinka: ${zle.slice(0, 4).join('; ')}`);
-            /* korekta: Kronikarz (albo autor, gdy Kronikarz jeszcze śpi) czyta linia po linii; brak korekty nie zatrzymuje odcinka */ try { const kor = await cfg.czyWyklute('kronikarz') ? 'kronikarz' : p.autor, w = wnies(p.scenopis, wylowJson(await cfg.pisz({ system: 'Jesteś uważnym redaktorem dwujęzycznym. Odpowiadasz samym JSON-em.', model: cfg.model(kor), prompt: promptKorekty({ scenopis: p.scenopis, historia: serial.historia, fakty: serial.fakty }) }))?.poprawki, bledy); p.scenopis = w.scenopis; p.korekta = w.poprawki; } catch (e) { p.korekta = null; p.uwaga = `bez korekty: ${e.message}`; }
+            const system = `${(await cfg.karta(p.autor)) ?? `Jesteś ${p.autor}, TeOgochi Katedry OtakOS.`}\n\nTERAZ PISZESZ KRÓTKI ODCINEK FILMU, po polsku i po angielsku. Odpowiadasz samym JSON-em.`, nr = Math.max(1, ...poprzednie.map((o) => o.nr)) + 1;
+            const n = await napiszOdcinek({ plan, bledy, kraina: p.kraina, krok: p.krok, temat: p.temat, poprzednie, rola: AUTORZY[p.autor], serial, id: p.id, nr, autor: p.autor, pisz: (o) => cfg.pisz({ system, model: p.model, ...o }) }); p.wolan = n.wolan; if (!n.scenopis) throw new Error(`model po ${n.wolan} próbach nie oddał poprawnego odcinka: ${n.bledy.slice(0, 4).join('; ')}`); p.scenopis = n.scenopis;
+            /* korekta: Kronikarz (albo autor, gdy Kronikarz jeszcze śpi) czyta linia po linii; brak korekty nie zatrzymuje odcinka */ try { const kor = await cfg.czyWyklute('kronikarz') ? 'kronikarz' : p.autor, w = wnies(p.scenopis, wylowJson(await cfg.pisz({ system: 'Jesteś uważnym redaktorem dwujęzycznym. Odpowiadasz samym JSON-em.', model: p.pioro ?? cfg.model(kor), ksztalt: ksztaltKorekty(p.scenopis), prompt: promptKorekty({ scenopis: p.scenopis, historia: serial.historia, fakty: serial.fakty }) }))?.poprawki, bledy); p.scenopis = w.scenopis; p.korekta = w.poprawki; } catch (e) { p.korekta = null; p.uwaga = `bez korekty: ${e.message}`; }
             await pisz(plik(p.id), p);   // gra pobiera szkic z mostu, więc musi już leżeć na dysku
             if (cfg.kadry) try { const k = await cfg.kadry(p.id, [0.16, 0.5, 0.8], [1, 2, 3].map((n) => path.join(ZDJECIA, `${p.id}-${n}.png`))); p.trwa = k.trwa; p.zdjecia = k.pliki; } catch (e) { if (/odrzuciła/.test(e.message)) throw e; p.uwaga = [p.uwaga, `bez zdjęć: ${e.message}`].filter(Boolean).join('; '); }
             p.stan = 'do_zgody';

@@ -17334,7 +17334,9 @@ zamontujTrasyFilmowTeoQuest(app, FilmyTeoQuest, { surowe: express.raw({ type: 'a
 // 🎬 Odcinki Stada (services/OdcinkiStada.js): TeOgochi piszą scenopisy PL i EN, kamerę układa kod gry, ✓ w Izbie wkłada odcinek do kina.
 const KinoStory = zeStory({ polaczone: () => DrzewoKatedry.polaczone('story', 'teoquest'), pamiec: (s) => rezyserPamiec(ANTIGRAVITY_DIR, s), zaloz: (n, o) => utworzProjekt(ANTIGRAVITY_DIR, n, o), dodaj: (s, o) => dodajOdcinek(ANTIGRAVITY_DIR, s, o), zmien: (s, id, o) => zmienOdcinek(ANTIGRAVITY_DIR, s, id, o) });
 const OdcinkiStada = utworzOdcinkiStada({ katalog: path.join(ANTIGRAVITY_DIR, 'odcinki-stada'), katalogGry: path.join(APKI_DIR, 'teoquest'), story: KinoStory,
-    pisz: async ({ system, prompt, model }) => (await piszModelem(model, system, prompt, { json: true })).tekst,
+    pisz: async ({ system, prompt, model, ksztalt }) => (await piszModelem(model, system, prompt, { json: ksztalt ?? true })).tekst,
+    // 🪶 Dialogi po polsku i angielsku: gemma4:12B trafia za pierwszym razem tam, gdzie 8B robi błędy odmiany (zmierzone 2026-12-27). Nie ma jej = każdy pisze swoim modelem.
+    pioro: async () => { const chce = process.env.OTAKOS_PIORO_ODCINKOW ?? 'gemma4:12b', ma = chce && ((await pobierzOllamaTagsCached())?.models ?? []).find((m) => m.name.toLowerCase() === chce.toLowerCase()); return ma ? TrybKatedry.modelDla(ma.name) : null; },
     model: (agent) => TrybKatedry.modelDla(ModeleAgentow.modelZPamieci(agent) || modelMechanika()),
     karta: async (agent) => (await Persony.karta(agent))?.tresc ?? null,
     czyWyklute: async (agent) => ((await stanDlaTelefonu()).gatunki ?? []).some((g) => g.id === agent && g.wyklute),
