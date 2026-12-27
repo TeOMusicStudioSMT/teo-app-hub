@@ -46,7 +46,7 @@ export const DRZEWO = [
         { id: 'darmowa-pula', nazwa: 'Darmowa pula NIM', znak: '☁️', opis: 'NVIDIA NIM na czele, potem reszta darmowych dostawców. Bez rachunku, z limitami.', repo: { katalog: 'most' }, sciezki: ['services/DarmowaPula.js', 'services/SilnikiTowarzysza.js'] },
         { id: 'nocna-zmiana', nazwa: 'Nocna Zmiana', znak: '🌙', opis: 'Kolejka zadań, które Katedra robi nocą.', repo: { katalog: 'most' }, sciezki: ['services/NocnaZmiana.js'] },
     ] },
-    { id: 'skarbiec', nazwa: 'Skarbiec GRV', znak: '🔏', barwa: '222 74%', opis: 'Księga, własność przedmiotów i podpis Katedry.', repo: { katalog: 'most' }, sciezki: ['services/KsiegaTozsamosc.js', 'services/VaultService.js'], galezie: [
+    { id: 'skarbiec', nazwa: 'Skarbiec GRV', znak: '🔏', barwa: '222 74%', opis: 'Księga, własność przedmiotów i podpis Katedry.', repo: { katalog: 'most' }, sciezki: ['services/StatkiGrv.js', 'services/SklepStatkow.js', 'services/KsiegaTozsamosc.js', 'services/VaultService.js'], galezie: [
         { id: 'ksiega-wlasnosci', nazwa: 'Księga Własności', znak: '📖', opis: 'Każdy przedmiot z gry ma jeden egzemplarz i jedno miejsce naraz.', repo: { katalog: 'most' }, sciezki: ['services/WlasnoscPrzedmiotow.js'] },
         { id: 'podpis-katedry', nazwa: 'Podpis Katedry', znak: '✒️', opis: 'Pieczęć ed25519, po której inna Katedra pozna, że przedmiot jest nasz.', repo: { katalog: 'most' }, sciezki: ['services/PieczecPrzedmiotu.js', 'services/Wizytowka.js'] },
     ] },

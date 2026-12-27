@@ -14,7 +14,8 @@
  * ⚠️ JEDNO ŹRÓDŁO ZASAD: moduły, statystyki, dorobek i wycenę liczy kod gry (`one-jo-puso/src/statek/statekGrv.ts`), nie kopia tutaj.
  * ⚠️ HISTORIA TO DEKLARACJA GRY z przeglądarki Suwerena. Dlatego most bierze najwyżej 20 wpisów naraz i 60 na godzinę na statek,
  *    a wycenę liczy sam. Wycena nie jest saldem: żaden GRV się od niej nie rusza.
- * ⚠️ SPRZEDAŻY JESZCZE NIE MA. `podzialCeny` mówi, ile dostanie twórca; pieniądze między Katedrami ruszą przez RozliczeniaKatedr.js.
+ *   sprzedaz    statek odpłynął do innej Katedry (services/SklepStatkow.js); u nas zostaje ślad
+ *   kupno       statek przypłynął z aktem własności; twórca projektu i jego 10% płyną razem z nim
  */
 import crypto from 'crypto';
 import fs from 'fs/promises';
@@ -23,7 +24,7 @@ import path from 'path';
 
 export const PORT = 'teterhia-wieczna-saga', MORZE = 'one-jo-puso', TANTIEMY_PROCENT = 10;
 export const NARAZ = 20, NA_GODZINE = 60, FLOTA = 12;
-const RODZAJE = new Set(['wodowanie', 'portal', 'dziennik', 'rozbicie', 'ratunek']), ID = /^statek-[0-9a-f]{12}$/, POLA = ['lp', 'id', 'rodzaj', 'wlasciciel', 'dane', 'czas', 'poprzedni'];
+const RODZAJE = new Set(['wodowanie', 'portal', 'dziennik', 'rozbicie', 'ratunek', 'sprzedaz', 'kupno']), ID = /^statek-[0-9a-f]{12}$/, POLA = ['lp', 'id', 'rodzaj', 'wlasciciel', 'dane', 'czas', 'poprzedni'];
 const blad = (status, message) => Object.assign(new Error(message), { status });
 export const skrotWpisu = (w) => crypto.createHash('sha256').update(JSON.stringify(POLA.map((k) => w[k])), 'utf8').digest('hex');
 export const trescWpisu = (w) => `otakos-statek\n${w.skrot}`;
@@ -55,9 +56,11 @@ export function zlozStatki(wpisy, Z) {
     const wezly = new Map(); let poprzedni = null;
     wpisy.forEach((w, i) => {
         const zle = (co) => blad(500, `Księga statków jest niespójna we wpisie ${i + 1}: ${co}. Nic nie zmieniam.`), n = wezly.get(w?.id), d = w?.dane;
-        if (!w || w.lp !== i + 1 || w.poprzedni !== poprzedni || w.skrot !== skrotWpisu(w)) throw zle('łańcuch się nie zgadza'); if (!RODZAJE.has(w.rodzaj)) throw zle('nieznany rodzaj wpisu'); if ((w.rodzaj === 'wodowanie') === !!n) throw zle('statek bez wodowania albo zwodowany dwa razy');
+        if (!w || w.lp !== i + 1 || w.poprzedni !== poprzedni || w.skrot !== skrotWpisu(w)) throw zle('łańcuch się nie zgadza'); if (!RODZAJE.has(w.rodzaj)) throw zle('nieznany rodzaj wpisu'); if (w.rodzaj === 'kupno' ? n && n.stan !== 'sprzedany' : (w.rodzaj === 'wodowanie') === !!n) throw zle('statek bez wodowania albo zwodowany dwa razy');
         if (w.rodzaj === 'wodowanie') wezly.set(w.id, { rodzaj: 'grv-statek-wezel', wersja: 1, wlasciciel: w.wlasciciel, projekt: { tworca_katedra: w.wlasciciel, tantiemy_procent: d.tantiemy_procent }, stan: 'w-porcie', miejsce: PORT, od: w.czas, kapitan: null, statek: Z.przelicz({ ...Z.nowyStatek({ id: w.id, nazwa: d.nazwa, morze: d.morze, kiedy: w.czas, tworca: w.wlasciciel }), moduly: d.moduly }) });
-        else if (w.rodzaj === 'portal') { if (n.stan === 'rozbity' || n.miejsce !== d.z) throw zle('statek był gdzie indziej'); Object.assign(n, { miejsce: d.do, od: w.czas, stan: d.do === PORT ? 'w-porcie' : 'w-rejsie' }); }
+        else if (w.rodzaj === 'kupno') wezly.set(w.id, { rodzaj: 'grv-statek-wezel', wersja: 1, wlasciciel: w.wlasciciel, projekt: d.projekt, stan: 'w-porcie', miejsce: PORT, od: w.czas, kapitan: null, kupiony: { od: d.od, cena: d.cena, kiedy: w.czas }, statek: Z.przelicz(d.statek) });
+        else if (w.rodzaj === 'sprzedaz') { if (n.stan !== 'w-porcie') throw zle('sprzedany statek nie stał w porcie'); Object.assign(n, { stan: 'sprzedany', miejsce: null, od: w.czas, wlasciciel: d.kupujacy, sprzedany: { oferta: d.oferta, cena: d.cena } }); }
+        else if (w.rodzaj === 'portal') { if (n.stan === 'sprzedany') throw zle('ten statek jest już cudzy'); if (n.stan === 'rozbity' || n.miejsce !== d.z) throw zle('statek był gdzie indziej'); Object.assign(n, { miejsce: d.do, od: w.czas, stan: d.do === PORT ? 'w-porcie' : 'w-rejsie' }); }
         else if (w.rodzaj === 'dziennik' || w.rodzaj === 'rozbicie') { if (n.stan !== 'w-rejsie') throw zle('dziennik statku, który nie jest na morzu'); n.statek = Z.przelicz({ ...dolicz(Z, n.statek, d.wpisy), nazwa: d.nazwa, moduly: d.moduly, uszkodzenia: d.uszkodzenia }); if (w.rodzaj === 'rozbicie') Object.assign(n, { stan: 'rozbity', od: w.czas, kapitan: { stan: 'dryfuje', morze: d.morze, od: w.czas } }); }
         else { if (n.kapitan?.stan !== 'dryfuje') throw zle('nie ma kogo ratować'); n.kapitan = { ...n.kapitan, stan: 'uratowany', kiedy: w.czas, przez: w.wlasciciel }; }
         const b = Z.bledyStatku(wezly.get(w.id).statek); if (b.length) throw zle(b[0]); poprzedni = w.skrot;
@@ -87,14 +90,23 @@ export function utworzStatki(cfg) {
     }
     return {
         async katalog() { const Z = await zasady(); return { materialy: Z.MATERIALY.map((m) => ({ id: m, nazwa: Z.nazwaMaterialu(m) })), miejsca: Z.MIEJSCA, moduly: Z.MODULY, proby: Z.PROBY, tantiemy_procent: TANTIEMY_PROCENT, flota: FLOTA }; },
-        async lista({ w } = {}) { const { wezly } = await poKolei(wczytaj); return [...wezly.values()].filter((n) => !w || (n.miejsce === w && n.stan !== 'rozbity')); },
+        async lista({ w } = {}) { const { wezly } = await poKolei(wczytaj); return [...wezly.values()].filter((n) => n.stan !== 'sprzedany' && (!w || (n.miejsce === w && n.stan !== 'rozbity'))); },
+        async wezel(id) { return wez(await poKolei(wczytaj), id); },
+        /** Metryka = wpis wodowania podpisany przez twórcę. Płynie ze statkiem, więc nikt nie dopisze się jako twórca. */
+        async metryka(id) { const k = await poKolei(wczytaj); wez(k, id); const w = [...k.wpisy].reverse().find((x) => x.id === id && ['wodowanie', 'kupno'].includes(x.rodzaj)); return w.rodzaj === 'wodowanie' ? w : w.dane.metryka; },
+        /** Statek odchodzi do innej Katedry. Drugi raz z tą samą ofertą = nic nowego. */
+        sprzedaj({ id, oferta, kupujacy, cena }) { return poKolei(async () => { const k = await wczytaj(), n = wez(k, id); if (n.stan === 'sprzedany') { if (n.sprzedany.oferta !== oferta) throw blad(409, 'Ten statek kupił już ktoś inny.'); return n; } if (n.stan !== 'w-porcie') throw blad(409, 'Sprzedać można tylko statek, który stoi w porcie.'); const w = await dopisz(k, id, 'sprzedaz', { oferta, kupujacy, cena }); wiesc(`⛵💰 „${n.statek.nazwa}” kupiła Katedra „${kupujacy}” za ${cena} GRV.`, { id }); return w; }); },
+        /** Kupiony statek cumuje u nas. Akt sprawdził już Sklep Statków; tu pilnujemy kształtu statku. */
+        przyjmij({ statek, projekt, metryka, od, cena, oferta }) { return poKolei(async () => { const k = await wczytaj(), jest = k.wezly.get(statek?.id); if (k.wpisy.some((w) => w.rodzaj === 'kupno' && w.dane.oferta === oferta)) return { wezel: jest, nowy: false }; if (jest && jest.stan !== 'sprzedany') return { wezel: jest, nowy: false }; const b = k.Z.bledyStatku(statek); if (b.length) throw blad(400, `Akt opisuje statek, którego nie da się wpuścić do portu: ${b[0]}.`); const w = await dopisz(k, statek.id, 'kupno', { statek: k.Z.przelicz(statek), projekt, metryka, od, cena, oferta }); wiesc(`⛵ Do portu wpłynął „${statek.nazwa}” kupiony od Katedry „${od}”.`, { id: statek.id }); return { wezel: w, nowy: true }; }); },
+        /** Czy statek z tej oferty już u nas zacumował (choćby potem popłynął dalej). */
+        async odebrany(oferta) { return (await poKolei(wczytaj)).wpisy.some((w) => w.rodzaj === 'kupno' && w.dane.oferta === oferta); },
         async historia(id) { const k = await poKolei(wczytaj); wez(k, id); const p = crypto.createPublicKey({ key: Buffer.from(await cfg.klucz(), 'base64'), format: 'der', type: 'spki' }); return k.wpisy.filter((w) => w.id === id).map((w) => ({ ...w, podpisZgodny: crypto.verify(null, Buffer.from(trescWpisu(w), 'utf8'), p, Buffer.from(w.podpis ?? '', 'base64')) })); },
         /** `klucz` nadaje gra: ta sama prośba drugi raz oddaje ten sam statek, zamiast budować bliźniaka. */
         zwoduj({ nazwa, moduly, klucz } = {}) { return poKolei(async () => {
-            if (!/^[0-9a-f]{12}$/.test(klucz ?? '')) throw blad(400, 'Brak klucza budowy (12 znaków hex).'); const k = await wczytaj(), id = `statek-${klucz}`, jest = k.wezly.get(id); if (jest) return { wezel: jest, nowy: false }; if ([...k.wezly.values()].filter((n) => n.stan !== 'rozbity').length >= FLOTA) throw blad(409, `Flota ma już ${FLOTA} statków.`);
+            if (!/^[0-9a-f]{12}$/.test(klucz ?? '')) throw blad(400, 'Brak klucza budowy (12 znaków hex).'); const k = await wczytaj(), id = `statek-${klucz}`, jest = k.wezly.get(id); if (jest) return { wezel: jest, nowy: false }; if ([...k.wezly.values()].filter((n) => !['rozbity', 'sprzedany'].includes(n.stan)).length >= FLOTA) throw blad(409, `Flota ma już ${FLOTA} statków.`);
             const morze = 'morze-pierwszej-mgly', proba = { ...k.Z.nowyStatek({ id, nazwa: String(nazwa ?? '').trim(), morze, kiedy: new Date(teraz()).toISOString() }), moduly: Object.fromEntries(k.Z.MIEJSCA.map((m) => [m, moduly?.[m]])) }, b = k.Z.bledyStatku(proba); if (b.length) throw blad(400, `Tego statku nie da się zwodować: ${b.join('; ')}.`);
             const n = await dopisz(k, id, 'wodowanie', { nazwa: proba.nazwa, moduly: proba.moduly, morze, tantiemy_procent: TANTIEMY_PROCENT }); wiesc(`⛵ Stocznia zwodowała statek „${n.statek.nazwa}”, wycena ${n.statek.wycena_grv} GRV.`, { id }); return { wezel: n, nowy: true }; }); },
-        portal({ id, z, do: cel } = {}) { return poKolei(async () => { const k = await wczytaj(), n = wez(k, id); if (!jestGra(cel)) throw blad(404, 'Gry po drugiej stronie portalu nie ma w tej Katedrze.'); if (n.stan === 'rozbity') throw blad(409, 'Ten statek leży na dnie.'); if (n.miejsce === cel) return { wezel: n }; if (n.miejsce !== z) throw blad(409, 'Statek jest teraz gdzie indziej.');
+        portal({ id, z, do: cel } = {}) { return poKolei(async () => { const k = await wczytaj(), n = wez(k, id); if (!jestGra(cel)) throw blad(404, 'Gry po drugiej stronie portalu nie ma w tej Katedrze.'); if (n.stan === 'rozbity') throw blad(409, 'Ten statek leży na dnie.'); if (n.stan === 'sprzedany') throw blad(409, 'Ten statek ma już innego właściciela.'); if (await cfg.naSprzedaz?.(id)) throw blad(409, `„${n.statek.nazwa}” stoi w Sklepie Statków. Zdejmij ofertę, a wypłynie.`); if (n.miejsce === cel) return { wezel: n }; if (n.miejsce !== z) throw blad(409, 'Statek jest teraz gdzie indziej.');
             if (cel === MORZE) { const inny = [...k.wezly.values()].find((x) => x.stan === 'w-rejsie'); if (inny) throw blad(409, `Na morzu jest już „${inny.statek.nazwa}”. Najpierw wróć nim do portu.`); } const w = await dopisz(k, id, 'portal', { z, do: cel }); wiesc(cel === MORZE ? `🌀 „${n.statek.nazwa}” wypływa na morza One Jo-Puso.` : `🌀 „${n.statek.nazwa}” wraca do portu.`, { id }); return { wezel: w }; }); },
         dziennik(x = {}) { return poKolei(async () => { const k = await wczytaj(), n = wez(k, x.id); if (n.stan !== 'w-rejsie') throw blad(409, 'Tego statku nie ma teraz na morzu.'); const d = zGry(k, n, x); if (!d.wpisy.length && d.nazwa === n.statek.nazwa && d.uszkodzenia === n.statek.uszkodzenia && k.Z.MIEJSCA.every((m) => d.moduly[m] === n.statek.moduly[m])) return { wezel: n }; return { wezel: await dopisz(k, x.id, 'dziennik', d) }; }); },
         rozbij(x = {}) { return poKolei(async () => { const k = await wczytaj(), n = wez(k, x.id); if (n.stan === 'rozbity') return { wezel: n }; if (n.stan !== 'w-rejsie') throw blad(409, 'Tego statku nie ma teraz na morzu.'); if (!/^[a-z0-9-]{3,40}$/.test(x.morze ?? '')) throw blad(400, 'Brak morza, na którym zatonął.'); const d = zGry(k, n, x), w = await dopisz(k, x.id, 'rozbicie', { ...d, morze: x.morze }); wiesc(`🛟 „${n.statek.nazwa}” zatonął. Kapitan dryfuje gdzieś na morzu.`, { id: x.id }); return { wezel: w }; }); },

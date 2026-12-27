@@ -115,6 +115,7 @@ import { utworzPaczkiGier, zamontujTrasyGier, spakujKatalog } from './services/P
 import { utworzPieczecie, zamontujTrasyPieczeci } from './services/PieczecPrzedmiotu.js';
 import { podzialPliku } from './services/PodzialWhispera.js';
 import { utworzWlasnosc, zamontujTrasyWlasnosci, wstrzyknijPrzystan } from './services/WlasnoscPrzedmiotow.js';
+import { utworzSklepStatkow, zamontujTrasySklepuStatkow } from './services/SklepStatkow.js';
 import { utworzStatki, zamontujTrasyStatkow } from './services/StatkiGrv.js';
 import { zamontujTrasyRingu } from './services/RingTaneczny.js';
 import { zamontujTrasyAreny } from './services/ArenaSieciowa.js';
@@ -4893,7 +4894,7 @@ const WlasnoscGrv = utworzWlasnosc({
 zamontujTrasyWlasnosci(app, WlasnoscGrv);
 // ⛵ Statki GRV (services/StatkiGrv.js): Stocznia w Teterhii buduje, One Jo-Puso pływa, Skarbiec prowadzi podpisaną księgę.
 const StatkiGrv = utworzStatki({
-    katalog: ANTIGRAVITY_DIR, katalogApek: APKI_DIR, szyna: Szyna,
+    katalog: ANTIGRAVITY_DIR, katalogApek: APKI_DIR, szyna: Szyna, naSprzedaz: (id) => SklepStatkow.naSprzedaz(id),
     nick: async () => (await Wizytowka.profil()).nick || null, klucz: async () => (await Wizytowka.klucz()).publiczny,
     podpisz: (t) => Wizytowka.podpiszTekst(t),
 });
@@ -9685,6 +9686,26 @@ const RozliczeniaPokojow = utworzRozliczenia({
 });
 SklepPokojow.ustawRozliczenia(RozliczeniaPokojow);
 zamontujTrasySklepuPokojow(app, { sklep: SklepPokojow, rozliczenia: RozliczeniaPokojow });
+// ⛵🛒 Sklep Statków (services/SklepStatkow.js): odsprzedaż statków GRV między Katedrami. Zapłata i 10% tantiem dla twórcy to dwie
+// osobne pary Rozliczeń Katedr; po zapłacie kupujący dostaje podpisany akt własności z metryką twórcy.
+const SklepStatkow = utworzSklepStatkow({
+    katalog: path.join(ANTIGRAVITY_DIR, 'sklep-statkow'), statki: StatkiGrv, szyna: Szyna,
+    nick: async () => (await Wizytowka.profil()).nick || null, podpisz: (t) => Wizytowka.podpiszTekst(t), katedra: (n) => PaczkiGier.katedraZRejestru(n),
+    katedry: async () => { const r = await fetch(String(process.env.OTAKOS_REJESTR_URL || 'https://otakos.wtf/api/katedry/meldunek').replace(/\/meldunek$/, ''), { signal: AbortSignal.timeout(10_000) }); if (!r.ok) throw new Error(`Rejestr otakos.wtf odpowiedział HTTP ${r.status}.`); return (await r.json())?.katedry ?? []; },
+});
+const rozliczeniaStatkow = (o) => utworzRozliczenia({
+    katalog: path.join(ANTIGRAVITY_DIR, 'sklep-statkow'), szyna: Szyna, nick: async () => (await Wizytowka.profil()).nick || null,
+    podpisz: (t) => Wizytowka.podpiszTekst(t), katedra: (n) => PaczkiGier.katedraZRejestru(n), ...o,
+    ksiega: {
+        przelej: async (od, doWezla, kwota, notatka) => { const w = await przelejGrv(od, doWezla, kwota); await sealGrv('rozliczenie-statku', { od, do: doWezla, kwota, ...notatka }); await saveGrvLedger(); return w; },
+        wlasciciel: () => wlascicielKsiegi(), zarzadca: () => zarzadcaKsiegi(), saldo: async (w) => (await loadGrvLedger()).nodes[w]?.grv ?? 0,
+    },
+});
+const ZaplataZaStatki = rozliczeniaStatkow({ plik: 'zaplaty.json', nazwa: 'statku', sciezkaPlatnosci: (id) => `/wizytowka/statek/${id}/platnosc`, cena: (id) => SklepStatkow.cenaOferty(id), poSprzedazy: (w) => SklepStatkow.wydaj(w) });
+const TantiemyStatkow = rozliczeniaStatkow({ plik: 'tantiemy.json', nazwa: 'projektu', sciezkaPlatnosci: () => '/wizytowka/statek/tantiemy/platnosc', cena: (id, x) => SklepStatkow.cenaTantiem(id, x) });
+SklepStatkow.ustawRozliczenia(ZaplataZaStatki, TantiemyStatkow);
+zamontujTrasySklepuStatkow(app, { sklep: SklepStatkow, zaplata: ZaplataZaStatki, tantiemy: TantiemyStatkow });
+setInterval(() => void SklepStatkow.dopilnuj(), 10 * 60_000).unref();
 // 🎬 Studio Eskapad AI, R1 (services/Eskapady.js): nagranie biegu Towarzysza w jednym pokoju + events.json → kolejka
 // _OtakOs_Wymiar/eskapady/<id>/ dla Zebra Studio (komentarz, R2), auto-montażu i Impresariatu (R3). Tylko przy maszynie.
 const Eskapady = utworzEskapady({ katalog: ANTIGRAVITY_DIR, szyna: Szyna });
