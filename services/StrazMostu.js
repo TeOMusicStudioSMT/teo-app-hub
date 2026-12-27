@@ -100,10 +100,11 @@ export const SCIEZKI_TYLKO_LOKALNE = [
     '/api/pliki/upusc',   // zapis upuszczonego pliku do katalogu projektu — tylko przy maszynie   // trening modeli trwa godziny na karcie graficznej i pisze po dysku — tylko przy maszynie
     '/api/zwiadowca/szukaj', '/api/zwiadowca/kandydat/', '/api/zwiadowca/link', '/api/zwiadowca/promocje', '/api/zwiadowca/dystrybucja',   // zwiad i pobieranie modeli (GB na dysk) — decyzja przy maszynie
     '/api/jo-puso',   // 📦 brama paczek One Jo-Puso pisze plik w FOLDERZE GRY na dysku — tylko przy maszynie
+    '/api/orb/pamiec',   // 🔮 pamięć ORBA to zapis rozmów Suwerena — nie wychodzi poza maszynę
     '/api/porzadki/usun',   // kasowanie plików i modeli — tylko przy maszynie
     '/api/glowny/',   // Główny (Claude Code) zmienia pliki Katedry — rozmowa i zgody tylko przy maszynie
     '/api/ted/',   // 💹 TeD (prywatny moduł): klucze portfela, zakłady, swapy, zlecenia giełdowe — prawdziwe pieniądze, tylko przy maszynie
-    '/api/argo/',   // ⚗️ Argo BoB (Gemini) czyta pliki Katedry i TGS, zmienia je po ✓ — rozmowa i zgody tylko przy maszynie
+    '/api/argo/',   // ⚗️ Neon BoB (Gemini) czyta pliki Katedry i TGS, zmienia je po ✓ — rozmowa i zgody tylko przy maszynie
     '/api/aktualizacja/zastosuj', '/api/aktualizacja/cofnij',   // podmiana kodu Katedry — tylko przy maszynie
     '/api/wizytowka/',   // profil i meldunek wizytówki zmienia Suweren przy Katedrze (sama /api/wizytowka jest publiczna)
     '/api/dyrygent/zastosuj', '/api/modele/karta',   // stałe silniki TeOgochi i karty modeli zmienia Suweren przy Katedrze
@@ -127,11 +128,12 @@ export const SCIEZKI_TYLKO_LOKALNE = [
     '/api/aktorzy', '/api/wywiady',   // 🎭 obsada wskazuje zdjęcia z dysku, nagranie liczy ffmpeg na maszynie — tylko przy Katedrze
     '/api/studio-podcast',   // 🎙️ Studio Podcastu: zdjęcia z dysku, ffmpeg i klon głosu — tylko przy Katedrze
     '/api/sceny',   // 💬 Sceny dialogowe: kadry z dysku i ffmpeg — tylko przy Katedrze
+    '/api/studio/rtmp-key', '/api/studio/kanaly', '/api/studio/pilot', '/api/studio/stan',   // 📡 Wideopodcast: klucze transmisji, kanały, strumień poleceń — przy maszynie; z telefonu tylko WZOR_PILOTA_DLA_SPAROWANYCH
     '/api/studio3d',   // 🧊 Studio 3D z kadru: zdjęcia z dysku, model głębi i Blender — tylko przy Katedrze
     '/api/usta',   // 👄 Usta aktorów: instalacja środowiska i wag — tylko przy Katedrze
     '/api/skladnica', // 📦 Składnica: wspólne assety (zapis, import z dysku, kosz) — tylko przy Katedrze
-    '/api/swiaty-katedry',   // 🌍 Pokoje Światów Katedry: zapis manifestów w folderze gry, historia, cofnięcie — tylko przy maszynie
     '/api/sklep-pokojow',   // 🛒 Sklep Pokojów: wystawienie i ZAKUP za GRV (przelewy między Katedrami) — tylko przy maszynie
+    '/api/swiaty-katedry',   // 🌍 Pokoje Światów Katedry: zapis manifestów w folderze gry, historia, cofnięcie — tylko przy maszynie
     '/api/gielda-mocy',   // ⚡ Giełda mocy: oferta tej Katedry ustawia się tylko przy niej
     '/api/vault/status', '/api/vault/set', '/api/vault/sekret/', '/api/vault/resetuj',   // 🔐 Skarbiec 0.00G — tylko przy Katedrze
     '/api/stripe', '/api/sklep-mini', '/api/jukebox', '/api/books', '/api/elevenlabs', '/api/zywe-wpisy', '/api/galezie-ksiag', '/api/zywe-ksiegi', '/api/manuskrypt', '/api/stol-produktowy', '/api/sklep-linki', '/api/printful',   // 💳🐾 płatności Stripe i Sklep Mini (zgody na kredyty Meshy, wystawianie) — tylko przy Katedrze
@@ -142,7 +144,7 @@ export const SCIEZKI_TYLKO_LOKALNE = [
     '/api/mozg',   // 🧠 Mózg Katedry: domyślne modele Katedry — ustawia tylko Suweren przy Katedrze
     '/api/tryb',   // ☁️/🏠 Tryb Katedry (CLOUD/JusT) = rachunek za tokeny — przełącza tylko Suweren przy Katedrze
     '/api/glos/',   // 🎙️ głos ze stemu: zapisuje próbki klonu i profile głosu — tylko przy Katedrze
-    '/api/gry/',   // 🏝️ paczki gier: udostępnianie, instalacja cudzej paczki (zapis na dysk) — tylko przy Katedrze; publicznie tylko /wizytowka/gra/…
+    '/api/gry',   // 🏝️ paczki gier: udostępnianie, instalacja cudzej paczki (zapis na dysk) — tylko przy Katedrze; publicznie tylko /wizytowka/gra/…
 ];
 
 /**
@@ -165,9 +167,9 @@ export const SCIEZKI_WIZYTOWKI = { dokladne: new Set(['/api/wizytowka', '/wizyto
  */
 export const PREFIKS_GIER = '/wizytowka/gra/';
 export const SCIEZKA_PLATNOSCI = /^\/wizytowka\/gra\/[a-z0-9-]{2,48}\/platnosc$/;
-export const SCIEZKA_PLACU = /^\/wizytowka\/plac\/[a-z0-9-]{2,48}(\/wyjdz)?$/;
 /** 🛒 Sklep Pokojów (services/SklepPokojow.js): katalog wydawcy (GET), zgłoszenie karty, zapłata i odbiór pokoju (POST, podpisy z rejestru). */
 export const SCIEZKA_POKOJOW = /^\/wizytowka\/pokoj(e|e\/zgloszenie|\/po-[0-9a-f]{12}\/(platnosc|odbior))$/;
+export const SCIEZKA_PLACU = /^\/wizytowka\/plac\/[a-z0-9-]{2,48}(\/wyjdz)?$/;
 /** 💃🥊 Ring taneczny (services/RingTaneczny.js): lista pokoi (GET), meldunki pojedynku (POST) — w pamięci mostu, bez modeli. */
 /** 🐾🛒 Sklep Mini (services/SklepMini.js): zakup = sesja Stripe zakładana przez most (cena z rzadkości liczy most). */
 export const SCIEZKA_ZAKUPU = /^\/wizytowka\/sklep\/pk-[0-9a-f]{8}\/kup$/;
@@ -225,8 +227,8 @@ export function czyWizytowka(req) {
     // 💳 Zapłata innej Katedry za grę (services/RozliczeniaKatedr.js): zlecenie podpisane jej kluczem, sprawdzane kluczem z rejestru.
     if ((req.method === 'POST' || req.method === 'OPTIONS') && SCIEZKA_PLATNOSCI.test(String(req.path || ''))) return true;
     if ((req.method === 'POST' || req.method === 'OPTIONS') && SCIEZKA_ZAKUPU.test(String(req.path || ''))) return true;
-    if ((req.method === 'POST' || req.method === 'OPTIONS') && SCIEZKA_WYPOZYCZENIA.test(String(req.path || ''))) return true;
     if (SCIEZKA_POKOJOW.test(String(req.path || '')) && (req.method === 'OPTIONS' || (req.method === 'GET' ? req.path === '/wizytowka/pokoje' : req.method === 'POST' && req.path !== '/wizytowka/pokoje'))) return true;
+    if ((req.method === 'POST' || req.method === 'OPTIONS') && SCIEZKA_WYPOZYCZENIA.test(String(req.path || ''))) return true;
     if (['GET', 'HEAD', 'POST', 'OPTIONS'].includes(req.method) && SCIEZKA_JUKEBOX.test(String(req.path || ''))) return true;
     // 📻🎁 Boxy Muzyki — spis i mp3 albumów Suwerena: tylko odczyt, żadnego zapisu przez tę ścieżkę.
     if (['GET', 'HEAD', 'OPTIONS'].includes(req.method) && SCIEZKA_BOXU.test(String(req.path || ''))) return true;
@@ -265,6 +267,20 @@ export function czyZwrotYouTube(req) {
     return HOST_MASZYNY.test(String(req.get?.('host') || ''));
 }
 
+/**
+ * 🖨️ Drukarnia gałęzi (services/KsiegaWielowymiarowa.js): portal teostory.studio otwiera ją w nowej karcie na maszynie
+ * czytelnika. Takie przejście nie niesie Origin ani Referera, tylko „cross-site” — bez wyjątku kończyło się 401.
+ * Wpuszczamy WYŁĄCZNIE otwarcie tej strony jako karty (GET, document, nie ramka): sama nic nie robi, druk i wysyłkę
+ * uruchamia dopiero kliknięcie, już z origin tej maszyny.
+ */
+export const SCIEZKA_DRUKARNI = '/api/galezie-ksiag/drukarnia';
+export function czyOtwarcieDrukarni(req) {
+    if (req.method !== 'GET' || req.path !== SCIEZKA_DRUKARNI) return false;
+    if (req.get?.('cf-connecting-ip') || req.get?.('x-forwarded-for') || req.get?.('cf-ray')) return false;
+    if (!IP_PETLI.has(String(req.ip || req.socket?.remoteAddress || ''))) return false;
+    return HOST_MASZYNY.test(String(req.get?.('host') || '')) && req.get?.('sec-fetch-mode') === 'navigate' && req.get?.('sec-fetch-dest') === 'document';
+}
+
 export const SCIEZKI_DLA_SPAROWANYCH = new Set(['/api/stado/projekt/nowy', '/api/system/free',
     '/api/jason/wykonaj-kampanie', '/api/jason/kampanie', '/api/jason/stacje', '/api/jason/glosy',   // ➕ nowa stacja i lista person ze strony Stołu w StoL
     '/api/jason/boxy',   // 📻 Box = album: spis Boxów ze Stołu Narad w StoL (samo wciągnięcie — niżej, bo jest w ścieżce id Boxu)
@@ -286,7 +302,25 @@ export const WZOR_JASONA_DLA_SPAROWANYCH = /^\/api\/jason\/kampanie\/j-[0-9a-f]{
  * Dlatego wolno je zlecić z StoL i Delegatem; wszystko, co kosztuje (klatki, pobrania, publikacje), zostaje przy maszynie.
  */
 export const WZOR_IMPORTU_BOXU_DLA_SPAROWANYCH = /^\/api\/jason\/boxy\/[a-z0-9][a-z0-9-]{1,48}\/import$/;
-export const czyDlaSparowanych = (sciezka) => SCIEZKI_DLA_SPAROWANYCH.has(sciezka) || WZOR_KSIEGI_DLA_SPAROWANYCH.test(sciezka) || WZOR_JASONA_DLA_SPAROWANYCH.test(sciezka) || WZOR_IMPORTU_BOXU_DLA_SPAROWANYCH.test(sciezka);
+/**
+ * 🎛️ Pilot Wideopodcastu 1/1 ze sparowanego telefonu (StoL). Trzy ścieżki, każda żąda
+ * tokenu parowania (`dostepStada`):
+ *   ▸ POST /api/studio/pilot  — polecenie (START/STOP, scena, źródło, ORB). Most niczego
+ *     nie nadaje sam: przekazuje je przeglądarce Katedry, która trzyma miks (PilotStudiaService).
+ *   ▸ GET  /api/studio/stan    — prawda o tym, co leci (meldunek z tej przeglądarki).
+ *   ▸ GET  /api/studio/kanaly  — spis kanałów nadawania, klucze WYŁĄCZNIE jako maski.
+ *
+ * ⚠️ ZAPIS kanału (POST/DELETE /api/studio/kanaly…) świadomie TU NIE WCHODZI: wklejenie
+ *    klucza transmisji zostaje przy maszynie Suwerena, bo to sekret, a nie sterowanie.
+ */
+export const WZOR_PILOTA_DLA_SPAROWANYCH = /^\/api\/studio\/(pilot|stan|kanaly)$/;
+/** Pilot patrzy też na METODĘ: `/api/studio/kanaly` wolno czytać, ale nie zapisywać (tam leży klucz transmisji). */
+const METODA_PILOTA = { pilot: 'POST', stan: 'GET', kanaly: 'GET' };
+const pilotDlaSparowanych = (sciezka, metoda) => {
+    const m = WZOR_PILOTA_DLA_SPAROWANYCH.exec(sciezka);
+    return !!m && (metoda === undefined || METODA_PILOTA[m[1]] === metoda || (metoda === 'HEAD' && METODA_PILOTA[m[1]] === 'GET'));
+};
+export const czyDlaSparowanych = (sciezka, metoda) => SCIEZKI_DLA_SPAROWANYCH.has(sciezka) || WZOR_KSIEGI_DLA_SPAROWANYCH.test(sciezka) || WZOR_JASONA_DLA_SPAROWANYCH.test(sciezka) || WZOR_IMPORTU_BOXU_DLA_SPAROWANYCH.test(sciezka) || pilotDlaSparowanych(sciezka, metoda);
 
 /**
  * Publiczne strony Suwerena, które w JEGO przeglądarce czytają żywe dane z mostu
@@ -352,6 +386,14 @@ export function zrodloZadania(req, { zaufane = ZAUFANE_PUBLICZNE } = {}) {
     return 'obce';
 }
 
+/**
+ * Gniazda WebSocket omijają Expressa, więc i Straż — każde, które coś uruchamia albo zapisuje, pyta o źródło tutaj.
+ * `req` z nasłuchu 'upgrade' to surowe żądanie Node (nagłówki małymi literami, bez `get`).
+ */
+export function gniazdoZMaszyny(req) {
+    return zrodloZadania({ get: (n) => req.headers?.[String(n).toLowerCase()], ip: req.socket?.remoteAddress }) === 'maszyna';
+}
+
 /** Czy żądanie ma pełne prawa maszyny Suwerena (zgodność wstecz — tak jak dawniej `req.lokalny`). */
 export function czyLokalny(req, o) {
     return zrodloZadania(req, o) === 'maszyna';
@@ -381,6 +423,17 @@ export async function przekujKlucz(katalog) {
     return nowy;
 }
 
+/**
+ * Czy ścieżka należy tylko do maszyny. Express dopasowuje trasy BEZ względu na wielkość liter, więc Straż też musi —
+ * inaczej „/Api/aktualizacja/zastosuj” omijało listę (znalezione w przeglądzie dryfu 2026-12-27, załatane tego samego dnia).
+ */
+export function czyTylkoLokalna(sciezka) {
+    let s = String(sciezka || '');
+    try { s = decodeURIComponent(s); } catch { /* zepsute kodowanie — sprawdzamy surową */ }
+    s = s.toLowerCase();
+    return SCIEZKI_TYLKO_LOKALNE.some((p) => s.startsWith(p));
+}
+
 /** Porównanie odporne na atak czasowy. */
 function rowneStale(a, b) {
     const x = Buffer.from(String(a || ''), 'utf8');
@@ -401,6 +454,7 @@ export function strazMostu({ klucz, pelnyTunel = false, zaufane = null }) {
         if (req.lokalny) return next();          // własna maszyna — bez zmian
         if (czyWizytowka(req)) return next();     // 🪪 publiczna wizytówka — tylko odczyt, każdy
         if (czyZwrotYouTube(req)) return next();  // 📺 powrót z ekranu zgody Google — patrz niżej
+        if (czyOtwarcieDrukarni(req)) return next();   // 🖨️ sama strona Drukarni, otwarta jako karta
 
         // ── Żądanie spoza maszyny (albo od obcej strony): najpierw klucz ──
         // Zaufana publiczna strona Suwerena klucza nie niesie — przechodzi dalej, ale tylko
@@ -433,8 +487,8 @@ export function strazMostu({ klucz, pelnyTunel = false, zaufane = null }) {
         // ── Klucz poprawny (albo zaufana strona), ale zasięg zdalny jest węższy niż lokalny ──
         // Pełny tunel (OTAKOS_TUNEL_PELNY=1) dotyczy tylko tunelu z kluczem — nie stron publicznych.
         if (!pelnyTunel || req.zrodlo === 'publiczne') {
-            const sciezkaZakazana = SCIEZKI_TYLKO_LOKALNE.some(p => req.path.startsWith(p))
-                && !(req.zrodlo !== 'publiczne' && czyDlaSparowanych(req.path));
+            const sciezkaZakazana = czyTylkoLokalna(req.path)
+                && !(req.zrodlo !== 'publiczne' && czyDlaSparowanych(req.path, req.method));
             if (sciezkaZakazana) {
                 console.warn(`[Straż] ⛔ Ścieżka tylko lokalna, żądanie zdalne odrzucone: ${req.path}`);
                 return res.status(403).json({

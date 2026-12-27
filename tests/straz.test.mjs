@@ -111,3 +111,59 @@ describe('🏝️ paczki gier przez tunel', () => {
         assert.equal(przepusc(zadanie({ naglowki: { origin: 'https://teo.center' }, method: 'POST', path: '/api/gry/udostepnij' })), 403);
     });
 });
+
+describe('🔒 tylko maszyna — bez furtek', () => {
+    const tunel = { 'cf-connecting-ip': '1.2.3.4', 'x-teo-klucz': KLUCZ };
+    test('wielkość liter i kodowanie adresu nie omijają listy (Express dopasowuje trasy bez rozróżniania)', () => {
+        for (const path of ['/Api/aktualizacja/zastosuj', '/API/gry/instaluj', '/api/VAULT/set', '/api/%61ktualizacja/zastosuj'])
+            assert.equal(przepusc(zadanie({ naglowki: tunel, method: 'POST', path })), 403, path);
+        assert.equal(przepusc(zadanie({ naglowki: { origin: 'https://teo.center' }, path: '/Api/brief' })), 403, 'strona publiczna też nie');
+        assert.equal(przepusc(zadanie({ naglowki: tunel, method: 'POST', path: '/API/stado/projekt/nowy' })), 403, 'wyjątek dla telefonu tylko w dokładnym zapisie');
+    });
+    test('/api/gry bez ukośnika — tylko maszyna', () => {
+        assert.equal(przepusc(zadanie({ naglowki: tunel, path: '/api/gry' })), 403);
+        assert.equal(przepusc(zadanie({ naglowki: { origin: 'https://teo.center' }, path: '/api/gry' })), 403);
+        assert.equal(przepusc(zadanie({ path: '/api/gry' })), 'dalej');
+    });
+    test('Wideopodcast: telefon steruje i czyta stan, klucz transmisji zapisuje tylko maszyna', () => {
+        for (const [method, path] of [['POST', '/api/studio/pilot'], ['GET', '/api/studio/stan'], ['GET', '/api/studio/kanaly']])
+            assert.equal(przepusc(zadanie({ naglowki: tunel, method, path })), 'dalej', path);
+        for (const [method, path] of [['POST', '/api/studio/kanaly'], ['DELETE', '/api/studio/kanaly/yt'], ['POST', '/api/studio/rtmp-key'], ['GET', '/api/studio/pilot/strumien'], ['POST', '/api/studio/pilot/stan']])
+            assert.equal(przepusc(zadanie({ naglowki: tunel, method, path })), 403, `${method} ${path}`);
+        assert.equal(przepusc(zadanie({ method: 'POST', path: '/api/studio/kanaly' })), 'dalej');
+    });
+    test('Drukarnia otwarta z portalu jako karta — tak; ramka, fetch, tunel i sam druk — nie', () => {
+        const karta = { 'sec-fetch-site': 'cross-site', 'sec-fetch-mode': 'navigate', 'sec-fetch-dest': 'document' };
+        const path = '/api/galezie-ksiag/drukarnia';
+        assert.equal(przepusc(zadanie({ path, naglowki: karta })), 'dalej');
+        assert.equal(przepusc(zadanie({ path, naglowki: { ...karta, 'sec-fetch-dest': 'iframe' } })), 401);
+        assert.equal(przepusc(zadanie({ path, naglowki: { ...karta, 'sec-fetch-mode': 'cors', origin: 'https://zla-strona.example' } })), 401);
+        assert.equal(przepusc(zadanie({ path, naglowki: { ...karta, 'cf-connecting-ip': '1.2.3.4' } })), 401);
+        assert.equal(przepusc(zadanie({ path: '/api/galezie-ksiag/drukuj', method: 'POST', naglowki: karta })), 401);
+    });
+});
+
+test('🔌 gniazda transmisji i nagrywania: tunel, obca i publiczna strona = 403, karta Katedry wchodzi', async () => {
+    const [{ createServer }, { WebSocket }, fs, os, path] = await Promise.all([import('node:http'), import('ws'), import('node:fs'), import('node:os'), import('node:path')]);
+    const kat = fs.mkdtempSync(path.join(os.tmpdir(), 'straz-ws-')), bylo = process.cwd();
+    process.chdir(kat);   // nagrywarka pisze względem katalogu pracy — test nie dotyka Katedry
+    const serwer = createServer();
+    try {
+        const { attachStudioRelay } = await import('../services/StudioRelayService.js?straz');
+        attachStudioRelay(serwer);
+        await new Promise((r) => serwer.listen(0, '127.0.0.1', r));
+        const proba = (sciezka, headers) => new Promise((ok) => {
+            const ws = new WebSocket(`ws://127.0.0.1:${serwer.address().port}${sciezka}`, { headers });
+            ws.on('open', () => { ok('otwarte'); ws.close(); }); ws.on('unexpected-response', (_q, r) => { ok(r.statusCode); ws.terminate(); }); ws.on('error', () => ok('blad'));
+        });
+        for (const sciezka of ['/api/rtmp-relay', '/api/recorder']) {
+            assert.equal(await proba(sciezka, { 'cf-connecting-ip': '1.2.3.4' }), 403, sciezka);
+            assert.equal(await proba(sciezka, { origin: 'https://zla-strona.example' }), 403, sciezka);
+            assert.equal(await proba(sciezka, { origin: 'https://otakos.wtf' }), 403, sciezka);
+        }
+        assert.equal(await proba('/api/recorder', { origin: 'http://localhost:5176' }), 'otwarte');
+    } finally {
+        serwer.closeAllConnections(); await new Promise((r) => serwer.close(r));
+        process.chdir(bylo); fs.rmSync(kat, { recursive: true, force: true });
+    }
+});
