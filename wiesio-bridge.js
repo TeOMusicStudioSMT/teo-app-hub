@@ -17468,7 +17468,7 @@ const OdcinkiStada = utworzOdcinkiStada({ katalog: path.join(ANTIGRAVITY_DIR, 'o
     muzyka: { poSzkicu: (id) => MuzykaOdcinkow.poSzkicu(id), przyjety: (id, wGrze) => MuzykaOdcinkow.przyjety(id, wGrze), dla: (id) => MuzykaOdcinkow.dla(id), stan: () => MuzykaOdcinkow.stan() },
     nagroda: (o) => nagrodaZaPrace(o), jajo: { decyzja: (o) => Jajo.decyzja(o), wiesc: (o) => Jajo.wiesc(o) } });
 // 🎼 Muzyka odcinków (services/MuzykaOdcinkow.js): Joanna pisze opis brzmienia do każdego odcinka, a gra lokalny ACE-Music. Karta tylko wtedy, gdy nikt inny jej nie trzyma.
-const MuzykaOdcinkow = utworzMuzykeOdcinkow({ katalog: path.join(ANTIGRAVITY_DIR, 'muzyka-odcinkow'), katalogGry: path.join(APKI_DIR, 'teoquest'), katalogMuzyki: MUSIC_DIR, muzyka: MuzykaFlash, szyna: Szyna, ffmpeg: ffmpegPath, uruchom: execFileAsync, odcinki: OdcinkiStada,
+const MuzykaOdcinkow = utworzMuzykeOdcinkow({ katalog: path.join(ANTIGRAVITY_DIR, 'muzyka-odcinkow'), katalogGry: path.join(APKI_DIR, 'teoquest'), katalogMuzyki: MUSIC_DIR, muzyka: MuzykaFlash, szyna: Szyna, ffmpeg: ffmpegPath, uruchom: execFileAsync, odcinki: OdcinkiStada, krainy: true,
     pisz: async ({ system, prompt }) => { const w = await piszModelem(TrybKatedry.modelDla(ModeleAgentow.modelZPamieci('joanna') || Mozg.modelRoli('joanna')), system, prompt, { temperatura: 0.9, json: true }); return { tekst: w.tekst, model: w.silnik }; },
     karta: async () => (await Persony.karta('joanna'))?.tresc ?? null,
     zajete: () => (NocnyBieg.trwa() || BiegSprawnosci.trwa() ? 'trwa bieg modelu' : FilmyTeoQuest.trwa() ? 'nagrywa się odcinek' : OdcinkiStada.pracuje() ? 'Stado pisze odcinek' : RadioGier.pracuje() ? 'Stado kończy utwór do radia' : null) });
