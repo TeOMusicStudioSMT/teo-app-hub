@@ -296,6 +296,7 @@ import { utworzIzbe, zamontujTrasyIzby } from './services/IzbaZgod.js';
 import { utworzWarsztat, zamontujTrasyWarsztatu } from './services/WarsztatStada.js';
 import { utworzLupyStada, zamontujTrasyLupow } from './services/LupyStada.js';
 import { utworzWyspyStada, zamontujTrasyWysp } from './services/WyspyStada.js';
+import { utworzArenyJoPuso, zamontujTrasyAren } from './services/ArenyJoPuso.js';
 import { utworzSakiewke, zamontujTrasySakiewki } from './services/SakiewkaGier.js';
 import { utworzZwiadowceDystrybucji, zamontujTrasyDystrybucji } from './services/ZwiadowcaDystrybucji.js';
 import { utworzPaczkeJoPuso, zamontujTrasyPaczki } from './services/PaczkaJoPuso.js';
@@ -16517,6 +16518,16 @@ const WyspyStada = utworzWyspyStada({ katalog: path.join(ANTIGRAVITY_DIR, 'wyspy
     zajete: () => OdcinkiStada.pracuje(),
     nagroda: (o) => nagrodaZaPrace(o), jajo: { decyzja: (o) => Jajo.decyzja(o), wiesc: (o) => Jajo.wiesc(o) } });
 zamontujTrasyWysp(app, WyspyStada); Izba.zarejestruj(WyspyStada.zrodloIzby);
+// 🏟️ Areny Stada (services/ArenyJoPuso.js): jedna arena dziennie do One Jo-Puso. Model pisze i wybiera z list, załogę i strzały układa gra, ✓ w Izbie ją otwiera.
+const ArenyJoPuso = utworzArenyJoPuso({ katalog: path.join(ANTIGRAVITY_DIR, 'areny-jo-puso'), katalogGry: process.env.ONE_JO_PUSO || path.join(APKI_DIR, 'one-jo-puso'),
+    pisz: async ({ system, prompt, model, ksztalt }) => (await piszModelem(model, system, prompt, { json: ksztalt ?? true })).tekst,
+    model: (agent) => TrybKatedry.modelDla(ModeleAgentow.modelZPamieci(agent) || modelMechanika()),
+    karta: async (agent) => (await Persony.karta(agent))?.tresc ?? null,
+    czyWyklute: async (agent) => ((await stanDlaTelefonu()).gatunki ?? []).some((g) => g.id === agent && g.wyklute),
+    zrzut: ({ zapytanie, plik }) => AppStudio.zrzutGry('one-jo-puso', { zapytanie, plik, warunek: "window.__gra?.okno === 'abordaz'", czekajMax: 90_000, czekajMs: 900 }),
+    zajete: () => OdcinkiStada.pracuje() || WyspyStada.pracuje(),
+    nagroda: (o) => nagrodaZaPrace(o), jajo: { decyzja: (o) => Jajo.decyzja(o), wiesc: (o) => Jajo.wiesc(o) } });
+zamontujTrasyAren(app, ArenyJoPuso); Izba.zarejestruj(ArenyJoPuso.zrodloIzby);
 Izba.zarejestruj(KsiegaWielowymiarowa.zrodloIzby);   // 🌌 gałęzie Żywych Ksiąg z innych Katedr — ✓/✕ także z telefonu
 Izba.zarejestruj(Jason.zrodloIzby);   // 🎛️ pakiety kampanii Jasona (utwór Suno + okładka) — ✓/✕ także z telefonu
 // 👕🔭 Zwiadowca kanałów dystrybucji (services/ZwiadowcaDystrybucji.js): POD/marketplace/sklepy twórców dla merchu Teterhii i Mini —
@@ -16561,7 +16572,7 @@ ${p.opis ?? ''}`,
         : akcja === 'odrzuc' ? SklepMini.odrzuc(id)
         : akcja === 'wznow' ? SklepMini.wznow(id, { zgodaKredyty: SKLEP_BUDZET })
         : SklepMini.przyjmij(id, { zgodaKredyty: SKLEP_BUDZET }) });
-Warsztat.startPetli(); LupyStada.startPetli(); WyspyStada.startPetli();
+Warsztat.startPetli(); LupyStada.startPetli(); WyspyStada.startPetli(); ArenyJoPuso.startPetli();
 zamontujTrasyIzby(app, Izba, { dostep: dostepStada });
 
 // ── 🎭 Aktorzy i wywiad o filmie (services/WywiadAktorow.js) ──
