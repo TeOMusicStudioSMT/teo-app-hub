@@ -115,7 +115,9 @@ export async function sprawdz() {
         catch { return { tryb: 'git', lokalna: { commit, galaz }, zdalna: null, nowsza: false, zmiany: [], uwaga: `Gałąź „${galaz}" nie śledzi żadnej gałęzi na origin — nie mam z czym porównać.` }; }
         const log = await git('log', '--format=%cs%x09%h%x09%s', `HEAD..${upstream}`);
         const zmiany = log ? log.split('\n').map((l) => { const [data, h, ...t] = l.split('\t'); return { data, ref: h, tytul: t.join('\t') }; }) : [];
-        return { tryb: 'git', lokalna: { commit, galaz, numer: lokalna?.numer ?? null }, zdalna: { commit: await git('rev-parse', '--short', upstream), galaz: upstream }, nowsza: zmiany.length > 0, zmiany };
+        const praca = await pracaLokalna(upstream);
+        return { tryb: 'git', lokalna: { commit, galaz, numer: lokalna?.numer ?? null }, zdalna: { commit: await git('rev-parse', '--short', upstream), galaz: upstream }, nowsza: zmiany.length > 0, zmiany,
+            praca: { zmienione: praca.zmienione.length, kolizje: praca.kolizje, niewypchniete: praca.niewypchniete } };
     }
     const zdalna = await wersjaZdalna();
     const nowsza = !lokalna?.numer || nowszy(zdalna.numer, lokalna.numer);
@@ -154,18 +156,41 @@ export async function zastosuj() {
     return { uruchomiono: true, tryb: s.tryb };
 }
 
+/**
+ * Niezapisana praca Suwerena wobec wersji `cel` (origin). Aktualizację blokuje TYLKO plik, który zmienia i on, i ona,
+ * i to inaczej — zmiany gdzie indziej `git pull --ff-only` zostawia w spokoju (2026-12-27: panel stał przez pliki,
+ * których aktualizacja nie ruszała albo które miały już jej treść).
+ * @returns {Promise<{ zmienione: string[], kolizje: string[], takieSame: string[], niewypchniete: number }>}
+ */
+async function pracaLokalna(cel) {
+    // -z: nazwy bez cudzysłowów i ucieczek (polskie litery w nazwach plików)
+    const nazwy = async (...a) => (await cfg.uruchom('git', a, { cwd: cfg.katalog, timeout: 60_000 })).stdout.split('\0').filter(Boolean);
+    const zmienione = await nazwy('diff', '--name-only', '-z', 'HEAD');
+    const nowe = await nazwy('ls-files', '--others', '--exclude-standard', '-z');
+    const zAktualizacji = new Set(await nazwy('diff', '--name-only', '-z', 'HEAD...' + cel));
+    const kolizje = [], takieSame = [];
+    for (const f of [...zmienione, ...nowe].filter((x) => zAktualizacji.has(x))) {
+        // hash-object --path stosuje te same filtry co git add (CRLF na Windows)
+        const [tu, tam] = await Promise.all([git('hash-object', '--path', f, '--', f).catch(() => null), git('rev-parse', '--verify', '--quiet', `${cel}:${f}`).catch(() => null)]);
+        (tu && tu === tam ? takieSame : kolizje).push(f);
+    }
+    return { zmienione, kolizje, takieSame, niewypchniete: Number(await git('rev-list', '--count', `${cel}..HEAD`)) || 0 };
+}
+
 async function zGita(z) {
     z.etap = 'sprawdzam zmiany w plikach';
-    // Bez trim(): format porcelain zaczyna linię od statusu ze spacją („ M plik") — obcięcie zjadłoby literę nazwy.
-    const brudne = (await cfg.uruchom('git', ['status', '--porcelain', '--untracked-files=no'], { cwd: cfg.katalog, timeout: 60_000 })).stdout.split('\n').filter((l) => l.trim());
-    if (brudne.length) {
-        const lista = brudne.slice(0, 8).map((l) => l.slice(3)).join(', ');
-        throw new Error(`Masz niezapisane zmiany w plikach Katedry (${lista}${brudne.length > 8 ? '…' : ''}). Zapisz je (git commit) albo odłóż (git stash) — nie nadpisuję Twojej pracy.`);
+    const praca = await pracaLokalna('@{u}');
+    if (praca.kolizje.length) {
+        const lista = praca.kolizje.slice(0, 8).join(', ');
+        throw new Error(`Masz niezapisane zmiany w plikach, które zmienia też aktualizacja (${lista}${praca.kolizje.length > 8 ? '…' : ''}). Zapisz je (git commit) albo odłóż (git stash) — nie nadpisuję Twojej pracy.`);
     }
     const przed = await git('rev-parse', 'HEAD');
     z.etap = 'git pull';
+    // Pliki, które na dysku mają JUŻ treść z aktualizacji (ktoś je tu wcześniej wgrał), git i tak uznaje za przeszkodę —
+    // dodanie do indeksu mówi mu, że to ta sama treść. Pliki na dysku się nie zmieniają.
+    if (praca.takieSame.length) await git('add', '--', ...praca.takieSame);
     try { await git('pull', '--ff-only'); }
-    catch (e) { throw new Error(`git pull --ff-only nie przeszedł (${String(e.stderr || e.message).trim().split('\n').at(-1)}) — historia się rozjechała, to decyzja dla Suwerena.`); }
+    catch (e) { if (praca.takieSame.length) await git('reset', '-q', '--', ...praca.takieSame).catch(() => {}); throw new Error(`git pull --ff-only nie przeszedł (${String(e.stderr || e.message).trim().split('\n').at(-1)}) — historia się rozjechała, to decyzja dla Suwerena.`); }
     const po = await git('rev-parse', 'HEAD');
     const pliki = (await git('diff', '--name-only', przed, po)).split('\n').filter(Boolean);
     let npm = false;

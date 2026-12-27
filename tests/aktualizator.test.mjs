@@ -157,6 +157,36 @@ test('Aktualizator (git): commity na origin → lista zmian; niezapisana praca b
     await assert.rejects(Akt.cofnij(), /cofasz gitem/);
 });
 
+test('Aktualizator (git): praca Suwerena w innych plikach i pliki z tą samą treścią NIE blokują; inna treść blokuje', async () => {
+    const env = { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' };
+    const g = (cwd, ...a) => execFileSync('git', a, { cwd, encoding: 'utf8', env }).trim();
+    const baza = tmp('akt-praca-'), origin = path.join(baza, 'origin.git'), autor = path.join(baza, 'autor'), wezel = path.join(baza, 'wezel');
+    g(baza, 'init', '-q', '--bare', '-b', 'main', origin); g(baza, 'clone', '-q', origin, autor);
+    for (const [f, t] of [['most.js', 'v1'], ['Obfitości.tsx', 'v1'], ['moje.js', 'v1']]) zapisz(autor, f, t);
+    g(autor, 'add', '.'); g(autor, 'commit', '-q', '-m', 'start'); g(autor, 'push', '-q', 'origin', 'HEAD:main');
+    g(baza, 'clone', '-q', origin, wezel);
+    zapisz(autor, 'most.js', 'v2'); zapisz(autor, 'Obfitości.tsx', 'v2'); zapisz(autor, 'nowy.js', 'nowy');
+    g(autor, 'add', '.'); g(autor, 'commit', '-q', '-m', 'v2'); g(autor, 'push', '-q', 'origin', 'HEAD:main');
+    Akt.skonfiguruj({ katalog: wezel, robocze: path.join(baza, 'robocze'), npmInstall: async () => {}, szyna: null,
+        uruchom: async (p, a, o) => ({ stdout: execFileSync(p, a, { ...o, encoding: 'utf8', env, stdio: ['ignore', 'pipe', 'pipe'] }) }) });
+
+    zapisz(wezel, 'moje.js', 'praca Suwerena');            // aktualizacja go nie rusza
+    zapisz(wezel, 'Obfitości.tsx', 'v2');                  // już ma treść z aktualizacji
+    zapisz(wezel, 'nowy.js', 'nowy');                      // nowy plik, też już z tą treścią
+    zapisz(wezel, 'most.js', 'inna poprawka');             // prawdziwa kolizja
+    assert.deepEqual((await Akt.sprawdz()).praca, { zmienione: 3, kolizje: ['most.js'], niewypchniete: 0 });
+    await Akt.zastosuj(); await czekaj(() => Akt.stan().stan !== 'trwa');
+    assert.match(Akt.stan().blad, /\(most\.js\)/, 'tylko plik, który naprawdę przeszkadza');
+    assert.equal(g(wezel, 'diff', '--cached', '--name-only'), '', 'indeks nietknięty');
+
+    g(wezel, 'checkout', '--', 'most.js');
+    await Akt.zastosuj(); await czekaj(() => Akt.stan().stan !== 'trwa');
+    assert.equal(Akt.stan().stan, 'gotowe', Akt.stan().blad);
+    assert.equal(czytaj(wezel, 'most.js'), 'v2'); assert.equal(czytaj(wezel, 'moje.js'), 'praca Suwerena');
+    g(wezel, 'commit', '-q', '-am', 'moje');
+    assert.deepEqual((await Akt.sprawdz()).praca, { zmienione: 0, kolizje: [], niewypchniete: 1 });
+});
+
 test('rozpakowanie paczki Katedry: bezpieczne jak paczki gier, bez wymogu index.html; „..” odrzucone, nic nie zapisane', async () => {
     const { spakujKatalog, rozpakujBezpiecznie } = await import('../services/PaczkiGier.js');
     const zrodlo = fs.mkdtempSync(path.join(os.tmpdir(), 'akt-zip-'));

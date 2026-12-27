@@ -9,7 +9,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 const MOST = 'http://127.0.0.1:3001';
 
 interface Zmiana { data?: string; ref?: string; tytul: string }
-interface Sprawdzenie { tryb: 'git' | 'paczka'; lokalna: any; zdalna: any; nowsza: boolean; zmiany: Zmiana[]; uwaga?: string }
+interface Sprawdzenie { tryb: 'git' | 'paczka'; lokalna: any; zdalna: any; nowsza: boolean; zmiany: Zmiana[]; uwaga?: string; praca?: { zmienione: number; kolizje: string[]; niewypchniete: number } }
 interface Stan { stan: 'brak' | 'trwa' | 'gotowe' | 'blad'; etap?: string; postep?: number | null; blad?: string | null; wynik?: any }
 
 async function zMostu<T>(sciezka: string, init?: RequestInit): Promise<T> {
@@ -93,6 +93,20 @@ export const AktualizacjaView: React.FC = () => {
 
             {spr && !spr.nowsza && !spr.uwaga && <div className="text-emerald-300">✓ Ta Katedra jest aktualna.</div>}
 
+            {/* Twoja praca na tym komputerze: co nie jest zapisane i czy przeszkadza aktualizacji */}
+            {spr?.praca && spr.praca.kolizje.length > 0 && (
+                <div className="rounded-lg border border-amber-600/50 bg-amber-950/30 px-3 py-2 text-xs text-amber-100">
+                    ⚠ Te pliki zmieniłeś Ty i zmienia je też aktualizacja — zapisz je najpierw (git commit):
+                    <span className="mt-1 block break-words font-mono">{spr.praca.kolizje.slice(0, 12).join(', ')}{spr.praca.kolizje.length > 12 ? '…' : ''}</span>
+                </div>
+            )}
+            {spr?.praca && spr.praca.kolizje.length === 0 && spr.praca.zmienione > 0 && (
+                <div className="text-xs text-slate-300">✎ Niezapisane w gicie: {spr.praca.zmienione} plików. Aktualizacji to nie przeszkadza — zostaną, jak są.</div>
+            )}
+            {spr?.praca && spr.praca.niewypchniete > 0 && (
+                <div className="text-xs text-slate-300">↑ Zapisane tylko tutaj, niewypchnięte: {spr.praca.niewypchniete} commitów.</div>
+            )}
+
             {spr?.nowsza && (
                 <div className="space-y-2">
                     <div className="font-bold text-emerald-200">✨ Jest nowsza Katedra{spr.zmiany.length ? ` — ${spr.zmiany.length} zmian` : ''}</div>
@@ -103,7 +117,7 @@ export const AktualizacjaView: React.FC = () => {
                             ))}
                         </ul>
                     )}
-                    {stan.stan !== 'trwa' && stan.stan !== 'gotowe' && (
+                    {stan.stan !== 'trwa' && stan.stan !== 'gotowe' && !spr.praca?.kolizje.length && (
                         <button onClick={zastosuj} className="rounded-lg bg-emerald-700/80 px-4 py-2 font-bold text-emerald-50 hover:bg-emerald-600">
                             🔄 Zaktualizuj Katedrę
                         </button>
