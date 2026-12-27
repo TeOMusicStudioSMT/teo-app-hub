@@ -55,6 +55,35 @@ export function spotifyZAdresu(adres) {
 }
 
 /** Sprawdza księgę silnika i robi wpis katalogu. Rzuca z powodem. */
+/**
+ * 🌌 Universa sklepu teostory.studio (Suweren 2026-12-07): „0.00G, Teterhia, Klasyka".
+ * Hierarchia półek: Universum → Album → Stacja. Album bierzemy z `book.opodysk.album`
+ * (już tam był), Universum z tabel poniżej albo z `book.universum`, gdy księga je nosi.
+ *
+ * ⚠️ Czego nie ma w żadnej tabeli, zostaje BEZ Universum — pozycja NIE znika z katalogu,
+ * po prostu nie trafia na półkę świata. Tak jest celowo: wymyślone Universum byłoby
+ * gorsze niż jego brak, bo nikt by nie wiedział, skąd się wzięło.
+ */
+export const UNIWERSA = ['0.00G', 'Teterhia', 'Klasyka'];
+export const UNIWERSUM_ALBUMU = {
+    '0.00G Christmas': '0.00G',
+    'Zero Gravity Heart (0.00G Sessions)': '0.00G',
+    'Solar Pulse': '0.00G',                       // Suweren 2026-12-07: „tak do 000g"
+};
+export const UNIWERSUM_KSIEGI = {
+    'alchemia-w-kuchni-0-00g': '0.00G',
+    'die-legende-von-0-00g': '0.00G',
+    'teterhia-das-tor-der-sieben-noten': 'Teterhia',
+};
+/** Universum księgi: jawne pole księgi → tabela albumu → tabela księgi → null. */
+export function uniwersumKsiegi(book, { album = null, id = null } = {}) {
+    const jawne = typeof book?.universum === 'string' ? book.universum.trim() : '';
+    if (UNIWERSA.includes(jawne)) return jawne;
+    if (album && UNIWERSUM_ALBUMU[album]) return UNIWERSUM_ALBUMU[album];
+    const i = id ?? idKsiegi(book?.id || book?.title);
+    return UNIWERSUM_KSIEGI[i] ?? null;
+}
+
 export function sprawdzKsiege(book, { tier = 'rental_48h', cenaEur = DOMYSLNA_CENA_EUR } = {}) {
     if (!book || typeof book !== 'object') throw new Error('Brak księgi (pole „book”).');
     const tytul = tekst(book.title, 200);
@@ -72,12 +101,19 @@ export function sprawdzKsiege(book, { tier = 'rental_48h', cenaEur = DOMYSLNA_CE
     const przeklady = przekladyKsiegi(book);
     const spotify = spotifyZAdresu(book.spotify);
     const media = (Array.isArray(book.opodysk?.media) ? book.opodysk.media : []).map((m) => (typeof m === 'string' ? m : m?.nazwa)).filter((n) => MEDIA_KSIEGI.includes(n));
+    // 🌌 Universum i Album: półki portalu grupują po nich (Universum → Album → Stacja).
+    // Wyprowadzamy je przy KAŻDYM złożeniu, bo `publikuj` przebudowuje wpis katalogu od zera —
+    // wartość dopisana do katalogu z ręki zniknęłaby przy następnej publikacji stacji.
+    const album = tekst(book.opodysk?.album, 120) || null;
+    const universum = uniwersumKsiegi(book, { album });
     return {
         ...(spotify ? { spotify } : {}),
         ...(media.length ? { opodysk: { media } } : {}),
         // 🎬 Eskapada AI (Studio Eskapad, K2c): pełny bieg w Sali Kinowej za wypożyczeniem, Short jako darmowy zwiastun
         ...(book.sourceType === 'eskapada' ? { rodzaj: 'eskapada' } : {}),
         ...(media.includes('zwiastun.mp4') ? { zwiastun: true } : {}),
+        ...(universum ? { universum } : {}),
+        ...(album ? { album } : {}),
         tytul, podtytul: tekst(book.subtitle, 200), autor: tekst(book.author, 120), stron: strony.length, tier,
         cenaEur: tier === 'demo' ? 0 : cena, bajtow,
         opis: tekst(book.description, 280) || tekst(strony.find((s) => s?.narrativeText)?.narrativeText, 280),
@@ -85,6 +121,10 @@ export function sprawdzKsiege(book, { tier = 'rental_48h', cenaEur = DOMYSLNA_CE
         kwestii: liczKwestie(book), jezyk,
         // 🎭 Opodysk (spektakl muzyczny Jasona): portal pokazuje go jako spektakl, nie „prolog”, i nie dogrywa własnego podkładu
         ...(book.sourceType === 'opodysk' ? { rodzaj: 'opodysk' } : {}),
+        // 🎭 Księga CAŁEGO albumu (`JasonOrchestrator.wydajAlbum`) niesie liczbę stacji; pojedyncza stacja nie.
+        // Portal po tym poznaje kartę albumu — inaczej spektakl albumu stanąłby na półce jako jeszcze jedna
+        // „stacja" obok swoich własnych stacji. Rozpoznawanie po przedrostku id byłoby zgadywaniem.
+        ...(Number(book.opodysk?.stacji) > 0 ? { stacjiWAlbumie: Number(book.opodysk.stacji) } : {}),
         jezyki: [...new Set([jezyk, ...Object.keys(przeklady)].filter(Boolean))],
         // tytuł, podtytuł i opis w każdym języku przekładu — karta w portalu mówi językiem strony
         przeklady: Object.fromEntries(Object.entries(przeklady).map(([j, p]) => [j, { tytul: tekst(p.title, 200) || tytul, podtytul: tekst(p.subtitle, 200), opis: tekst(p.description, 280) || tekst(p.pages?.find((s) => s?.narrativeText)?.narrativeText, 280) }])),
@@ -284,7 +324,11 @@ export function utworzWypozyczalnie({ katalog, stripe = null, adres = async () =
             const k = await czytaj(KAT, { ksiegi: [] });
             const stary = k.ksiegi.find((x) => x.id === id);
             const konto = /^acct_[A-Za-z0-9]{8,64}$/.test(String(autorKonto ?? '')) ? String(autorKonto) : (autorKonto === null ? stary?.autorKonto ?? null : null);
-            const nowy = { id, ...wpis, okladka: await okladka(id, book), pieczec: pieczec ? tekst(pieczec, 120) : null,
+            // Universum/Album wyprowadza `sprawdzKsiege`; gdy księga ich nie zdradza, zostaje to,
+            // co wpis miał wcześniej — ponowne złożenie stacji nie gubi jej miejsca na półce.
+            const nowy = { id, ...wpis, ...(wpis.universum ? {} : stary?.universum ? { universum: stary.universum } : {}),
+                ...(wpis.album ? {} : stary?.album ? { album: stary.album } : {}),
+                okladka: await okladka(id, book), pieczec: pieczec ? tekst(pieczec, 120) : null,
                 ...(konto ? { autorKonto: konto, prowizjaProc: Math.max(0, Math.min(Number(prowizjaProc) || Number(stary?.prowizjaProc) || 0, 90)) } : {}),
                 wystawiona: stary?.wystawiona ?? wystaw !== false, opublikowano: stary?.opublikowano ?? new Date(teraz()).toISOString(), zmieniono: new Date(teraz()).toISOString() };
             k.ksiegi = [nowy, ...k.ksiegi.filter((x) => x.id !== id)].slice(0, 500);
@@ -460,6 +504,11 @@ export function utworzWypozyczalnie({ katalog, stripe = null, adres = async () =
         const zrodlowy = JEZYKI_KSIAG[String(book.language ?? '').slice(0, 2)] ?? 'the source language';
         if (String(book.language ?? '').slice(0, 2) === jezyk) throw new Error('To jest język oryginału.');
         const cel = JEZYKI_KSIAG[jezyk];
+        // 🏷️ Podtytuł opodysku to linijka kredytowa z samych nazw własnych („TeO · 0.00G · 0.00G Christmas”,
+        //    „Elara · Zero Gravity Heart (0.00G Sessions)”) — wykonawca · album, nic do tłumaczenia.
+        //    Podtytuł zwykłej księgi to zajawka prozą („Przypowieść Suwerena w czterech aktach…”) i ma być przełożony.
+        //    Rozstrzyga kształt: separator ` · `. Bez tego gemma tłumaczyła nazwę albumu (Christmas → Boże Narodzenie).
+        const linijkaKredytowa = typeof book.subtitle === 'string' && book.subtitle.includes(' · ');
         const system = `You are a literary translator of illustrated audio storybooks. Translate from ${zrodlowy} into ${cel}. Keep the meaning, tone, rhythm and warmth; write natural, publishable ${cel} prose, never word-by-word. Keep proper names unchanged (Teterhia, TeOgochi, 0.00G, Katedra OtakOS, Iskra, Echo, Mira and other character names). Use the quotation marks customary in ${cel}. Answer ONLY with a JSON object with exactly the same keys; "lines" must have exactly the same number of items in the same order.`;
         return wTle(id, `przekład ${jezyk}`, async (praca) => {
             const kawalki = (book.pages ?? []).map(stronaDoPrzekladu);
@@ -468,7 +517,7 @@ export function utworzWypozyczalnie({ katalog, stripe = null, adres = async () =
             let glowa = { chapterTitle: '', imageCaption: '' };
             for (let proba = 0; proba < 2 && !glowa.chapterTitle; proba++) {
                 try {
-                    const z = { chapterTitle: book.title ?? '', imageCaption: book.subtitle ?? '', narrativeText: '', lines: [] };
+                    const z = { chapterTitle: book.title ?? '', imageCaption: linijkaKredytowa ? '' : (book.subtitle ?? ''), narrativeText: '', lines: [] };
                     const o = await pisz(system, JSON.stringify(z));
                     const d = typeof o === 'string' ? JSON.parse(/\{[\s\S]*\}/.exec(o.replace(/<think>[\s\S]*?<\/think>/g, ''))?.[0] ?? 'null') : o;
                     glowa = sprawdzPrzekladStrony(z, { ...d, lines: [] });
@@ -488,7 +537,7 @@ export function utworzWypozyczalnie({ katalog, stripe = null, adres = async () =
             }
             const opisPrzekl = await przelozOpisKarty(book.description, jezyk);
             await zapiszKsiege(id, async (b) => ({ ...b, translations: { ...(b.translations ?? {}), [jezyk]: {
-                ...(opisPrzekl ? { description: opisPrzekl } : {}), title: glowa.chapterTitle || b.title, subtitle: glowa.imageCaption, przelozono: new Date(teraz()).toISOString(), automatycznie: true, zrodloHash: skrotZrodla(b),
+                ...(opisPrzekl ? { description: opisPrzekl } : {}), title: glowa.chapterTitle || b.title, subtitle: linijkaKredytowa ? (b.subtitle ?? '') : glowa.imageCaption, przelozono: new Date(teraz()).toISOString(), automatycznie: true, zrodloHash: skrotZrodla(b),
                 pages: strony.map((s) => ({ chapterTitle: s.chapterTitle, imageCaption: s.imageCaption, narrativeText: s.narrativeText, dialogueLines: s.lines.map((text) => ({ text })) })),
             } } }));
         });

@@ -279,3 +279,38 @@ test('🎬 film spektaklu i teledysk stoją obok siebie w jednej księdze', asyn
         await fs.rm(tmp, { recursive: true, force: true });
     }
 });
+
+// 🏷️ 2026-12-04 (Suweren: „przywróć 0.00G Christmas w napisach PL i DE”): podtytuł opodysku to linijka
+// kredytowa z samych nazw własnych — gemma tłumaczyła z niej nazwę albumu („0.00G Christmas” → „Boże
+// Narodzenie 0.00G”). Podtytuł zwykłej księgi to zajawka prozą i dalej ma być przekładany.
+test('🏷️ linijka kredytowa opodysku zostaje w oryginale, zajawka zwykłej księgi nadal tłumaczona', async () => {
+    const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'teostory-kred-'));
+    const prosby = [];
+    const pisz = async (_s, prompt) => {
+        prosby.push(JSON.parse(prompt.split('\n\n')[0]));
+        const k = prosby[prosby.length - 1];
+        const pl = (t) => (t ? `PL ${t}` : '');
+        return JSON.stringify({ chapterTitle: pl(k.chapterTitle), imageCaption: pl(k.imageCaption), narrativeText: pl(k.narrativeText), lines: k.lines.map((l) => `PL ${l}`) });
+    };
+    const W = utworzWypozyczalnie({ katalog: tmp, pisz });
+    const strona = { chapterTitle: 'Akt 1', narrativeText: 'A single line of footprints.', dialogueLines: [] };
+
+    // opodysk: „TeO · 0.00G · 0.00G Christmas”
+    await W.publikuj({ book: { id: 'opo', title: 'The Simple Light', subtitle: 'TeO · 0.00G · 0.00G Christmas', language: 'en', pages: [strona] }, rentalTier: 'demo' });
+    await W.przeloz('opo', 'pl');
+    assert.equal((await czekaj(W, 'opo')).stan, 'gotowe');
+    const opo = (await W.czytaj('opo')).ksiega;
+    assert.equal(opo.translations.pl.subtitle, 'TeO · 0.00G · 0.00G Christmas', 'nazwa albumu nietknięta');
+    assert.equal(opo.translations.pl.title, 'PL The Simple Light', 'tytuł nadal przekładany');
+    assert.ok(prosby.every((k) => k.imageCaption === ''), 'linijka kredytowa nie jedzie do modelu');
+    // katalog bierze podtytuł z księgi — karta w portalu też ma oryginał
+    assert.equal((await W.katalogPubliczny()).find((x) => x.id === 'opo').przeklady.pl.podtytul, 'TeO · 0.00G · 0.00G Christmas');
+
+    // zwykła księga: zajawka prozą
+    prosby.length = 0;
+    await W.publikuj({ book: { id: 'zwykla', title: 'Alchemy', subtitle: 'A parable in four acts', language: 'en', pages: [strona] }, rentalTier: 'demo' });
+    await W.przeloz('zwykla', 'pl');
+    assert.equal((await czekaj(W, 'zwykla')).stan, 'gotowe');
+    assert.equal((await W.czytaj('zwykla')).ksiega.translations.pl.subtitle, 'PL A parable in four acts', 'zajawka dalej przekładana');
+    assert.ok(prosby.some((k) => k.imageCaption === 'A parable in four acts'), 'zajawka jedzie do modelu');
+});
