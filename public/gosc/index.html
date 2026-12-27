@@ -123,12 +123,65 @@
     } catch (e) { console.warn('[gosc] enumerateDevices:', e); }
   }
 
+  /** Czy weszliśmy bez dźwięku, bo mikrofon był zajęty. */
+  let bezDzwieku = false;
+
+  /**
+   * Czy Suweren CHCE nadawać. To nie to samo co „gniazdo jest otwarte":
+   * telefon potrafi stracić łącze na sekundę (Wi-Fi przeskakuje, ekran mrugnie),
+   * a wtedy mamy wrócić sami, zamiast kazać mu klikać NADAWAJ od nowa.
+   */
+  let chceNadawac = false;
+  let ponowienie = null;
+  let ileProb = 0;
+
+  /**
+   * ⚠️ WYGASZACZ EKRANU ZABIJA TRANSMISJĘ. Android usypia kartę razem z ekranem,
+   * ścieżka kamery zamiera i studio traci obraz (Suweren 2026-11-28).
+   * Wake Lock trzyma ekran, dopóki telefon jest okiem studia — i jest zwalniany
+   * w `stop()`, żeby nie palić baterii po zejściu z anteny.
+   */
+  let blokadaEkranu = null;
+  async function trzymajEkran() {
+    try {
+      if (!('wakeLock' in navigator) || blokadaEkranu) return;
+      blokadaEkranu = await navigator.wakeLock.request('screen');
+      blokadaEkranu.addEventListener('release', () => { blokadaEkranu = null; });
+    } catch (e) {
+      // Starsza przeglądarka albo odmowa — mówimy w konsoli, transmisji nie psujemy.
+      console.warn('[gosc] wakeLock:', e.message);
+    }
+  }
+  function pusćEkran() {
+    try { blokadaEkranu?.release(); } catch {}
+    blokadaEkranu = null;
+  }
+  // Powrót do karty po schowaniu jej w tło zwalnia Wake Lock — bierzemy go znowu.
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && chceNadawac) void trzymajEkran();
+  });
+
   async function wezObraz() {
     const deviceId = $('kamery').value;
     const video = deviceId
       ? { deviceId: { exact: deviceId }, width: { ideal: 1920 }, height: { ideal: 1080 } }
       : { facingMode: tylnaKamera ? 'environment' : 'user', width: { ideal: 1920 }, height: { ideal: 1080 } };
-    strumien = await navigator.mediaDevices.getUserMedia({ video, audio: true });
+    bezDzwieku = false;
+    try {
+      strumien = await navigator.mediaDevices.getUserMedia({ video, audio: true });
+    } catch (e) {
+      // ⚠️ „Could not start audio source" (NotReadableError) — mikrofon telefonu
+      // trzyma INNA aplikacja: rozmowa, dyktafon, asystent, inna karta. Kamera
+      // bywa wtedy wolna, więc zamiast odbijać Suwerena z kwitkiem wchodzimy
+      // z samym obrazem i mówimy o tym WPROST. Dźwięk podcastu i tak miksuje
+      // Katedra ze swojego mikrofonu — telefon jest przede wszystkim okiem.
+      //
+      // Odmowy zgody (NotAllowedError) NIE obchodzimy: zgoda dotyczy obu
+      // urządzeń naraz, więc druga próba tylko znów zapytałaby o to samo.
+      if (e.name === 'NotAllowedError' || e.name === 'SecurityError') throw e;
+      strumien = await navigator.mediaDevices.getUserMedia({ video, audio: false });
+      bezDzwieku = true;
+    }
     $('podglad').srcObject = strumien;
     await wypelnijKamery();          // po zgodzie etykiety wreszcie mają nazwy
     return strumien;
@@ -144,6 +197,9 @@
     if (!pokoj) { powiedz('Wpisz kod pokoju ze studia.', 'zle'); return; }
     const nazwa = $('nazwa').value.trim() || 'telefon';
 
+    chceNadawac = true;
+    ileProb = 0;
+    void trzymajEkran();
     $('start').disabled = true;
     powiedz('Proszę o kamerę…');
 
@@ -152,15 +208,41 @@
       powiedz('<b>Nie dostałem kamery.</b><br>' + (e.name === 'NotAllowedError'
         ? 'Odmówiłeś dostępu albo przeglądarka go zablokowała — sprawdź kłódkę przy adresie.'
         : e.message), 'zle');
+      chceNadawac = false;
+      pusćEkran();
       $('start').disabled = false; return;
     }
 
-    powiedz('Łączę ze studiem…');
+    powiedz(bezDzwieku
+      ? 'Łączę ze studiem — <b>bez dźwięku</b> (mikrofon zajęty przez inną aplikację).'
+      : 'Łączę ze studiem…');
+    polaczSygnalizacje(pokoj, nazwa);
+    $('stop').disabled = false;
+  }
+
+  /**
+   * Otwiera kanał sygnalizacji i SAM wraca, gdy padnie — dopóki Suweren
+   * nie naciśnie STOP. Odstęp rośnie (2, 4, 8… do 15 s), żeby telefon bez
+   * zasięgu nie młócił łącza w kółko.
+   */
+  function polaczSygnalizacje(pokoj, nazwa) {
+    if (ponowienie) { clearTimeout(ponowienie); ponowienie = null; }
     ws = new WebSocket(adresSygnalizacji(pokoj, nazwa));
 
-    ws.onopen = () => powiedz('Jestem w pokoju <b>' + pokoj + '</b>. Czekam na studio…');
+    ws.onopen = () => {
+      ileProb = 0;
+      powiedz('Jestem w pokoju <b>' + pokoj + '</b>. Czekam na studio…');
+    };
     ws.onerror = () => powiedz('Nie mogę się połączyć z Katedrą — czy Most stoi?', 'zle');
-    ws.onclose = () => { if (pc) powiedz('Połączenie zerwane.', 'zle'); $('start').disabled = false; };
+
+    ws.onclose = () => {
+      zamknijPc();
+      if (!chceNadawac) { $('start').disabled = false; return; }
+      ileProb += 1;
+      const za = Math.min(2000 * 2 ** (ileProb - 1), 15000);
+      powiedz('Łącze padło — wracam za ' + Math.round(za / 1000) + ' s (próba ' + ileProb + ').', 'zle');
+      ponowienie = setTimeout(() => polaczSygnalizacje(pokoj, nazwa), za);
+    };
 
     ws.onmessage = async (ev) => {
       let m; try { m = JSON.parse(ev.data); } catch { return; }
@@ -172,8 +254,6 @@
       if (m.typ === 'studio-zniklo') { powiedz('Studio wyszło z pokoju. Czekam na powrót.', 'zle'); zamknijPc(); }
       if (m.typ === 'sygnal') await odbierzSygnal(m.dane);
     };
-
-    $('stop').disabled = false;
   }
 
   async function zacznijPolaczenie() {
@@ -187,7 +267,8 @@
     pc.onicecandidate = (e) => { if (e.candidate) sygnal({ ice: e.candidate }); };
     pc.onconnectionstatechange = () => {
       const s = pc.connectionState;
-      if (s === 'connected') powiedz('<span class="kropka" style="background:#10b981"></span><b>NA ANTENIE</b> — studio widzi obraz.', 'ok');
+      if (s === 'connected') powiedz('<span class="kropka" style="background:#10b981"></span><b>NA ANTENIE</b> — studio widzi obraz.'
+        + (bezDzwieku ? '<br>Bez dźwięku — mikrofon telefonu był zajęty. Zamknij aplikację, która go trzyma, i naciśnij NADAWAJ jeszcze raz.' : ''), 'ok');
       if (s === 'failed')    powiedz('Połączenie nie doszło do skutku. Czy oba urządzenia są w tym samym Wi-Fi?', 'zle');
       if (s === 'disconnected') powiedz('Studio się rozłączyło.', 'zle');
     };
@@ -216,6 +297,9 @@
   function zamknijPc() { if (pc) { try { pc.close(); } catch {} pc = null; } }
 
   function stop() {
+    chceNadawac = false;
+    if (ponowienie) { clearTimeout(ponowienie); ponowienie = null; }
+    pusćEkran();
     zamknijPc();
     if (ws) { try { ws.close(); } catch {} ws = null; }
     if (strumien) { strumien.getTracks().forEach(t => t.stop()); strumien = null; }

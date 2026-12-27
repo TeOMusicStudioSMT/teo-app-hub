@@ -166,7 +166,6 @@ import ImpresarioService     from './services/ImpresarioService.js';
 import TostService           from './services/TostService.js';
 import LaundryService        from './services/LaundryService.js';
 import VaultService          from './services/VaultService.js';
-import { utworzSilnikiTowarzysza, zamontujTrasySilnikowTowarzysza, SILNIKI_CHMURY } from './services/SilnikiTowarzysza.js';
 import QuantumForgeService from './services/QuantumForgeService.js';
 import ProfileScoutService   from './services/ProfileScoutService.js';
 import {
@@ -260,7 +259,8 @@ import { utworzSchowekOpisow, zamontujTrasyOpisu } from './services/OpisNaTelefo
 import { utworzPrintful, zamontujTrasyPrintful } from './services/PrintfulSync.js';
 import * as Stado from './services/Stado.js';
 import * as AppStudio from './services/AppStudio.js';
-import { utworzKluczeMostu, utworzListyModeli } from './services/ModeleChmury.js';
+import { utworzKluczeMostu, utworzListyModeli, GEMINI_LEKKI, GEMINI_CIEZKI } from './services/ModeleChmury.js';
+import { utworzSilnikiTowarzysza, zamontujTrasySilnikowTowarzysza, SILNIKI_CHMURY } from './services/SilnikiTowarzysza.js';
 import { utworzMapeAgi, stanZSilnikow } from './services/MapaAgi.js';
 import * as Persony from './services/Persony.js';
 import * as Gdd from './services/Gdd.js';
@@ -316,6 +316,7 @@ import { utworzPokojZBiegu, zamontujTrasyPokojuZBiegu } from './services/PokojZB
 import { utworzPostacie } from './services/PostacieBudowniczego.js';
 import { utworzStadoSwiatow, zamontujTrasyStada } from './services/StadoSwiatow.js';
 import { utworzSlowoSculty, zamontujTrasySlowa } from './services/SlowoSculty.js';
+import { utworzPamiecOrba, zamontujTrasyPamieciOrba } from './services/PamiecOrba.js';
 import { utworzJam, zamontujTrasyJamu } from './services/JamZJoanna.js';
 import { utworzPadyJamu, zamontujTrasyPadow } from './services/PadyJamu.js';
 import { utworzAranz, zamontujTrasyAranzu } from './services/AranzJoanny.js';
@@ -360,8 +361,15 @@ import {
     attachStudioRelay,
     getStudioStatus,
     saveRtmpConfig,
+    readKanaly,
+    zapiszKanal,
+    usunKanal,
+    kanalyDlaUI,
+    PRESETY_RTMP,
+    MAX_KANALOW,
     RECORDINGS_DIR,
 } from './services/StudioRelayService.js';
+import PilotStudia from './services/PilotStudiaService.js';
 import { attachGoscStudio, stanPokoi } from './services/GoscStudioService.js';
 import {
     ZNANE_TOKENY, PLATFORMA_CG, saldaTokenow, cenyTokenow, cenyPoId,
@@ -1758,7 +1766,7 @@ app.post('/api/gemini', async (req, res) => {
     // 🛡️ Samoczyszczenie VRAM przed alokacją kontekstu modelu
     executeTacosGuard();
 
-    const { messages, system, model = 'gemini-2.5-flash', apiKey: reqApiKey, agent } = req.body;
+    const { messages, system, model = 'gemini-4-neon', apiKey: reqApiKey, agent } = req.body;
     if (!messages?.length) return res.status(400).json({ error: 'Brak messages' });
 
     const apiKey = await getGeminiKey(reqApiKey);
@@ -1803,7 +1811,7 @@ app.post('/api/gemini', async (req, res) => {
             generationConfig: { maxOutputTokens: 8192, temperature: 0.7 },
         };
 
-        const geminiModel = model || 'gemini-2.5-flash';
+        const geminiModel = model || 'gemini-4-neon';
         const url = `https://generativelanguage.googleapis.com/v1beta/models/${geminiModel}:streamGenerateContent?key=${apiKey}&alt=sse`;
 
         console.log(`[Wiesio-Gemini] 🔵 ${geminiModel} → streaming...`);
@@ -3431,7 +3439,7 @@ ODPOWIEDZ TYLKO BLOKIEM KODU tsx. Żadnego tekstu przed ani po.`;
                 if (!resp.ok) return res.status(500).json({ success: false, message: data?.error?.message || 'Błąd API Anthropic' });
                 raw = data.content?.[0]?.text || '';
             } else {
-                const model = String(aiModel || '').replace(/^gemini:/, '') || (await listyModeliChmury('gemini', kluczG)).modele[0]?.model || 'gemini-2.5-pro';
+                const model = String(aiModel || '').replace(/^gemini:/, '') || (await listyModeliChmury('gemini', kluczG)).modele[0]?.model || 'gemini-4-carbon';
                 const resp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json', 'x-goog-api-key': kluczG },
@@ -9635,14 +9643,6 @@ const Rozliczenia = utworzRozliczenia({
         saldo: async (w) => (await loadGrvLedger()).nodes[w]?.grv ?? 0,
     },
 });
-zamontujTrasyGier(app, { rozliczenia: Rozliczenia, paczki: PaczkiGier, nick: async () => (await Wizytowka.profil()).nick || null, wczytajRynek: loadMarket, zapiszRynek: saveMarket,
-    // postać Katedry też w wersji lekkiej dla telefonu gościa (/wizytowka/postac.glb?lekki=1)
-    poUdostepnieniu: async () => {
-        const ruchy = Object.keys((await PostacKatedry.publiczna().catch(() => null))?.ruchy ?? {});
-        for (const r of [null, ...ruchy]) await PaczkiGier.odchudzPlik(PostacKatedry.plik(r));
-    } });
-// 💳 Stripe (services/Stripe.js): klucz tylko ze Skarbca 0.00G (usługa `stripe`, pole `secret_key`), czytany przy każdym
-// użyciu. 🐾🛒 Sklep Mini (services/SklepMini.js): plan zasobów Mini, 3 propozycje dnia od stada, produkcja przyjętej
 // 🛒 Sklep Pokojów (services/SklepPokojow.js, Opcja B): pokoje graczy Światów Katedry za GRV — karta podpisana przez twórcę,
 // katalog u Katedry-wydawcy (`OTAKOS_WYDAWCA_POKOJOW`, prowizja `OTAKOS_PROWIZJA_POKOJOW` %), dwa przelewy (prowizja + cena)
 // tymi samymi Rozliczeniami Katedr, tylko z własnym plikiem i trasą `/wizytowka/pokoj/<id>/platnosc`.
@@ -9680,6 +9680,14 @@ zamontujTrasySklepuPokojow(app, { sklep: SklepPokojow, rozliczenia: RozliczeniaP
 // _OtakOs_Wymiar/eskapady/<id>/ dla Zebra Studio (komentarz, R2), auto-montażu i Impresariatu (R3). Tylko przy maszynie.
 const Eskapady = utworzEskapady({ katalog: ANTIGRAVITY_DIR, szyna: Szyna });
 zamontujTrasyEskapad(app, Eskapady);
+zamontujTrasyGier(app, { rozliczenia: Rozliczenia, paczki: PaczkiGier, nick: async () => (await Wizytowka.profil()).nick || null, wczytajRynek: loadMarket, zapiszRynek: saveMarket,
+    // postać Katedry też w wersji lekkiej dla telefonu gościa (/wizytowka/postac.glb?lekki=1)
+    poUdostepnieniu: async () => {
+        const ruchy = Object.keys((await PostacKatedry.publiczna().catch(() => null))?.ruchy ?? {});
+        for (const r of [null, ...ruchy]) await PaczkiGier.odchudzPlik(PostacKatedry.plik(r));
+    } });
+// 💳 Stripe (services/Stripe.js): klucz tylko ze Skarbca 0.00G (usługa `stripe`, pole `secret_key`), czytany przy każdym
+// użyciu. 🐾🛒 Sklep Mini (services/SklepMini.js): plan zasobów Mini, 3 propozycje dnia od stada, produkcja przyjętej
 // (TRELLIS → Meshy Image-to-3D → rig + akcje → 3 obrazy wariantów → pakiet), sprzedaż przez Stripe Checkout na tunelu.
 const GRA_SKLEPU = process.env.OTAKOS_SKLEP_GRA || 'teterhia-wieczna-saga';   // Bestiariusz tej gry daje rzadkości Mini
 const Stripe = utworzStripe({ klucz: () => sekretPrzewodu('stripe', 'secret_key'), katalog: ANTIGRAVITY_DIR });
@@ -14366,6 +14374,110 @@ app.post('/api/studio/rtmp-key', async (req, res) => {
     }
 });
 
+// ─── 📡 MULTISTREAM ─ kanały nadawania ─────────────────────────────────
+// Jedno kodowanie, wiele celów (ffmpeg `tee`). Klucze NIGDY nie wracają jawnie —
+// front dostaje `kluczMaska`. Odczyt wolno też sparowanemu telefonowi (Straż:
+// WZOR_PILOTA_DLA_SPAROWANYCH); zapis klucza zostaje przy maszynie Suwerena.
+
+app.get('/api/studio/kanaly', async (req, res) => {
+    if (!await dostepStada(req, res)) return;   // z telefonu tylko sparowanego; klucze i tak wychodzą jako maski
+    try {
+        res.json({
+            success:    true,
+            kanaly:     kanalyDlaUI(await readKanaly()),
+            presety:    PRESETY_RTMP,
+            maxKanalow: MAX_KANALOW,
+        });
+    } catch (err) {
+        res.status(500).json({ success: false, message: err.message });
+    }
+});
+
+/**
+ * POST /api/studio/kanaly — dopisanie albo poprawka kanału.
+ * Pole `klucz` POMINIĘTE = zostaw stary (UI widzi tylko maskę, więc odsyłając
+ * formularz nie ma czym nadpisać sekretu).
+ */
+app.post('/api/studio/kanaly', async (req, res) => {
+    const { id, nazwa, url, klucz, wlaczony } = req.body ?? {};
+    try {
+        const lista = await zapiszKanal({ id, nazwa, url, klucz, wlaczony });
+        res.json({ success: true, kanaly: kanalyDlaUI(lista), status: await getStudioStatus() });
+    } catch (err) {
+        res.status(400).json({ success: false, message: err.message });
+    }
+});
+
+app.delete('/api/studio/kanaly/:id', async (req, res) => {
+    try {
+        const lista = await usunKanal(req.params.id);
+        res.json({ success: true, kanaly: kanalyDlaUI(lista), status: await getStudioStatus() });
+    } catch (err) {
+        res.status(404).json({ success: false, message: err.message });
+    }
+});
+
+// ─── 🎛️ PILOT STUDIA ─ sterowanie z telefonu (StoL) ───────────────────────
+// Most NIE nadaje i nie nagrywa sam — miks powstaje w przeglądarce Katedry.
+// Te trasy tylko przenoszą polecenie tam i meldunek z powrotem.
+
+/** GET /api/studio/pilot/strumien — przeglądarka Katedry odbiera polecenia (SSE). Tylko maszyna. */
+app.get('/api/studio/pilot/strumien', (req, res) => {
+    PilotStudia.podlacz(req, res);
+});
+
+/** POST /api/studio/pilot/stan — meldunek z przeglądarki: co naprawdę leci. Tylko maszyna. */
+app.post('/api/studio/pilot/stan', (req, res) => {
+    res.json({ success: true, stan: PilotStudia.przyjmijStan(req.body ?? {}) });
+});
+
+/** GET /api/studio/stan — prawda dla telefonu (maszyna bez tokenu, telefon z tokenem parowania). */
+app.get('/api/studio/stan', async (req, res) => {
+    const dostep = await dostepStada(req, res);
+    if (!dostep) return;
+    try {
+        const pilot = PilotStudia.stanPilota();
+        // 📱 Pokój gościa: telefon wchodzi jako kamera pod `<tunel>/gosc/?pokoj=KOD`.
+        // Kod BIERZEMY Z MOSTU, nie z przeglądarki — most widzi, które pokoje mają
+        // realnie objęte studio, więc nie podsuniemy telefonowi pokoju-widma.
+        const pokoj = stanPokoi().find((p) => p.studioObecne) ?? null;
+        res.json({
+            success: true,
+            ...pilot,
+            pokoj:   pokoj ? { kod: pokoj.kod, goscie: pokoj.goscie.length } : null,
+            // Kanały i ffmpeg czyta się z dysku — to wiadomo niezależnie od przeglądarki.
+            kanaly:  kanalyDlaUI(await readKanaly()),
+            ffmpeg:  (await getStudioStatus()).ffmpeg,
+        });
+    } catch (err) {
+        res.status(500).json({ success: false, message: err.message });
+    }
+});
+
+/**
+ * POST /api/studio/pilot — polecenie z telefonu albo z maszyny.
+ * 409, gdy żadna przeglądarka Katedry nie słucha: lepiej powiedzieć „otwórz Katedrę"
+ * niż pokazać na telefonie zielony przycisk, za którym nic nie stoi.
+ */
+app.post('/api/studio/pilot', async (req, res) => {
+    const dostep = await dostepStada(req, res);
+    if (!dostep) return;
+
+    const sprawdzone = PilotStudia.sprawdzPolecenie(req.body ?? {});
+    if (!sprawdzone.ok) return res.status(400).json({ success: false, message: sprawdzone.blad });
+
+    if (PilotStudia.sluchaczy() === 0) {
+        return res.status(409).json({
+            success:       false,
+            katedraSlucha: false,
+            message:       'Katedra nie słucha — otwórz w niej Hub i zakładkę Wideopodcast 1/1. Miks powstaje w tej karcie.',
+        });
+    }
+
+    const doszlo = PilotStudia.rozeslij({ ...sprawdzone.polecenie, od: dostep.urzadzenie ?? 'maszyna' });
+    res.json({ success: true, katedraSlucha: true, doszlo, polecenie: sprawdzone.polecenie });
+});
+
 /**
  * GET /api/studio/pokoje — kto realnie wisi na kanale gości.
  * Panel pokazuje własny stan z przeglądarki; to jest widok od strony MOSTU,
@@ -16420,6 +16532,10 @@ Izba.zarejestruj(ZwiadowcaDystrybucji.zrodloIzby);
 // dopiero ✓ Suwerena w Izbie zgód. Gry nie ma pod ręką? Brama odmawia, zamiast przepuszczać na oko.
 const PaczkaJoPuso = utworzPaczkeJoPuso({ plik: path.join(ANTIGRAVITY_DIR, 'jo-puso', 'wnioski.json') });
 zamontujTrasyPaczki(app, PaczkaJoPuso);
+
+// 🔮🧠 Pamięć Gościa ORBA — krótka historia rozmowy i ustalenia, jawnie na dysku.
+const PamiecOrba = utworzPamiecOrba({ plik: path.join(ANTIGRAVITY_DIR, 'orb', 'pamiec.json') });
+zamontujTrasyPamieciOrba(app, PamiecOrba);
 Izba.zarejestruj(PaczkaJoPuso.zrodloIzby);
 // 📚🏛️ Zgłoszenia ksiąg innych Katedr do teostory.studio — ✓ = wpis w katalogu (bez kosztu, więc także z telefonu).
 Izba.zarejestruj({ id: 'teostory', emoji: '📚', nazwa: 'Wydawnictwo teostory.studio', czekajace: () => FederacjaKsiag.czekajace(),
@@ -16582,7 +16698,15 @@ async function zwiadClaude(prompt, ka) {
 }
 /** Zwiad przez Gemini (narzędzie google_search) — tekst i źródła z groundingu. */
 async function zwiadGemini(prompt, kg) {
-    const model = process.env.OTAKOS_GOL_DNIA_MODEL_GEMINI || (await listyModeliChmury('gemini', kg)).modele.find((m) => /flash/.test(m.model))?.model || 'gemini-2.5-flash';
+    // ⚠️ Dawniej szukało tu modelu po słowie „flash" — od rodziny PIERWIASTKÓW
+    // (gemini-4-neon/carbon) takie szukanie NIE TRAFIA W NIC i zwiad leciał
+    // na wpisany na sztywno, wycofany model. Teraz: lekki z listy konta,
+    // a gdy go nie ma — pierwszy jaki jest, i dopiero na końcu stała.
+    const zKonta = (await listyModeliChmury('gemini', kg)).modele;
+    const model = process.env.OTAKOS_GOL_DNIA_MODEL_GEMINI
+        || zKonta.find((m) => m.model === GEMINI_LEKKI)?.model
+        || zKonta[0]?.model
+        || GEMINI_LEKKI;
     const zapytaj = async (tekst) => {
         const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
             method: 'POST', signal: AbortSignal.timeout(180_000), headers: { 'Content-Type': 'application/json', 'x-goog-api-key': kg },
@@ -16883,6 +17007,38 @@ const ZebrraTaniec = utworzZebrraTaniec({
     szyna: Szyna,
 });
 zamontujTrasyZebrraTanca(app, ZebrraTaniec, { raw: express.raw });
+// 🦓🎬 Studio Eskapad AI, R2 (services/EskapadyZebra.js): prowadzący Studia Zebrra komentują eskapadę z events.json
+// (głosy stada), montaż z bloków → 16:9 i 9:16 w katalogu montaży `eskapady-ai`. Straż: prefiks /api/eskapady.
+const EskapadyZebra = utworzEskapadyZebry({
+    wpisAI: (id) => KsiegaAI.wpisEskapady(id),   // 📜 ostatnia karta Żywej Księgi (KsiegaAI powstaje niżej — wołane dopiero przy wystawianiu)
+    eskapady: Eskapady,
+    katalogMontazy: (projekt) => Montazownia.katalogMontazy(ANTIGRAVITY_DIR, projekt),
+    chat: (model, system, user) => piszModelem(model, system, user),
+    modelDla: (id) => ModeleAgentow.modelDla(id),
+    mow: async ({ tekst, glos, jezyk }) => Wywiady.mowa({ tekst: tekstDoMowy(tekst), glos: await GlosyStada.glos(glos).catch(() => null), jezyk }),
+    // 📺 K2b: pełne nagranie → publikacja stada (✓ w Izbie → Impresariat, niepubliczny)
+    publikuj: (z) => PublikacjeYT.przygotuj(z),
+    stanPublikacji: async (pid) => (await PublikacjeYT.wszystkie()).find((x) => x.id === pid) ?? null,
+    // 🎟️ K2c: eskapada jako pozycja Wypożyczalni teostory.studio (Sala Kinowa + darmowy zwiastun)
+    wypozyczalnia: Wypozyczalnia,
+    ffmpeg: ffmpegPath,
+    szyna: Szyna,
+});
+zamontujTrasyEskapadZebry(app, EskapadyZebra);
+// ⚡ vork (services/NakladkiVork.js): dymki „co AI mówiło” z events.json na nagraniu eskapady + belka na żywo (PNG / MOV / WebM z alfą)
+// pod OBS i TeO Story Studio. vork z _OtakOs_AI/vork (OTAKOS_VORK); brak = trasy mówią to wprost. Straż: /api/vork, /api/eskapady — maszyna.
+const NakladkiVork = utworzNakladkiVork({
+    vork: znajdzVork(),
+    katalog: path.join(ANTIGRAVITY_DIR, 'vork'),
+    ffmpeg: ffmpegPath,
+    eskapady: Eskapady,
+    nakladka: nakladkaEskapady,
+    przesuniecie: przesunieciePelnego,
+    katalogMontazy: (projekt) => Montazownia.katalogMontazy(ANTIGRAVITY_DIR, projekt),
+    kolory: Object.fromEntries(Object.entries(NARRATORZY_GOLA).map(([k, v]) => [k, v.kolor])),
+    szyna: Szyna,
+});
+zamontujTrasyNakladekVork(app, NakladkiVork);
 
 // ── 🦎 Mame Leon Show (services/MameLeonShow.js) — nocny talk-show: kameleon-gospodarz, goście na kanapie (TeOgochi, bryły) ──
 const MameLeon = utworzMameLeon({
@@ -17006,38 +17162,6 @@ const BazaWiedzy = utworzBazeWiedzy({
 });
 zamontujTrasyBazyWiedzy(app, BazaWiedzy, {
     modele: async () => {
-// 🦓🎬 Studio Eskapad AI, R2 (services/EskapadyZebra.js): prowadzący Studia Zebrra komentują eskapadę z events.json
-// (głosy stada), montaż z bloków → 16:9 i 9:16 w katalogu montaży `eskapady-ai`. Straż: prefiks /api/eskapady.
-const EskapadyZebra = utworzEskapadyZebry({
-    wpisAI: (id) => KsiegaAI.wpisEskapady(id),   // 📜 ostatnia karta Żywej Księgi (KsiegaAI powstaje niżej — wołane dopiero przy wystawianiu)
-    eskapady: Eskapady,
-    katalogMontazy: (projekt) => Montazownia.katalogMontazy(ANTIGRAVITY_DIR, projekt),
-    chat: (model, system, user) => piszModelem(model, system, user),
-    modelDla: (id) => ModeleAgentow.modelDla(id),
-    mow: async ({ tekst, glos, jezyk }) => Wywiady.mowa({ tekst: tekstDoMowy(tekst), glos: await GlosyStada.glos(glos).catch(() => null), jezyk }),
-    // 📺 K2b: pełne nagranie → publikacja stada (✓ w Izbie → Impresariat, niepubliczny)
-    publikuj: (z) => PublikacjeYT.przygotuj(z),
-    stanPublikacji: async (pid) => (await PublikacjeYT.wszystkie()).find((x) => x.id === pid) ?? null,
-    // 🎟️ K2c: eskapada jako pozycja Wypożyczalni teostory.studio (Sala Kinowa + darmowy zwiastun)
-    wypozyczalnia: Wypozyczalnia,
-    ffmpeg: ffmpegPath,
-    szyna: Szyna,
-});
-zamontujTrasyEskapadZebry(app, EskapadyZebra);
-// ⚡ vork (services/NakladkiVork.js): dymki „co AI mówiło” z events.json na nagraniu eskapady + belka na żywo (PNG / MOV / WebM z alfą)
-// pod OBS i TeO Story Studio. vork z _OtakOs_AI/vork (OTAKOS_VORK); brak = trasy mówią to wprost. Straż: /api/vork, /api/eskapady — maszyna.
-const NakladkiVork = utworzNakladkiVork({
-    vork: znajdzVork(),
-    katalog: path.join(ANTIGRAVITY_DIR, 'vork'),
-    ffmpeg: ffmpegPath,
-    eskapady: Eskapady,
-    nakladka: nakladkaEskapady,
-    przesuniecie: przesunieciePelnego,
-    katalogMontazy: (projekt) => Montazownia.katalogMontazy(ANTIGRAVITY_DIR, projekt),
-    kolory: Object.fromEntries(Object.entries(NARRATORZY_GOLA).map(([k, v]) => [k, v.kolor])),
-    szyna: Szyna,
-});
-zamontujTrasyNakladekVork(app, NakladkiVork);
         const d = await pobierzOllamaTagsCached();
         return ((d?.models ?? []).map((m) => m.name)).filter((n) => !/embed/i.test(n));
     },

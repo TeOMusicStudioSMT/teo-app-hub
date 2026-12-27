@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState, useCallback } from 'react';
 import { KoomService } from '../src/services/KoomService';
 import { getBridgeBase } from '../lib/bridgeService';
 import PanelPodlaczen from './special/PanelPodlaczen';
+import { nastepny as orbNastepny, przeterminowany as orbPrzeterminowany, OPISY as ORB_OPISY, STANY as ORB_STANY, HASLO_DOMYSLNE, czyHaslo, bezHasla } from '../services/OrbStan.js';
 
 // ═══════════════════════════════════════════════════════════════════════════════
 //  TYPY
@@ -25,10 +26,34 @@ export type ProgramSource = CamId | 'ORB';
 /** Reżyser: AUTO = cięcie po głosie, MANUAL = Suweren klika sam. */
 export type DirectorMode = 'AUTO' | 'MANUAL';
 
+/** Jeden kanał nadawania. `kluczMaska` — bo klucz NIGDY nie wraca z Mostu jawnie. */
+export interface KanalNadawania {
+    id: string;
+    nazwa: string;
+    url: string;
+    wlaczony: boolean;
+    kluczMaska: string;
+    gotowy: boolean;
+}
+
+export interface PresetRtmp { id: string; nazwa: string; url: string }
+
 const BRAIN_KEY = 'teo_podcast_brain';
+/** Hasło wywoławcze Gościa ORBA — Suweren może je zmienić w panelu. */
+const HASLO_ORBA_KEY = 'teo_podcast_haslo_orba';
+/**
+ * Okno nasłuchu. 5 s: krótsze tnie zdanie w pół, dłuższe każe dłużej czekać.
+ *
+ * ⚠️ ZMIERZONE 2026-12-02 na tej maszynie (CPU, model `small`): transkrypcja
+ * ~4-sekundowej próbki trwała **10–11 s**, nie 3 s jak mówił stary komentarz
+ * trasy. Czyli od wypowiedzenia hasła do odpowiedzi mija ~15 s, a nasłuch
+ * mieli procesor bez przerwy. Dlatego jest DOMYŚLNIE WYŁĄCZONY, a pewną
+ * drogą jest „🎙️ MÓW DO ORBA" (naciśnij → mów → naciśnij).
+ */
+const OKNO_NASLUCHU_MS = 5000;
 const VOICE_KEY = 'teo_podcast_voice';
 const LOCAL_MODEL_KEY = 'otakos_active_model';   // wspólny z resztą Katedry
-const CLOUD_MODEL = 'gemini-2.5-flash';   // 1.5 wycofane przez Google
+const CLOUD_MODEL = 'gemini-4-neon';   // 2.5 wycofane; neon = szybki i tani (mail Google 2026-12-02)
 
 /** Domyślny profil głosu — gdy nie ma klonu, Orb mówi „Sonikiem", nie ciszą. */
 const SONIC_VOICE_ID = 'SONIC';
@@ -190,6 +215,17 @@ export const PodcastCore: React.FC<PodcastCoreProps> = ({
   const [camActive, setCamActive] = useState<Record<CamId, boolean>>(camMap(false));
   const [camDevice, setCamDevice] = useState<Record<CamId, string>>(camMap(''));
   const [micSlot, setMicSlot] = useState<CamId>('CAM_4_WEBBY');
+  /**
+   * 🎤 MIKROFON NA ANTENIE — osobne urządzenie, nie dodatek do kamery.
+   *
+   * Dotąd dźwięk przychodził DOCZEPIONY do kamery (`getUserMedia({video, audio:true})`),
+   * więc Rode Wireless, interfejs audio czy jakikolwiek mikrofon BEZ kamery był
+   * dla studia niewidzialny (Suweren 2026-11-28: „podłączyłem specjalny mikrofon…
+   * on w tamtym miejscu będzie zbierał szum komputera").
+   * Pusty napis = zostaw po staremu, czyli dźwięk z gniazda kamery.
+   */
+  const [micDevices, setMicDevices] = useState<MediaDeviceInfo[]>([]);
+  const [micDevice, setMicDevice] = useState<string>('');
   const [devices, setDevices] = useState<MediaDeviceInfo[]>([]);
   const [levels, setLevels] = useState<Record<string, number>>({});
 
@@ -199,10 +235,21 @@ export const PodcastCore: React.FC<PodcastCoreProps> = ({
   const [episodeTitle, setEpisodeTitle] = useState('');
   const [wantMp4, setWantMp4] = useState(false);
   const [recSeconds, setRecSeconds] = useState(0);
-  const [rtmpKeyInput, setRtmpKeyInput] = useState('');
   const [studio, setStudio] = useState<{ ffmpeg: boolean; rtmpConfigured: boolean; rtmpKeyMasked: string; recordingsDir: string }>({
     ffmpeg: false, rtmpConfigured: false, rtmpKeyMasked: '', recordingsDir: '',
   });
+
+  // ─── 📡 Multistream ─ kanały nadawania ───────────────────────────────
+  const [kanaly, setKanaly] = useState<KanalNadawania[]>([]);
+  const [presety, setPresety] = useState<PresetRtmp[]>([]);
+  const [maxKanalow, setMaxKanalow] = useState(6);
+  const [nowyKanal, setNowyKanal] = useState<{ nazwa: string; url: string; klucz: string }>({ nazwa: '', url: '', klucz: '' });
+  /** Kanał, do którego Suweren właśnie wkleja nowy klucz (maski nie da się edytować). */
+  const [kluczKanalu, setKluczKanalu] = useState<{ id: string; klucz: string } | null>(null);
+
+  // ─── 🎛️ Pilot ─ sterowanie z telefonu ─────────────────────────────
+  const [pilotPodlaczony, setPilotPodlaczony] = useState(false);
+  const [pilotOstatnie, setPilotOstatnie] = useState('');
 
   // ─── Mózg Orba ──────────────────────────────────────────────────────────────
   const [brain, setBrain] = useState<BrainMode>(() => {
@@ -225,8 +272,28 @@ export const PodcastCore: React.FC<PodcastCoreProps> = ({
   const [voiceMsg, setVoiceMsg] = useState('');
   const [orbVoiceOn, setOrbVoiceOn] = useState(true);
 
+  /**
+   * 🔮 JEDNA PRAWDA O TYM, CO ROBI ORB (services/OrbStan.js).
+   *
+   * Dotąd mówiły o tym trzy rzeczy naraz — `orbBusy`, `orbSpeakingRef` i to,
+   * co akurat było na kanwie. Gdy most zamilkł w połowie strumienia, ORB
+   * zostawał „zajęty" do przeładowania karty. Teraz jest jeden stan,
+   * jego znacznik czasu i watchdog, który po limicie sprowadza go do `idle`.
+   */
+  const [orbStan, setOrbStan] = useState<string>('idle');
+  const orbStanRef = useRef<string>('idle');
+  const orbStanOdRef = useRef<number>(Date.now());
+  /** Pauza: ORB nie przyjmuje pytań (ani z Huba, ani z telefonu). */
+  const [orbPauza, setOrbPauza] = useState(false);
+  const orbPauzaRef = useRef(false);
+  /** Przerwanie odpowiedzi w locie — `Stop` musi działać NATYCHMIAST. */
+  const orbAbortRef = useRef<AbortController | null>(null);
+  const [orbPamiec, setOrbPamiec] = useState<{ wymian: number; faktow: number }>({ wymian: 0, faktow: 0 });
+
   useEffect(() => { try { localStorage.setItem(BRAIN_KEY, brain); } catch { /* noop */ } }, [brain]);
   useEffect(() => { try { localStorage.setItem(VOICE_KEY, voiceId); } catch { /* noop */ } }, [voiceId]);
+  useEffect(() => { episodeTitleRef.current = episodeTitle; }, [episodeTitle]);
+  useEffect(() => { wantMp4Ref.current = wantMp4; }, [wantMp4]);
 
   // ─── Refy: obraz ────────────────────────────────────────────────────────────
   const camVideoRefs      = useRef<Record<CamId, HTMLVideoElement | null>>(camMap<HTMLVideoElement | null>(null));
@@ -249,6 +316,10 @@ export const PodcastCore: React.FC<PodcastCoreProps> = ({
   const fileWsRef         = useRef<WebSocket | null>(null);
   const fileRecorderRef   = useRef<MediaRecorder | null>(null);
   const recStartRef       = useRef(0); // znacznik startu nagrania — licznik REC na belce i kanwie
+  // Lustra pol formularza nagrania. Pilot z telefonu podaje tytuł I OD RAZU woła
+  // `startRecording` — `setState` nie zdążyłoby dojść i plik dostałby STARY tytuł.
+  const episodeTitleRef   = useRef('');
+  const wantMp4Ref        = useRef(false);
 
   // ─── Refy: waveform próbki głosu ────────────────────────────────────────────
   const sampleCanvasRef   = useRef<HTMLCanvasElement | null>(null);
@@ -263,6 +334,8 @@ export const PodcastCore: React.FC<PodcastCoreProps> = ({
   const directorRef       = useRef<DirectorMode>('AUTO');
   const camActiveRef      = useRef<Record<CamId, boolean>>(camMap(false));
   const micSlotRef        = useRef<CamId>('CAM_4_WEBBY');
+  const micStreamRef      = useRef<MediaStream | null>(null);
+  const micSourceRef      = useRef<MediaStreamAudioSourceNode | null>(null);
   const liveRef           = useRef(false);
   const recRef            = useRef(false);
 
@@ -330,13 +403,61 @@ export const PodcastCore: React.FC<PodcastCoreProps> = ({
       if (!src) continue;
       try { src.disconnect(mix); } catch { /* nie był podłączony */ }
     }
-    const chosen = camSourceRef.current[micSlotRef.current];
+    try { micSourceRef.current?.disconnect(mix); } catch { /* nie był podłączony */ }
+
+    // Osobny mikrofon WYGRYWA z dźwiękiem doczepionym do kamery. Nadal jedno
+    // źródło na magistrali — dwa naraz to pogłos i sprzężenie, czego Suweren
+    // słusznie się obawiał.
+    const chosen = micSourceRef.current ?? camSourceRef.current[micSlotRef.current];
     if (chosen) {
       try { chosen.connect(mix); } catch { /* kontekst zamknięty */ }
     }
   }, []);
 
   useEffect(() => { micSlotRef.current = micSlot; routeMic(); }, [micSlot, routeMic]);
+
+  /**
+   * Otwiera wskazany mikrofon i stawia go na magistrali.
+   *
+   * ⚠️ Obróbka przeglądarki WYŁĄCZONA (echoCancellation / noiseSuppression /
+   * autoGainControl): mikrofon podcastowy ma oddać to, co słyszy, a nie to, co
+   * algorytm rozmowy wideo uzna za mowę. Poziom ustawia się na urządzeniu —
+   * i trzeba go ustawić, bo automat już nie przykryje przesteru.
+   */
+  const otworzMikrofon = useCallback(async (deviceId: string) => {
+    const mix = mixDestRef.current;
+    if (micSourceRef.current && mix) { try { micSourceRef.current.disconnect(mix); } catch { /* noop */ } }
+    micSourceRef.current = null;
+    micStreamRef.current?.getTracks().forEach((tr) => tr.stop());
+    micStreamRef.current = null;
+
+    if (!deviceId) { routeMic(); return; }   // „— z gniazda kamery —"
+
+    const ctx = ensureAudio();
+    if (!ctx) return;
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          deviceId: { exact: deviceId },
+          echoCancellation: false,
+          noiseSuppression: false,
+          autoGainControl: false,
+        },
+      });
+      micStreamRef.current = stream;
+      micSourceRef.current = ctx.createMediaStreamSource(stream);
+      setIsMicMuted(false);
+      routeMic();
+      setRelayMsg('');
+    } catch (e) {
+      // Urządzenie zajęte albo odpięte — mówimy wprost i wracamy do gniazda kamery.
+      setMicDevice('');
+      setRelayMsg(`Mikrofon nie chciał się otworzyć: ${e instanceof Error ? e.message : String(e)}`);
+      routeMic();
+    }
+  }, [ensureAudio, routeMic]);
+
+  useEffect(() => { void otworzMikrofon(micDevice); }, [micDevice, otworzMikrofon]);
 
   // ═════════════════════════════════════════════════════════════════════════════
   //  KAMERY — cztery gniazda
@@ -346,6 +467,7 @@ export const PodcastCore: React.FC<PodcastCoreProps> = ({
     try {
       const list = await navigator.mediaDevices.enumerateDevices();
       setDevices(list.filter((d) => d.kind === 'videoinput'));
+      setMicDevices(list.filter((d) => d.kind === 'audioinput'));
     } catch (e) {
       console.warn('[PodcastCore] Nie mogę wylistować kamer:', e);
     }
@@ -460,7 +582,8 @@ export const PodcastCore: React.FC<PodcastCoreProps> = ({
   }, [attachCamStream]);
 
   const toggleMic = useCallback(() => {
-    const stream = camStreamsRef.current[micSlotRef.current];
+    // Wycisza to, co NAPRAWDĘ idzie na antenę — osobny mikrofon albo gniazdo kamery.
+    const stream = micStreamRef.current ?? camStreamsRef.current[micSlotRef.current];
     const track = stream?.getAudioTracks()[0];
     if (!track) return;
     track.enabled = !track.enabled;
@@ -797,6 +920,9 @@ export const PodcastCore: React.FC<PodcastCoreProps> = ({
    * + dźwięk z magistrali (mikrofon + głos Orba). Bez tej drugiej połowy
    * transmisja była niema — i to była właśnie „głuchota".
    */
+  /** Kanały, które realnie pójdą na antenę: włączone I z kluczem na Moście. */
+  const kanalyCzynne = kanaly.filter((k) => k.wlaczony && k.gotowy);
+
   const buildMixStream = useCallback((fps: number): MediaStream | null => {
     const canvas = compositeCanvasRef.current;
     if (!canvas) return null;
@@ -914,7 +1040,9 @@ export const PodcastCore: React.FC<PodcastCoreProps> = ({
     const stream = buildMixStream(30);
     if (!stream) { setRecMsg('Brak kanwy kompozycji — nie mam czego nagrywać.'); return; }
 
-    const query = `?mp4=${wantMp4 ? '1' : '0'}&title=${encodeURIComponent(episodeTitle || 'Odcinek')}`;
+    // Z REFÓW, nie ze stanu — patrz komentarz przy `episodeTitleRef`.
+    const wantMp4Teraz = wantMp4Ref.current;
+    const query = `?mp4=${wantMp4Teraz ? '1' : '0'}&title=${encodeURIComponent(episodeTitleRef.current || 'Odcinek')}`;
     const url = recorderUrl || bridgeWs(`/api/recorder${query}`);
     setRecMsg('Otwieram plik na dysku...');
 
@@ -967,7 +1095,7 @@ export const PodcastCore: React.FC<PodcastCoreProps> = ({
       setRecMsg(`Nie mogę otworzyć kanału: ${e instanceof Error ? e.message : String(e)}`);
       fileWsRef.current = null;
     }
-  }, [buildMixStream, episodeTitle, recorderUrl, stopRecording, wantMp4]);
+  }, [buildMixStream, recorderUrl, stopRecording]);
 
   // ═════════════════════════════════════════════════════════════════════════════
   //  STUDIO — status Mostu i klucz transmisji
@@ -989,22 +1117,60 @@ export const PodcastCore: React.FC<PodcastCoreProps> = ({
     }
   }, []);
 
-  const saveRtmpKey = useCallback(async () => {
+
+  // ════════════════════════════════════════════════════════════════════════════
+  //  📡 MULTISTREAM — kanały nadawania
+  // ════════════════════════════════════════════════════════════════════════════
+
+  const refreshKanaly = useCallback(async () => {
     try {
-      const r = await fetch(`${getBridgeBase()}/api/studio/rtmp-key`, {
+      const r = await fetch(`${getBridgeBase()}/api/studio/kanaly`);
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      const data = await r.json() as { kanaly?: KanalNadawania[]; presety?: PresetRtmp[]; maxKanalow?: number };
+      setKanaly(data.kanaly ?? []);
+      setPresety(data.presety ?? []);
+      if (data.maxKanalow) setMaxKanalow(data.maxKanalow);
+    } catch {
+      setKanaly([]);
+      setPresety([]);
+    }
+  }, []);
+
+  /**
+   * Zapis kanału. `klucz` pomijamy, gdy Suweren go nie wpisał — Most zostawia wtedy
+   * stary. Gdybyśmy wysłali maskę („••••-a1b2"), kanał straciłby klucz przy każdej
+   * zmianie nazwy albo przełączeniu suwaka.
+   */
+  const zapiszKanalNaMoscie = useCallback(async (kanal: { id?: string; nazwa?: string; url?: string; klucz?: string; wlaczony?: boolean }) => {
+    try {
+      const r = await fetch(`${getBridgeBase()}/api/studio/kanaly`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ streamKey: rtmpKeyInput.trim() }),
+        body: JSON.stringify(kanal),
       });
-      const data = await r.json() as { success?: boolean; message?: string };
+      const data = await r.json() as { success?: boolean; message?: string; kanaly?: KanalNadawania[] };
       if (!r.ok || !data.success) throw new Error(data.message ?? `HTTP ${r.status}`);
-      setRtmpKeyInput('');
-      setRelayMsg('🔐 Klucz transmisji zapisany w skarbcu Mostu (nie w przeglądarce).');
+      setKanaly(data.kanaly ?? []);
+      setRelayMsg(`🔐 Kanał zapisany na Moście (klucz nie wraca do przeglądarki).`);
+      void refreshStudio();
+      return true;
+    } catch (e) {
+      setRelayMsg(`Nie zapisałem kanału: ${e instanceof Error ? e.message : String(e)}`);
+      return false;
+    }
+  }, [refreshStudio]);
+
+  const usunKanalZMostu = useCallback(async (id: string) => {
+    try {
+      const r = await fetch(`${getBridgeBase()}/api/studio/kanaly/${encodeURIComponent(id)}`, { method: 'DELETE' });
+      const data = await r.json() as { success?: boolean; message?: string; kanaly?: KanalNadawania[] };
+      if (!r.ok || !data.success) throw new Error(data.message ?? `HTTP ${r.status}`);
+      setKanaly(data.kanaly ?? []);
       void refreshStudio();
     } catch (e) {
-      setRelayMsg(`Nie zapisałem klucza: ${e instanceof Error ? e.message : String(e)}`);
+      setRelayMsg(`Nie usunąłem kanału: ${e instanceof Error ? e.message : String(e)}`);
     }
-  }, [refreshStudio, rtmpKeyInput]);
+  }, [refreshStudio]);
 
   // ═════════════════════════════════════════════════════════════════════════════
   //  KLONOWANIE GŁOSU
@@ -1071,7 +1237,7 @@ export const PodcastCore: React.FC<PodcastCoreProps> = ({
   const recordVoiceSample = useCallback(async () => {
     if (sampling) return;
 
-    let source = camStreamsRef.current[micSlotRef.current];
+    let source = micStreamRef.current ?? camStreamsRef.current[micSlotRef.current];
     let temporary: MediaStream | null = null;
     if (!source || source.getAudioTracks().length === 0) {
       try {
@@ -1162,6 +1328,243 @@ export const PodcastCore: React.FC<PodcastCoreProps> = ({
     }
   }, []);
 
+  /** Przestawia ORBA zdarzeniem. Cała logika siedzi w OrbStan — tu tylko zapis. */
+  const orbZdarzenie = useCallback((zdarzenie: string) => {
+    const nowy = orbNastepny(orbStanRef.current, zdarzenie);
+    if (nowy === orbStanRef.current) return;
+    orbStanRef.current = nowy;
+    orbStanOdRef.current = Date.now();
+    setOrbStan(nowy);
+  }, []);
+
+  /** Ręczne wymuszenie stanu — WYŁĄCZNIE do podglądu i testu z panelu Huba. */
+  const orbWymusStan = useCallback((s: string) => {
+    if (!ORB_STANY.includes(s)) return;
+    orbStanRef.current = s;
+    orbStanOdRef.current = Date.now();
+    setOrbStan(s);
+  }, []);
+
+  const odswiezPamiecOrba = useCallback(async () => {
+    try {
+      const r = await fetch(`${getBridgeBase()}/api/orb/pamiec`);
+      if (!r.ok) return;
+      const d = await r.json();
+      setOrbPamiec({ wymian: d.wymian ?? 0, faktow: d.faktow ?? 0 });
+    } catch { /* most śpi — licznik zostaje, jaki był */ }
+  }, []);
+
+  useEffect(() => { void odswiezPamiecOrba(); }, [odswiezPamiecOrba]);
+  useEffect(() => { orbPauzaRef.current = orbPauza; }, [orbPauza]);
+
+  /** 🧹 Czyszczenie pamięci — zawsze z potwierdzeniem, bo tego się nie cofnie. */
+  const wyczyscPamiecOrba = useCallback(async (co: 'wymiany' | 'wszystko') => {
+    const pytanie = co === 'wszystko'
+      ? 'Skasować CAŁĄ pamięć ORBA — rozmowy i ustalenia? Tego nie da się cofnąć.'
+      : 'Skasować historię rozmów ORBA? Ustalenia zostaną.';
+    if (!window.confirm(pytanie)) return;
+    try {
+      await fetch(`${getBridgeBase()}/api/orb/pamiec?co=${co}`, { method: 'DELETE' });
+    } catch { /* most śpi — licznik odświeży się przy następnym wejściu */ }
+    void odswiezPamiecOrba();
+  }, [odswiezPamiecOrba]);
+
+  /**
+   * ⏱️ WATCHDOG. Tyka co sekundę i pilnuje dwóch rzeczy:
+   *  1. stan przeterminowany → `idle` (ORB nigdy nie wisi),
+   *  2. koniec mowy — klon ustawia `orbSpeakingRef`, ale profil przeglądarki
+   *     nie daje nam sygnału końca, więc wymagamy DWÓCH cichych tyknięć.
+   *     To jedyne miejsce, gdzie zgadujemy — i mówimy o tym wprost.
+   */
+  useEffect(() => {
+    let cisza = 0;
+    const zegar = window.setInterval(() => {
+      const stan = orbStanRef.current;
+      if (orbPrzeterminowany(stan, orbStanOdRef.current, Date.now())) {
+        cisza = 0;
+        orbWymusStan('idle');
+        return;
+      }
+      if (stan === 'speaking') {
+        cisza = orbSpeakingRef.current ? 0 : cisza + 1;
+        if (cisza >= 2) { cisza = 0; orbZdarzenie('koniec-mowy'); }
+      } else {
+        cisza = 0;
+      }
+    }, 1000);
+    return () => window.clearInterval(zegar);
+  }, [orbWymusStan, orbZdarzenie]);
+
+  /** ⏹️ Stop / Reset — przerywa odpowiedź w locie i sprowadza ORBA do ciszy. */
+  const orbStop = useCallback(() => {
+    try { orbAbortRef.current?.abort(); } catch { /* już zamknięte */ }
+    orbAbortRef.current = null;
+    orbSpeakingRef.current = false;
+    try { window.speechSynthesis?.cancel(); } catch { /* przeglądarka bez syntezy */ }
+    setOrbBusy(false);
+    orbZdarzenie('stop');
+    sluchamRef.current = false;
+    setSluchamHasla(false);
+  }, [orbZdarzenie]);
+
+  // ═════════════════════════════════════════════════════════════════════════
+  //  🎙️ GŁOS DO ORBA — lokalny Whisper, nic nie wychodzi z maszyny
+  // ═════════════════════════════════════════════════════════════════════════
+  //
+  // Suweren (2026-12-02): „ciągle muszę pisać… czy jest potrzebne jakieś
+  // specjalne API, coś jak Gemini Live". NIE JEST. Katedra ma wszystko:
+  // `whisper-cli.exe`, modele i trasę `/api/voice/transcribe` (jej pliki
+  // tymczasowe nazywają się `orb_voice_in_*` — ta trasa powstała dla Orba).
+  // Sfera Centralna (`TeO_Orb.tsx`) rozmawia tak od dawna; Gość ORBA był
+  // jedynym, który kazał pisać.
+  //
+  // ⏱️ Zmierzone na CPU (komentarz trasy, 2026-09-17): model `small` ~3 s na
+  // 5 s nagrania. Dlatego nasłuch tnie dźwięk na okna po OKNO_NASLUCHU_MS,
+  // a nie strumieniuje — strumień wymagałby serwera mowy, którego nie ma.
+
+  const [nagrywamGlos, setNagrywamGlos] = useState(false);
+  const [sluchamHasla, setSluchamHasla] = useState(false);
+  const [glosMsg, setGlosMsg] = useState('');
+  const [hasloOrba, setHasloOrba] = useState<string>(() => {
+    try { return localStorage.getItem(HASLO_ORBA_KEY) || HASLO_DOMYSLNE; } catch { return HASLO_DOMYSLNE; }
+  });
+  useEffect(() => { try { localStorage.setItem(HASLO_ORBA_KEY, hasloOrba); } catch { /* noop */ } }, [hasloOrba]);
+
+  const glosRecRef = useRef<MediaRecorder | null>(null);
+  const sluchamRef = useRef(false);
+  /**
+   * ⚠️ `askOrb` powstaje NIŻEJ w tym komponencie. Gdyby głos trzymał go wprost
+   * w tablicy zależności, React sięgnąłby po stałą przed jej inicjalizacją
+   * (martwa strefa) i karta wywracałaby się przy pierwszym renderze.
+   * Ref rozwiązuje to bez przestawiania pół pliku.
+   */
+  const askOrbRef = useRef<(pytanie: string) => void>(() => {});
+
+  /**
+   * Mikrofon dla ORBA = TEN SAM, który idzie na antenę.
+   * Gdyby ORB otwierał własny, słyszałby co innego niż widzowie, a na jednej
+   * karcie dźwiękowej dwa strumienie potrafią się wykluczyć.
+   */
+  const mikrofonOrba = useCallback(async (): Promise<MediaStream | null> => {
+    const zAnteny = micStreamRef.current ?? camStreamsRef.current[micSlotRef.current];
+    if (zAnteny && zAnteny.getAudioTracks().some((t) => t.readyState === 'live')) return zAnteny;
+    try {
+      return await navigator.mediaDevices.getUserMedia({ audio: true });
+    } catch (e) {
+      setGlosMsg(`Brak mikrofonu: ${e instanceof Error ? e.message : String(e)}`);
+      return null;
+    }
+  }, []);
+
+  /**
+   * Nagrywa okno dźwięku i oddaje transkrypcję z LOKALNEGO Whispera.
+   * `ms = 0` znaczy „do czasu, aż ktoś zawoła `zatrzymajGlos`".
+   * Pusty napis = cisza albo błąd (powód ląduje w `glosMsg`, nie w wyjątku).
+   */
+  const posluchaj = useCallback(async (ms: number): Promise<string> => {
+    const stream = await mikrofonOrba();
+    if (!stream) return '';
+    const sciezka = new MediaStream(stream.getAudioTracks());
+
+    let rec: MediaRecorder;
+    try { rec = new MediaRecorder(sciezka); }
+    catch (e) { setGlosMsg(`MediaRecorder odmówił: ${e instanceof Error ? e.message : String(e)}`); return ''; }
+
+    const kawalki: Blob[] = [];
+    rec.ondataavailable = (e) => { if (e.data.size > 0) kawalki.push(e.data); };
+    glosRecRef.current = rec;
+    rec.start();
+    if (ms > 0) window.setTimeout(() => { try { rec.state === 'recording' && rec.stop(); } catch { /* już stoi */ } }, ms);
+
+    const blob: Blob = await new Promise((resolve) => {
+      rec.onstop = () => resolve(new Blob(kawalki, { type: rec.mimeType || 'audio/webm' }));
+    });
+    glosRecRef.current = null;
+    if (!blob.size) return '';
+
+    const base64 = await new Promise<string>((resolve, reject) => {
+      const czytnik = new FileReader();
+      czytnik.onloadend = () => resolve(String(czytnik.result));
+      czytnik.onerror = reject;
+      czytnik.readAsDataURL(blob);
+    });
+
+    try {
+      const r = await fetch(`${getBridgeBase()}/api/voice/transcribe`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ sample: base64, model: 'small' }),
+      });
+      const d = await r.json();
+      if (!d.success) { setGlosMsg(d.message || 'Whisper nie rozpoznał mowy.'); return ''; }
+      setGlosMsg('');
+      return String(d.transcript || '').trim();
+    } catch (e) {
+      setGlosMsg(`Most nie odpowiedział: ${e instanceof Error ? e.message : String(e)}`);
+      return '';
+    }
+  }, [mikrofonOrba]);
+
+  const zatrzymajGlos = useCallback(() => {
+    try { glosRecRef.current?.state === 'recording' && glosRecRef.current.stop(); } catch { /* noop */ }
+  }, []);
+
+  /** 🎙️ Naciśnij i mów — najpewniejsza droga, bez nasłuchu i bez hasła. */
+  const mowDoOrba = useCallback(async () => {
+    if (nagrywamGlos) { zatrzymajGlos(); return; }
+    if (orbPauzaRef.current) { setGlosMsg('ORB w pauzie — włącz go w panelu.'); return; }
+    setNagrywamGlos(true);
+    orbZdarzenie('sluchaj');
+    const uslyszane = await posluchaj(0);
+    setNagrywamGlos(false);
+    // Hasło w pytaniu nie przeszkadza — zdejmujemy je, gdyby padło z przyzwyczajenia.
+    const pytanie = czyHaslo(uslyszane, hasloOrba) ? bezHasla(uslyszane, hasloOrba) : uslyszane;
+    if (!pytanie) { orbZdarzenie('cisza'); setGlosMsg('Nie usłyszałem pytania.'); return; }
+    setOrbPrompt(pytanie);
+    askOrbRef.current(pytanie);
+  }, [hasloOrba, nagrywamGlos, orbZdarzenie, posluchaj, zatrzymajGlos]);
+
+  /**
+   * 👂 Nasłuch hasła — okno po oknie, TYLKO gdy ORB milczy.
+   *
+   * ⚠️ UCZCIWIE: to kosztuje procesor. Każde okno to osobne uruchomienie
+   * whisper-cli (~3 s pracy CPU na 5 s dźwięku), więc przy nagrywaniu odcinka
+   * i renderach na karcie nasłuch bywa zbędnym obciążeniem. Dlatego jest
+   * DOMYŚLNIE WYŁĄCZONY i gaśnie sam po `orbStop`.
+   */
+  useEffect(() => {
+    if (!sluchamHasla) return;
+    sluchamRef.current = true;
+    let zyje = true;
+
+    (async () => {
+      while (zyje && sluchamRef.current) {
+        // Gdy ORB myśli albo mówi, nie nasłuchujemy — inaczej usłyszałby siebie.
+        if (orbStanRef.current !== 'idle' && orbStanRef.current !== 'listening') {
+          await new Promise((r) => window.setTimeout(r, 1000));
+          continue;
+        }
+        if (orbPauzaRef.current) { await new Promise((r) => window.setTimeout(r, 1000)); continue; }
+
+        const uslyszane = await posluchaj(OKNO_NASLUCHU_MS);
+        if (!zyje || !sluchamRef.current) break;
+        if (!uslyszane || !czyHaslo(uslyszane, hasloOrba)) continue;
+
+        const pytanie = bezHasla(uslyszane, hasloOrba);
+        if (!pytanie) {
+          // Samo wołanie bez pytania — ORB staje w „słucham" i czeka na okno.
+          orbZdarzenie('sluchaj');
+          setGlosMsg(`Słyszę „${hasloOrba}" — zadaj pytanie.`);
+          continue;
+        }
+        setOrbPrompt(pytanie);
+        askOrbRef.current(pytanie);
+      }
+    })();
+
+    return () => { zyje = false; sluchamRef.current = false; };
+  }, [hasloOrba, orbZdarzenie, posluchaj, sluchamHasla]);
+
   const speakOrb = useCallback(async (text: string) => {
     const line = text.trim();
     if (!orbVoiceOn || !line) return;
@@ -1212,21 +1615,38 @@ export const PodcastCore: React.FC<PodcastCoreProps> = ({
   const askOrb = useCallback(async (question: string) => {
     const prompt = question.trim();
     if (!prompt || orbBusy) return;
+    // Pauza znaczy pauzę — także dla pytania z telefonu.
+    if (orbPauzaRef.current) { setOrbAnswer('(ORB w pauzie — włącz go w panelu sterowania.)'); return; }
 
     setOrbBusy(true);
     setOrbAnswer('');
+    orbZdarzenie('pytanie');
     if (directorRef.current === 'AUTO') cutTo('ORB');
 
+    const przerwij = new AbortController();
+    orbAbortRef.current = przerwij;
     const base = getBridgeBase();
     const endpoint = brain === 'LOCAL' ? '/api/ollama' : '/api/gemini';
     const model = brain === 'LOCAL'
       ? (localStorage.getItem(LOCAL_MODEL_KEY) || 'gemma4')
       : CLOUD_MODEL;
 
-    const system =
+    const rola =
       'Jesteś AI Orbem wideopodcastu Katedry OtakOS. Odpowiadaj po polsku, zwięźle (2-4 zdania), ' +
       'konkretnie i kończ jasnym wnioskiem albo propozycją działania — np. "Powinniśmy zoptymalizować ' +
       'zużycie energii o 15%". Bez wstępów i bez lania wody.';
+
+    // 🧠 Pamięć z mostu: ustalenia + kilka ostatnich wymian. Pytamy TUŻ przed
+    // odpowiedzią, więc kontekst jest zawsze świeży, a gdy most śpi — ORB
+    // po prostu odpowiada bez pamięci, zamiast odmówić.
+    let pamiec = '';
+    try {
+      const rp = await fetch(`${base}/api/orb/pamiec/kontekst`, { signal: przerwij.signal });
+      if (rp.ok) pamiec = (await rp.json()).kontekst || '';
+    } catch { /* bez pamięci też da się rozmawiać */ }
+    const system = pamiec ? `${rola}
+
+${pamiec}` : rola;
 
     let full = '';
     try {
@@ -1234,6 +1654,7 @@ export const PodcastCore: React.FC<PodcastCoreProps> = ({
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ model, system, messages: [{ role: 'user', content: prompt }] }),
+        signal: przerwij.signal,
       });
       if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`);
 
@@ -1261,10 +1682,20 @@ export const PodcastCore: React.FC<PodcastCoreProps> = ({
         setOrbAnswer(brain === 'LOCAL'
           ? '(Orb milczy — sprawdź, czy Ollama stoi i model jest pobrany.)'
           : '(Orb milczy — sprawdź klucz Gemini w Moście.)');
+        orbZdarzenie('blad');
         return;
       }
 
+      orbZdarzenie('odpowiedz');
       void speakOrb(full);
+
+      // 🧠 Do pamięci trafia dopiero PEŁNA odpowiedź — urwany strumień
+      // zapisałby półzdanie i ORB uczyłby się własnych awarii.
+      void fetch(`${base}/api/orb/pamiec/wymiana`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ pytanie: prompt, odpowiedz: full, mozg: brain }),
+      }).then(() => odswiezPamiecOrba()).catch(() => { /* most śpi — rozmowa i tak się odbyła */ });
 
       // 💉 Wnioski prosto z anteny do Księgi Odbioru — jako zadania NEW dla Mechanika.
       const injected = KoomService.injectFromSpeech(full, persona);
@@ -1273,11 +1704,243 @@ export const PodcastCore: React.FC<PodcastCoreProps> = ({
         onPlanInjected?.(injected.map((p) => p.text));
       }
     } catch (e) {
-      setOrbAnswer(`(Most nieosiągalny: ${e instanceof Error ? e.message : String(e)})`);
+      // Przerwanie Suwerena to NIE awaria — `orbStop` ustawił już ciszę.
+      if (e instanceof Error && e.name === 'AbortError') {
+        setOrbAnswer('(Przerwane.)');
+      } else {
+        setOrbAnswer(`(Most nieosiągalny: ${e instanceof Error ? e.message : String(e)})`);
+        orbZdarzenie('blad');
+      }
     } finally {
+      orbAbortRef.current = null;
       setOrbBusy(false);
     }
-  }, [brain, cutTo, onPlanInjected, orbBusy, persona, speakOrb]);
+  }, [brain, cutTo, odswiezPamiecOrba, onPlanInjected, orbBusy, orbZdarzenie, persona, speakOrb]);
+
+  // Dopiero TU `askOrb` istnieje — głos (wyżej) sięga po niego refem.
+  askOrbRef.current = askOrb;
+
+  // ═════════════════════════════════════════════════════════════════════════════
+  //  🎛️ PILOT — polecenia z telefonu (StoL)
+  // ════════════════════════════════════════════════════════════════════════════
+
+  /**
+   * Świeże uchwyty dla pilota. Strumień SSE otwieramy RAZ (pusta lista zależności),
+   * więc jego domknięcie widziałoby stan z pierwszego renderu — stąd lustro w ref.
+   */
+  /**
+   * 🎛️ Wsadza urządzenie w gniazdo kamery. JEDNA droga dla selektu w Hubie
+   * i dla polecenia z telefonu — gdyby były dwie, prędzej czy później
+   * rozjechałyby się w tym, czy po zmianie trzeba przeładować strumień.
+   */
+  const wsadzUrzadzenie = useCallback((gniazdo: CamId, urzadzenie: string) => {
+    setCamDevice((prev) => ({ ...prev, [gniazdo]: urzadzenie }));
+    // Gniazdo, które nie jest włączone, dostanie urządzenie dopiero przy starcie.
+    if (camActiveRef.current[gniazdo]) {
+      stopCam(gniazdo);
+      void startCam(gniazdo, urzadzenie);
+    }
+  }, [startCam, stopCam]);
+
+  const pilotRef = useRef<{
+    startBroadcast: () => void; stopBroadcast: () => void;
+    startRecording: () => void; stopRecording: () => void;
+    askOrb: (q: string) => void; toggleMic: () => void;
+    isBroadcasting: boolean; isRecording: boolean; isMicMuted: boolean;
+    layout: LayoutMode; program: ProgramSource; directorMode: DirectorMode;
+    recSeconds: number; camActive: Record<CamId, boolean>; kanaly: KanalNadawania[];
+    relayMsg: string; recMsg: string;
+    devices: MediaDeviceInfo[]; camDevice: Record<CamId, string>;
+    wsadzUrzadzenie: (gniazdo: CamId, urzadzenie: string) => void;
+    orbPrompt: string; orbAnswer: string; orbBusy: boolean;
+    orbStan: string; orbPauza: boolean; orbPamiec: { wymian: number; faktow: number };
+    brain: BrainMode; setBrain: (m: BrainMode) => void; setOrbPrompt: (q: string) => void;
+    micDevices: MediaDeviceInfo[]; micDevice: string; setMicDevice: (id: string) => void;
+  } | null>(null);
+
+  pilotRef.current = {
+    startBroadcast, stopBroadcast, startRecording, stopRecording, askOrb, toggleMic,
+    isBroadcasting, isRecording, isMicMuted, layout, program, directorMode,
+    recSeconds, camActive, kanaly, relayMsg, recMsg,
+    devices, camDevice, wsadzUrzadzenie,
+    orbPrompt, orbAnswer, orbBusy, brain, setBrain, setOrbPrompt,
+    orbStan, orbPauza, orbPamiec,
+    micDevices, micDevice, setMicDevice,
+  };
+
+  useEffect(() => {
+    const base = getBridgeBase();
+    let zrodlo: EventSource | null = null;
+    let ponow: number | null = null;
+    let zamkniete = false;
+
+    const wykonaj = (p: { polecenie: string; wartosc?: string; tekst?: string; tytul?: string; mp4?: boolean; gniazdo?: string; urzadzenie?: string }) => {
+      const r = pilotRef.current;
+      if (!r) return;
+      setPilotOstatnie(`${p.polecenie}${p.wartosc ? ` = ${p.wartosc}` : ''}`);
+
+      switch (p.polecenie) {
+        case 'start-transmisje':
+          if (!r.isBroadcasting) r.startBroadcast();
+          break;
+        case 'stop-transmisje':
+          if (r.isBroadcasting) r.stopBroadcast();
+          break;
+        case 'start-nagranie':
+          if (r.isRecording) break;
+          // Tytuł i MP4 w refy PRZED startem — `setState` nie zdążyłby.
+          if (p.tytul) { episodeTitleRef.current = p.tytul; setEpisodeTitle(p.tytul); }
+          wantMp4Ref.current = p.mp4 === true;
+          setWantMp4(p.mp4 === true);
+          r.startRecording();
+          break;
+        case 'stop-nagranie':
+          if (r.isRecording) r.stopRecording();
+          break;
+        case 'scena':
+          if (p.wartosc) setLayout(p.wartosc as LayoutMode);
+          break;
+        case 'program':
+          if (!p.wartosc) break;
+          // Ręczne cięcie z telefonu nie ma sensu, dopóki reżyser tnie sam — przestawiamy go.
+          setDirectorMode('MANUAL');
+          directorRef.current = 'MANUAL';
+          cutTo(p.wartosc as ProgramSource);
+          break;
+        case 'rezyser':
+          if (p.wartosc) { setDirectorMode(p.wartosc as DirectorMode); directorRef.current = p.wartosc as DirectorMode; }
+          break;
+        case 'mikrofon': {
+          const chceWyciszyc = p.wartosc === 'wylacz';
+          if (chceWyciszyc !== r.isMicMuted) r.toggleMic();
+          break;
+        }
+        case 'orb':
+          if (!p.tekst) break;
+          // Pytanie z telefonu ma być WIDOCZNE na ekranie Katedry — inaczej
+          // przy stole nikt nie wie, skąd się wzięła odpowiedź ORBA.
+          r.setOrbPrompt(p.tekst);
+          r.askOrb(p.tekst);
+          break;
+        case 'orb-mozg':
+          if (p.wartosc === 'LOCAL' || p.wartosc === 'CLOUD') r.setBrain(p.wartosc);
+          break;
+        case 'mikrofon-urzadzenie': {
+          const id = String(p.urzadzenie ?? '');
+          // Puste = wróć do dźwięku z gniazda kamery. Nieznane id odrzucamy:
+          // lista mikrofonów żyje w tej karcie, nie w telefonie.
+          if (id && !r.micDevices.some((d) => d.deviceId === id)) {
+            setPilotOstatnie('mikrofon: nie znam tego urządzenia');
+            break;
+          }
+          r.setMicDevice(id);
+          break;
+        }
+        case 'kamera': {
+          // Most sprawdził już nazwę gniazda; my pilnujemy, czy TA karta zna
+          // to urządzenie — id przychodzi z telefonu, a lista żyje tutaj.
+          // Puste = „wróć do domyślnego", więc przechodzi zawsze.
+          const gniazdo = p.gniazdo as CamId | undefined;
+          if (!gniazdo || !(gniazdo in r.camDevice)) break;
+          const id = String(p.urzadzenie ?? '');
+          if (id && !r.devices.some((d) => d.deviceId === id)) {
+            setPilotOstatnie(`kamera: nie znam tego urządzenia`);
+            break;
+          }
+          r.wsadzUrzadzenie(gniazdo, id);
+          break;
+        }
+        default:
+          break;
+      }
+    };
+
+    const podlacz = () => {
+      if (zamkniete) return;
+      try {
+        zrodlo = new EventSource(`${base}/api/studio/pilot/strumien`);
+      } catch {
+        return;   // przeglądarka bez EventSource — pilot po prostu nie działa
+      }
+
+      zrodlo.addEventListener('witaj', () => setPilotPodlaczony(true));
+      zrodlo.addEventListener('polecenie', (ev) => {
+        try { wykonaj(JSON.parse((ev as MessageEvent).data)); }
+        catch { /* nie-JSON — ignorujemy */ }
+      });
+      zrodlo.onerror = () => {
+        setPilotPodlaczony(false);
+        try { zrodlo?.close(); } catch { /* noop */ }
+        zrodlo = null;
+        // Most może się restartować — wracamy po chwili zamiast gasnąć na dobre.
+        if (!zamkniete && ponow === null) {
+          ponow = window.setTimeout(() => { ponow = null; podlacz(); }, 4000);
+        }
+      };
+    };
+    podlacz();
+
+    // Meldunek stanu — most sam z siebie NIE WIDZI kanwy, więc bez tego telefon
+    // nie miałby skąd wiedzieć, czy coś leci. Serwis uznaje meldunek za świeży 25 s.
+    const melduj = () => {
+      const r = pilotRef.current;
+      if (!r) return;
+      const tresc = {
+        live: r.isBroadcasting, nagrywa: r.isRecording,
+        scena: r.layout, program: r.program, rezyser: r.directorMode,
+        mikrofon: !r.isMicMuted, recSekundy: r.recSeconds,
+        kamery: (Object.keys(r.camActive) as CamId[]).filter((id) => r.camActive[id]),
+        kanaly: r.kanaly.filter((k) => k.wlaczony && k.gotowy).map((k) => k.nazwa),
+        komunikat: r.relayMsg || r.recMsg || '',
+        // Telefon nie ma jak zobaczyć kamer wpiętych do maszyny Katedry —
+        // dlatego lista jedzie w meldunku. Puste `nazwa` = przeglądarka jeszcze
+        // nie dostała zgody na kamerę i ukrywa etykiety; mówimy to wprost.
+        urzadzenia: r.devices.map((d, i) => ({
+          id: d.deviceId,
+          nazwa: d.label || `Kamera ${i + 1} (nazwa ukryta do zgody)`,
+        })),
+        gniazda: (Object.keys(r.camDevice) as CamId[]).map((id) => ({
+          gniazdo: id,
+          urzadzenie: r.camDevice[id],
+          czynne: r.camActive[id] === true,
+        })),
+        // Telefon pytał ORBA i nie dostawał NIC — pytanie szło, odpowiedź
+        // zostawała w Katedrze. Teraz wraca tą samą drogą co reszta stanu.
+        // Tniemy do 1200 znaków: to meldunek co 5 s, nie archiwum rozmowy.
+        mikrofony: r.micDevices.map((d, i) => ({
+          id: d.deviceId,
+          nazwa: d.label || `Mikrofon ${i + 1} (nazwa ukryta do zgody)`,
+        })),
+        mikrofonUrzadzenie: r.micDevice,
+        orb: {
+          pytanie: r.orbPrompt.slice(0, 500),
+          odpowiedz: r.orbAnswer.slice(0, 1200),
+          pracuje: r.orbBusy,
+          mozg: r.brain,
+          // 🔮 Czysty event pod ekran telefonu. Starsza apka pola nie zna
+          // i po prostu je pomija — nowego APK do tego NIE trzeba budować.
+          stan: r.orbStan,
+          opis: ORB_OPISY[r.orbStan as keyof typeof ORB_OPISY] ?? '',
+          pauza: r.orbPauza,
+          pamiec: r.orbPamiec,
+        },
+      };
+      void fetch(`${base}/api/studio/pilot/stan`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(tresc),
+      }).catch(() => { /* most śpi — następny meldunek za 5 s */ });
+    };
+    melduj();
+    const zegar = window.setInterval(melduj, 5000);
+
+    return () => {
+      zamkniete = true;
+      window.clearInterval(zegar);
+      if (ponow !== null) window.clearTimeout(ponow);
+      try { zrodlo?.close(); } catch { /* noop */ }
+    };
+  }, [cutTo]);
 
   // ═════════════════════════════════════════════════════════════════════════════
   //  CYKL ŻYCIA
@@ -1288,6 +1951,7 @@ export const PodcastCore: React.FC<PodcastCoreProps> = ({
     void refreshDevices();
     void refreshVoice();
     void refreshStudio();
+    void refreshKanaly();
     drawOrb();
 
     return () => {
@@ -1496,11 +2160,7 @@ export const PodcastCore: React.FC<PodcastCoreProps> = ({
               <span className="text-[10px] font-mono text-cyan-300 w-16 shrink-0">{slot.tag}</span>
               <select
                 value={camDevice[slot.id]}
-                onChange={(e) => {
-                  const id = e.target.value;
-                  setCamDevice((prev) => ({ ...prev, [slot.id]: id }));
-                  if (camActive[slot.id]) { stopCam(slot.id); void startCam(slot.id, id); }
-                }}
+                onChange={(e) => wsadzUrzadzenie(slot.id, e.target.value)}
                 className="flex-1 min-w-0 bg-black/50 border border-cyan-700/30 rounded-md px-2 py-1 text-[10px] text-slate-300 outline-hidden"
               >
                 <option value="">— domyślne urządzenie —</option>
@@ -1510,6 +2170,27 @@ export const PodcastCore: React.FC<PodcastCoreProps> = ({
               </select>
             </div>
           ))}
+        </div>
+
+        {/* 🎤 Mikrofon na antenie — JEDNO źródło, osobne od kamer. */}
+        <div className="flex items-center gap-2 mt-2 pt-2 border-t border-white/10">
+          <span className="text-[10px] font-mono text-emerald-300 w-16 shrink-0">🎤 MIC</span>
+          <select
+            value={micDevice}
+            onChange={(e) => setMicDevice(e.target.value)}
+            className="flex-1 min-w-0 bg-black/50 border border-emerald-700/30 rounded-md px-2 py-1 text-[10px] text-slate-300 outline-hidden"
+          >
+            <option value="">— z gniazda kamery ({micSlot.replace('CAM_', 'CAM ').replace(/_.*/, '')}) —</option>
+            {micDevices.map((d, i) => (
+              <option key={d.deviceId || i} value={d.deviceId}>{d.label || `Mikrofon ${i + 1}`}</option>
+            ))}
+          </select>
+        </div>
+        <div className="text-[9px] font-mono text-gray-500 mt-1 leading-relaxed">
+          Na antenę idzie <b>jeden</b> mikrofon — dwa naraz to pogłos i sprzężenie.
+          Wybrane urządzenie wygrywa z dźwiękiem doczepionym do kamery.
+          Obróbka przeglądarki (redukcja szumu, auto-poziom) jest <b>wyłączona</b> —
+          poziom ustaw na samym urządzeniu.
         </div>
 
         {/* 🔌 Podłączenia zewnętrzne: telefon przez Wi-Fi, grabber, wirtualna kamera. */}
@@ -1573,6 +2254,106 @@ export const PodcastCore: React.FC<PodcastCoreProps> = ({
           >
             {orbBusy ? 'MYŚLI...' : 'ZAPYTAJ ORB'}
           </button>
+        </div>
+
+        {/* 🔮 STEROWANIE ORBEM — stan, przerwanie, pauza, pamięć. */}
+        <div className="flex flex-wrap items-center gap-2 bg-black/30 border border-cyan-900/30 rounded-lg px-2.5 py-2">
+          <span className="text-[9px] font-mono tracking-widest text-gray-500">STAN</span>
+          {ORB_STANY.map((s) => (
+            <button
+              key={s}
+              onClick={() => orbWymusStan(s)}
+              title={`${ORB_OPISY[s as keyof typeof ORB_OPISY]} — kliknięcie WYMUSZA stan (podgląd/test)`}
+              className={`px-2 py-0.5 rounded-sm text-[9px] font-mono border transition-colors ${
+                orbStan === s
+                  ? 'bg-cyan-500/25 border-cyan-400/60 text-cyan-200'
+                  : 'bg-white/5 border-white/10 text-gray-400 hover:bg-white/10'
+              }`}
+            >
+              {s}
+            </button>
+          ))}
+
+          <button
+            onClick={orbStop}
+            className="px-2.5 py-0.5 rounded-sm text-[9px] font-mono bg-rose-900/40 border border-rose-500/40 text-rose-200 hover:bg-rose-900/60"
+            title="Przerywa odpowiedź w locie i sprowadza ORBA do ciszy"
+          >
+            ⏹ STOP / RESET
+          </button>
+
+          <button
+            onClick={() => setOrbPauza((p) => !p)}
+            className={`px-2.5 py-0.5 rounded-sm text-[9px] font-mono border ${
+              orbPauza
+                ? 'bg-amber-900/40 border-amber-500/40 text-amber-200'
+                : 'bg-emerald-900/30 border-emerald-500/30 text-emerald-200'
+            }`}
+            title={orbPauza ? 'ORB nie przyjmuje pytań — także z telefonu' : 'ORB odpowiada'}
+          >
+            {orbPauza ? '⏸ PAUZA' : '▶ AKTYWNY'}
+          </button>
+
+          <span className="ml-auto text-[9px] font-mono text-gray-400">
+            🧠 {orbPamiec.wymian} wymian · {orbPamiec.faktow} ustaleń
+          </span>
+          <button
+            onClick={() => void wyczyscPamiecOrba('wymiany')}
+            className="px-2 py-0.5 rounded-sm text-[9px] font-mono bg-white/5 border border-white/10 text-gray-400 hover:bg-white/10"
+            title="Kasuje historię rozmów, ustalenia zostają"
+          >
+            🧹 rozmowy
+          </button>
+          <button
+            onClick={() => void wyczyscPamiecOrba('wszystko')}
+            className="px-2 py-0.5 rounded-sm text-[9px] font-mono bg-white/5 border border-white/10 text-gray-400 hover:bg-white/10"
+            title="Kasuje CAŁĄ pamięć ORBA"
+          >
+            🧹 wszystko
+          </button>
+        </div>
+
+        {/* 🎙️ GŁOS — lokalny Whisper, nic nie wychodzi z maszyny. */}
+        <div className="flex flex-wrap items-center gap-2 bg-black/30 border border-emerald-900/30 rounded-lg px-2.5 py-2">
+          <button
+            onClick={() => void mowDoOrba()}
+            disabled={orbBusy && !nagrywamGlos}
+            className={`px-3 py-1 rounded-md text-[10px] font-bold tracking-wider border transition-colors disabled:opacity-40 ${
+              nagrywamGlos
+                ? 'bg-rose-500/25 border-rose-400/60 text-rose-200 animate-pulse'
+                : 'bg-emerald-900/30 border-emerald-500/40 text-emerald-200 hover:bg-emerald-900/50'
+            }`}
+            title="Naciśnij, mów, naciśnij jeszcze raz. Transkrybuje lokalny Whisper."
+          >
+            {nagrywamGlos ? '⏹ KONIEC — WYŚLIJ' : '🎙️ MÓW DO ORBA'}
+          </button>
+
+          <button
+            onClick={() => setSluchamHasla((s) => !s)}
+            className={`px-2.5 py-1 rounded-md text-[10px] font-mono border ${
+              sluchamHasla
+                ? 'bg-cyan-500/20 border-cyan-400/50 text-cyan-200'
+                : 'bg-white/5 border-white/10 text-gray-400 hover:bg-white/10'
+            }`}
+            title="Nasłuch okien po 5 s. Każde okno to osobne uruchomienie Whispera — przy nagrywaniu odcinka obciąża procesor."
+          >
+            {sluchamHasla ? '👂 NASŁUCHUJE' : '👂 nasłuch hasła'}
+          </button>
+
+          <label className="text-[9px] font-mono text-gray-500">hasło</label>
+          <input
+            value={hasloOrba}
+            onChange={(e) => setHasloOrba(e.target.value)}
+            placeholder={HASLO_DOMYSLNE}
+            className="w-28 bg-black/50 border border-white/10 rounded-md px-2 py-0.5 text-[10px] text-slate-300 outline-hidden"
+            title="Co trzeba powiedzieć, żeby ORB odpowiedział. Puste = nasłuch głuchy."
+          />
+
+          {glosMsg && <span className="text-[9px] font-mono text-amber-300">{glosMsg}</span>}
+
+          <span className="ml-auto text-[9px] font-mono text-gray-500">
+            Whisper lokalnie · model small
+          </span>
         </div>
 
         {orbAnswer && (
@@ -1707,6 +2488,7 @@ export const PodcastCore: React.FC<PodcastCoreProps> = ({
           </span>
         </div>
 
+        {/* ── Stan Mostu: ffmpeg, kanały, pilot ── */}
         <div className="flex flex-wrap items-center gap-2">
           <span className={`text-[10px] font-mono px-2 py-1 rounded border ${
             studio.ffmpeg ? 'bg-emerald-950/40 border-emerald-500/40 text-emerald-300' : 'bg-red-950/40 border-red-500/40 text-red-300'
@@ -1714,24 +2496,152 @@ export const PodcastCore: React.FC<PodcastCoreProps> = ({
             ffmpeg: {studio.ffmpeg ? 'OK' : 'BRAK'}
           </span>
           <span className={`text-[10px] font-mono px-2 py-1 rounded border ${
-            studio.rtmpConfigured ? 'bg-emerald-950/40 border-emerald-500/40 text-emerald-300' : 'bg-amber-950/40 border-amber-500/40 text-amber-300'
+            kanalyCzynne.length ? 'bg-emerald-950/40 border-emerald-500/40 text-emerald-300' : 'bg-amber-950/40 border-amber-500/40 text-amber-300'
           }`}>
-            klucz RTMP: {studio.rtmpConfigured ? studio.rtmpKeyMasked : 'BRAK'}
+            {kanalyCzynne.length
+              ? `na antenę pójdzie: ${kanalyCzynne.map((k) => k.nazwa).join(' + ')}`
+              : 'Żaden kanał nie jest gotowy'}
           </span>
-          <input
-            type="password"
-            value={rtmpKeyInput}
-            onChange={(e) => setRtmpKeyInput(e.target.value)}
-            placeholder="Klucz transmisji YouTube (zostaje na Moście)"
-            className="flex-1 min-w-[200px] bg-black/50 border border-cyan-700/30 focus:border-cyan-500/60 rounded-lg px-3 py-1.5 text-[11px] text-slate-200 outline-hidden"
-          />
-          <button
-            onClick={() => void saveRtmpKey()}
-            disabled={!rtmpKeyInput.trim()}
-            className="px-3 py-1.5 rounded-lg text-[10px] font-mono bg-white/5 border border-cyan-500/40 text-cyan-200 hover:bg-cyan-500/20 disabled:opacity-40"
+          <span
+            title={pilotPodlaczony
+              ? 'Telefon (StoL) może sterować tą kartą — miks powstaje tutaj.'
+              : 'Most nie ma połączenia z tą kartą — telefon zobaczy „Katedra nie słucha".'}
+            className={`text-[10px] font-mono px-2 py-1 rounded border ${
+              pilotPodlaczony ? 'bg-sky-950/40 border-sky-500/40 text-sky-300' : 'bg-white/5 border-white/10 text-gray-500'
+            }`}
           >
-            ZAPISZ KLUCZ
-          </button>
+            🎛️ pilot: {pilotPodlaczony ? 'SŁUCHAM' : 'brak'}{pilotOstatnie ? ` · ${pilotOstatnie}` : ''}
+          </span>
+        </div>
+
+        {/* ── 📡 Kanały nadawania (multistream) ── */}
+        <div className="rounded-lg border border-cyan-900/40 bg-black/30 p-2 space-y-2">
+          <div className="flex items-center justify-between">
+            <span className="text-[10px] font-mono tracking-wider text-cyan-300">
+              📡 KANAŁY NADAWANIA ({kanaly.length}/{maxKanalow})
+            </span>
+            <span className="text-[9px] font-mono text-gray-500">
+              jedno kodowanie → wszystkie kanały naraz
+            </span>
+          </div>
+
+          {kanaly.length === 0 && (
+            <p className="text-[10px] font-mono text-gray-500">
+              Brak kanałów. Dodaj pierwszy — klucz zostaje na Moście, do przeglądarki wraca sama maska.
+            </p>
+          )}
+
+          {kanaly.map((k) => (
+            <div key={k.id} className="flex flex-wrap items-center gap-2 border-t border-white/5 pt-2 first:border-t-0 first:pt-0">
+              <button
+                onClick={() => void zapiszKanalNaMoscie({ id: k.id, wlaczony: !k.wlaczony })}
+                title={k.wlaczony ? 'Wyłącz ten kanał' : 'Włącz ten kanał'}
+                className={`px-2 py-1 rounded text-[10px] font-mono border ${
+                  k.wlaczony && k.gotowy ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-200'
+                    : k.wlaczony ? 'bg-amber-500/15 border-amber-500/40 text-amber-200'
+                    : 'bg-white/5 border-white/10 text-gray-500'
+                }`}
+              >
+                {k.wlaczony ? (k.gotowy ? '● ON' : '○ BEZ KLUCZA') : '○ OFF'}
+              </button>
+
+              <span className="text-[11px] font-mono text-slate-200 min-w-[90px]">{k.nazwa}</span>
+              <span className="text-[9px] font-mono text-gray-500 truncate max-w-[240px]">{k.url}</span>
+              <span className="text-[9px] font-mono text-gray-400">{k.kluczMaska || '—'}</span>
+
+              {kluczKanalu?.id === k.id ? (
+                <>
+                  <input
+                    type="password"
+                    autoFocus
+                    value={kluczKanalu.klucz}
+                    onChange={(e) => setKluczKanalu({ id: k.id, klucz: e.target.value })}
+                    onKeyDown={(e) => { if (e.key === 'Escape') setKluczKanalu(null); }}
+                    placeholder="Nowy klucz transmisji"
+                    className="flex-1 min-w-[160px] bg-black/50 border border-cyan-700/30 focus:border-cyan-500/60 rounded px-2 py-1 text-[10px] text-slate-200 outline-hidden"
+                  />
+                  <button
+                    onClick={async () => {
+                      if (await zapiszKanalNaMoscie({ id: k.id, klucz: kluczKanalu.klucz.trim() })) setKluczKanalu(null);
+                    }}
+                    disabled={!kluczKanalu.klucz.trim()}
+                    className="px-2 py-1 rounded text-[10px] font-mono bg-white/5 border border-cyan-500/40 text-cyan-200 hover:bg-cyan-500/20 disabled:opacity-40"
+                  >
+                    ZAPISZ
+                  </button>
+                  <button
+                    onClick={() => setKluczKanalu(null)}
+                    className="px-2 py-1 rounded text-[10px] font-mono bg-white/5 border border-white/10 text-gray-400"
+                  >
+                    ANULUJ
+                  </button>
+                </>
+              ) : (
+                <>
+                  <button
+                    onClick={() => setKluczKanalu({ id: k.id, klucz: '' })}
+                    className="px-2 py-1 rounded text-[10px] font-mono bg-white/5 border border-white/10 text-gray-300 hover:bg-white/10"
+                  >
+                    🔑 klucz
+                  </button>
+                  <button
+                    onClick={() => void usunKanalZMostu(k.id)}
+                    className="px-2 py-1 rounded text-[10px] font-mono bg-white/5 border border-red-500/30 text-red-300 hover:bg-red-500/15"
+                  >
+                    ✕
+                  </button>
+                </>
+              )}
+            </div>
+          ))}
+
+          {kanaly.length < maxKanalow && (
+            <div className="flex flex-wrap items-center gap-2 border-t border-white/5 pt-2">
+              {presety.map((p) => (
+                <button
+                  key={p.id}
+                  onClick={() => setNowyKanal({ nazwa: p.nazwa, url: p.url, klucz: '' })}
+                  className="px-2 py-1 rounded text-[10px] font-mono bg-white/5 border border-white/10 text-gray-300 hover:bg-white/10"
+                >
+                  + {p.nazwa}
+                </button>
+              ))}
+              <input
+                value={nowyKanal.nazwa}
+                onChange={(e) => setNowyKanal((v) => ({ ...v, nazwa: e.target.value }))}
+                placeholder="Nazwa"
+                className="w-28 bg-black/50 border border-white/10 focus:border-cyan-500/60 rounded px-2 py-1 text-[10px] text-slate-200 outline-hidden"
+              />
+              <input
+                value={nowyKanal.url}
+                onChange={(e) => setNowyKanal((v) => ({ ...v, url: e.target.value }))}
+                placeholder="rtmp://… (adres ingest)"
+                className="flex-1 min-w-[180px] bg-black/50 border border-white/10 focus:border-cyan-500/60 rounded px-2 py-1 text-[10px] text-slate-200 outline-hidden"
+              />
+              <input
+                type="password"
+                value={nowyKanal.klucz}
+                onChange={(e) => setNowyKanal((v) => ({ ...v, klucz: e.target.value }))}
+                placeholder="Klucz transmisji"
+                className="w-40 bg-black/50 border border-white/10 focus:border-cyan-500/60 rounded px-2 py-1 text-[10px] text-slate-200 outline-hidden"
+              />
+              <button
+                onClick={async () => {
+                  const ok = await zapiszKanalNaMoscie({
+                    nazwa: nowyKanal.nazwa.trim() || 'Kanał',
+                    url: nowyKanal.url.trim(),
+                    klucz: nowyKanal.klucz.trim(),
+                    wlaczony: true,
+                  });
+                  if (ok) setNowyKanal({ nazwa: '', url: '', klucz: '' });
+                }}
+                disabled={!nowyKanal.url.trim() || !nowyKanal.klucz.trim()}
+                className="px-3 py-1 rounded text-[10px] font-mono bg-white/5 border border-cyan-500/40 text-cyan-200 hover:bg-cyan-500/20 disabled:opacity-40"
+              >
+                DODAJ KANAŁ
+              </button>
+            </div>
+          )}
         </div>
 
         {(relayMsg || recMsg) && (

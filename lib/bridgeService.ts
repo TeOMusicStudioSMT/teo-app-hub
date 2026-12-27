@@ -5,7 +5,9 @@
  * nasłuchującego na lokalnym porcie 3001. 
  */
 
-const DEFAULT_BRIDGE_URL = 'http://127.0.0.1:3001/api/bridge/execute';
+/** Most Suwerena na jego własnej maszynie. JEDNO miejsce z tym adresem. */
+export const MOST_LOKALNY = 'http://127.0.0.1:3001';
+const DEFAULT_BRIDGE_URL = `${MOST_LOKALNY}/api/bridge/execute`;
 const BRIDGE_PATH = '/api/bridge/execute';
 
 /** Klucz Kwantowego Tunelu (Cloudflare) w localStorage. */

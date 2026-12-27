@@ -12,6 +12,8 @@
  * chmury — więc świadomie tego nie robimy i mówimy o tym wprost w panelu.
  */
 
+import { MOST_LOKALNY } from './bridgeService';
+
 export interface Gosc {
     id: string;
     nazwa: string;
@@ -42,9 +44,28 @@ export class StudioGosci {
         this.opcje.onZmiana?.([...this.goscie.values()]);
     }
 
+    /**
+     * ⚠️ KANAŁ GOŚCI PUKA DO MOSTU, NIE DO STRONY.
+     *
+     * Dawniej braliśmy `window.location.origin` i to był błąd, który kosztował
+     * Suwerena wieczór testów: Hub bywa serwowany przez Vite (u Suwerena
+     * `localhost:5176`), a Vite nie zna trasy `/api/studio/gosc` ani WebSocketów
+     * mostu — gniazdo odbijało się natychmiast, a panel pisał „czy Most stoi?",
+     * choć most stał i odpowiadał (sprawdzone też przez tunel).
+     *
+     * Dlatego: strona z localhosta (DOWOLNY port) = pukamy wprost do mostu na 3001.
+     * Strona z tunelu (telefon, zdalny gość) = zostaje jej origin, bo tam most
+     * JEST tą stroną, a `wss://` przez Cloudflare działa.
+     */
+    private bazaMostu(): string {
+        if (typeof window === 'undefined') return MOST_LOKALNY;
+        const { hostname, origin } = window.location;
+        const przyMaszynie = hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '[::1]' || hostname === '::1';
+        return przyMaszynie ? MOST_LOKALNY : origin;
+    }
+
     private adres(): string {
-        const baza = this.opcje.baza
-            ?? (typeof window !== 'undefined' ? window.location.origin : 'http://127.0.0.1:3001');
+        const baza = this.opcje.baza ?? this.bazaMostu();
         const u = new URL(baza);
         u.protocol = u.protocol === 'https:' ? 'wss:' : 'ws:';
         u.pathname = '/api/studio/gosc';
@@ -54,11 +75,19 @@ export class StudioGosci {
 
     otworz(): void {
         this.zamkniete = false;
+        this.log(`Łączę z kanałem gości (pokój ${this.kod})…`);
         const ws = new WebSocket(this.adres());
         this.ws = ws;
 
         ws.onopen = () => this.log(`Pokój ${this.kod} otwarty — czekam na telefony.`);
-        ws.onerror = () => this.log('Kanał gości nie odpowiada — czy Most stoi?');
+        // ⚠️ KŁAMLIWY ALARM: `close()` na gnieździe w stanie CONNECTING przerywa
+        // połączenie i przeglądarka ODPALA `error` — a most stoi jak stał.
+        // Tak robi każde przekucie kodu i każdy podwójny montaż efektu w React.
+        // Dlatego po naszym własnym zamknięciu milczymy, zamiast straszyć Suwerena.
+        ws.onerror = () => {
+            if (this.zamkniete) return;
+            this.log('Kanał gości nie odpowiada — czy Most stoi?');
+        };
         ws.onclose = () => {
             if (!this.zamkniete) this.log('Kanał gości zamknięty.');
         };
@@ -156,7 +185,15 @@ export class StudioGosci {
     zamknij(): void {
         this.zamkniete = true;
         for (const id of [...this.goscie.keys()]) this.zamknijGoscia(id);
-        if (this.ws) { try { this.ws.close(); } catch { /* nieistotne */ } this.ws = null; }
+        if (this.ws) {
+            // Zdejmujemy słuchaczy PRZED `close()`: inaczej gniazdo, które jeszcze
+            // się łączyło, dorzuca `error` i `close` już po naszej decyzji i dziennik
+            // pokazuje awarię, której nie było.
+            const ws = this.ws;
+            ws.onopen = null; ws.onerror = null; ws.onclose = null; ws.onmessage = null;
+            try { ws.close(); } catch { /* nieistotne */ }
+            this.ws = null;
+        }
         this.rozglos();
     }
 }
