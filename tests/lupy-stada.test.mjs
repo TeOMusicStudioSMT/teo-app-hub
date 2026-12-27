@@ -29,3 +29,7 @@ test('autorzy na zmianę, dubel odpada, trzy czekające zatrzymują nowe, a star
     const a = await k.L.zaproponuj(); k.zegar.t += 1000; const b = await k.L.zaproponuj(); assert.deepEqual([a.autor, b.autor, b.talizman?.nazwa.pl], ['paleta', 'pionek', 'Guzik Olbrzyma']); k.zegar.t += 1000; assert.equal((await k.L.zaproponuj()).autor, 'paleta'); await assert.rejects(k.L.zaproponuj(), /czekają już 3/);
     k.zegar.t += 15 * 864e5; assert.ok((await k.L.propozycje()).every((x) => x.stan === 'wygasla')); await assert.rejects((await warsztat([], { wykluci: [] })).L.zaproponuj(), /nie jest jeszcze wykluty/); const z = await (await warsztat(['nic', '{}'])).L.zaproponuj(); assert.equal(z.stan, 'blad'); assert.match(z.powod, /dwa razy/);
 });
+
+test('przyjęty talizman ma kształt, który Katedra umie opieczętować', opcje, async () => {
+    const { wadaPrzedmiotu } = await import('../services/PieczecPrzedmiotu.js'), k = await warsztat([JSON.stringify(DOBRY)]), p = await k.L.zaproponuj(); assert.deepEqual(await k.L.przedmioty(), []); await k.L.decyduj(p.id, 'przyjmij'); const [x] = await k.L.przedmioty(); assert.equal(wadaPrzedmiotu(x), null); assert.equal(x.zrodlo, 'teoquest-stado'); assert.equal((await k.L.talizmany())[0].zrodlo, 'stado', 'gra dostaje to, co dawniej');
+});

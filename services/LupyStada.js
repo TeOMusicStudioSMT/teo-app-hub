@@ -98,7 +98,9 @@ export function utworzLupyStada(cfg) {
     /** 🌙 Raz na noc, między 3 a 7: najwyżej jeden talizman. */
     async function nocnyPrzebieg() { const u = { wlaczony: true, ostatniaNoc: null, ...(await czytaj(USTAW, {})) }, d = new Date(teraz()), dzis = d.toISOString().slice(0, 10); if (!u.wlaczony || u.ostatniaNoc === dzis || d.getHours() < 3 || d.getHours() >= 7) return null; await pisz(USTAW, { ...u, ostatniaNoc: dzis }); try { return await zaproponuj(); } catch (e) { return { blad: e.message }; } }
     const startPetli = () => (process.env.OTAKOS_LUPY_STADA === '0' ? null : setInterval(() => { nocnyPrzebieg().catch(() => {}); }, 10 * 60_000));
-    return { talizmany, propozycje, zaproponuj, decyduj, zrodloIzby, nocnyPrzebieg, startPetli };
+    /** Przyjęte talizmany w kształcie, który Katedra pieczętuje (portal do innej gry). */
+    const przedmioty = async () => (await talizmany()).map((x) => ({ ...x, zrodlo: 'teoquest-stado' }));
+    return { talizmany, przedmioty, propozycje, zaproponuj, decyduj, zrodloIzby, nocnyPrzebieg, startPetli };
 }
 /** Trasy (Straż `/api/teoquest/`: maszyna; z telefonu decyzje idą przez Izbę zgód). */
 export function zamontujTrasyLupow(app, L) {

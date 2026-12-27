@@ -67,7 +67,7 @@ function podpisZgodny(t) {
 }
 
 /**
- * @param cfg {katalog (_OtakOs_Wymiar), katalogApek, nick(), klucz() publiczny base64 spki, podpisz(tekst), katedra(nick) z rejestru, szyna}
+ * @param cfg {katalog (_OtakOs_Wymiar), katalogApek, dodatki?(gra) przedmioty przyjęte w Katedrze po wydaniu gry, nick(), klucz() publiczny base64 spki, podpisz(tekst), katedra(nick) z rejestru, szyna}
  */
 export function utworzPieczecie(cfg) {
     const PLIK = path.join(cfg.katalog, 'pieczecie-grv.json');
@@ -84,7 +84,9 @@ export function utworzPieczecie(cfg) {
         catch (e) { throw Object.assign(new Error(e.code === 'ENOENT' ? `Gra „${gra}” nie wydaje katalogu przedmiotów (dist/grv/przedmioty.json).` : `Katalog przedmiotów gry „${gra}” jest nieczytelny.`), { status: 404 }); }
         if (d?.gra !== gra || !Array.isArray(d.przedmioty)) throw Object.assign(new Error(`Katalog przedmiotów gry „${gra}” jest nieczytelny.`), { status: 404 });
         const dobre = [], odrzucone = [], byly = new Set();
-        for (const p of d.przedmioty) {
+        // Talizmany od Stada (✓ w Izbie) żyją w Katedrze, a nie w wydanej grze: przechodzą te same sprawdziany co katalog.
+        const dodatki = await Promise.resolve(cfg.dodatki?.(gra)).catch(() => null);
+        for (const p of [...d.przedmioty, ...(Array.isArray(dodatki) ? dodatki : [])]) {
             const wada = wadaPrzedmiotu(p) ?? (byly.has(p.id) ? 'powtórzone id' : p.zrodlo !== gra && !p.zrodlo.startsWith(`${gra}-`) ? 'źródło z innej gry' : null);
             if (wada) odrzucone.push({ id: String(p?.id ?? '?').slice(0, 80), powod: wada }); else { byly.add(p.id); dobre.push(p); }
         }

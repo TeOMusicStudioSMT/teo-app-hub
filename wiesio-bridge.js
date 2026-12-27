@@ -4870,6 +4870,7 @@ const PieczecieGrv = utworzPieczecie({
     katalog: ANTIGRAVITY_DIR, katalogApek: APKI_DIR, szyna: Szyna,
     nick: async () => (await Wizytowka.profil()).nick || null, klucz: async () => (await Wizytowka.klucz()).publiczny,
     podpisz: (t) => Wizytowka.podpiszTekst(t), katedra: (n) => PaczkiGier.katedraZRejestru(n),
+    dodatki: async (gra) => (gra === 'teoquest' ? LupyStada.przedmioty() : []),
 });
 zamontujTrasyPieczeci(app, PieczecieGrv);
 // 🌀 Własność przedmiotów (services/WlasnoscPrzedmiotow.js): jeden egzemplarz, jedno miejsce, podpisana księga ruchów.
