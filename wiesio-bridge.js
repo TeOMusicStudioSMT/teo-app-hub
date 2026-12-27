@@ -113,6 +113,7 @@ import { utworzPlanGry } from './services/PlanGry.js';
 import { utworzBestiariusz } from './services/Bestiariusz.js';
 import { utworzPaczkiGier, zamontujTrasyGier, spakujKatalog } from './services/PaczkiGier.js';
 import { utworzPieczecie, zamontujTrasyPieczeci } from './services/PieczecPrzedmiotu.js';
+import { podzialPliku } from './services/PodzialWhispera.js';
 import { utworzWlasnosc, zamontujTrasyWlasnosci, wstrzyknijPrzystan } from './services/WlasnoscPrzedmiotow.js';
 import { zamontujTrasyRingu } from './services/RingTaneczny.js';
 import { zamontujTrasyAreny } from './services/ArenaSieciowa.js';
@@ -832,7 +833,7 @@ app.post('/api/bridge/autosync', async (req, res) => {
         try {
             const { stderr } = await execFileAsync(
                 WHISPER_EXE,
-                ['-m', modelPath, '-f', tempAudioPath, '--output-json-full', '-p', '4', '-l', 'pl', '-of', outputBasePath],
+                ['-m', modelPath, '-f', tempAudioPath, '--output-json-full', ...podzialPliku(tempAudioPath), '-l', 'pl', '-of', outputBasePath],
                 { cwd: BIN_DIR }
             );
             if (stderr) console.log(`[Wiesio-AI] 🤖 STDERR Whispera:\n${stderr}`);
@@ -13346,7 +13347,7 @@ app.post('/api/voice/transcribe', async (req, res) => {
         // których go uczono. `-sns` tłumi tokeny nie-mowy, `--prompt` kotwiczy polski i styl
         // rozmowy, a resztę nawiasów wycinamy niżej. Pusty wynik oddajemy JAKO PUSTY, nie
         // jako „słowa", które Delegat weźmie za polecenie.
-        await execFileAsync(WHISPER_EXE, ['-m', modelPath, '-f', wav, '--output-json-full', '-p', '4', '-l', 'pl', '-sns', '--prompt', 'Rozmowa po polsku z Katedrą OtakOS.', '-of', outBase], { cwd: BIN_DIR });
+        await execFileAsync(WHISPER_EXE, ['-m', modelPath, '-f', wav, '--output-json-full', ...podzialPliku(wav), '-l', 'pl', '-sns', '--prompt', 'Rozmowa po polsku z Katedrą OtakOS.', '-of', outBase], { cwd: BIN_DIR });
         if (!fsSync.existsSync(jsonFile)) throw new Error('Whisper nie wygenerował wyniku.');
         const out = JSON.parse(fsSync.readFileSync(jsonFile, 'utf8'));
         const segmenty = out.transcription || [];
@@ -14217,7 +14218,7 @@ async function transkrybujUlaw(ulaw, model = 'small') {
             '-f', 'mulaw', '-ar', '8000', '-ac', '1', '-i', surowy,
             '-ar', '16000', '-ac', '1', '-c:a', 'pcm_s16le', '-y', wav,
         ]);
-        await execFileAsync(WHISPER_EXE, ['-m', modelPath, '-f', wav, '--output-json-full', '-p', '4', '-l', 'pl', '-of', baza], { cwd: BIN_DIR });
+        await execFileAsync(WHISPER_EXE, ['-m', modelPath, '-f', wav, '--output-json-full', ...podzialPliku(wav), '-l', 'pl', '-of', baza], { cwd: BIN_DIR });
         if (!fsSync.existsSync(json)) throw new Error('Whisper nie wygenerował wyniku.');
         const out = JSON.parse(fsSync.readFileSync(json, 'utf8'));
         return (out.transcription || []).map(s => String(s.text || '').trim()).join(' ').replace(/\s+/g, ' ').trim();
@@ -15143,7 +15144,7 @@ app.post('/api/podcast/transcribe', async (req, res) => {
         await execFileAsync(ffmpegPath, ['-i', audioAbs, '-ar', '16000', '-ac', '1', '-c:a', 'pcm_s16le', '-y', wav]);
         const outBase = path.join(TEMP_DIR, 'whisper_tr_' + Date.now());
         jsonFile = outBase + '.json';
-        await execFileAsync(WHISPER_EXE, ['-m', modelPath, '-f', wav, '--output-json-full', '-p', '4', '-l', 'pl', '-of', outBase], { cwd: BIN_DIR });
+        await execFileAsync(WHISPER_EXE, ['-m', modelPath, '-f', wav, '--output-json-full', ...podzialPliku(wav), '-l', 'pl', '-of', outBase], { cwd: BIN_DIR });
         if (!fsSync.existsSync(jsonFile)) throw new Error('Whisper nie wygenerował wyniku.');
         const out = JSON.parse(fsSync.readFileSync(jsonFile, 'utf8'));
         const transcript = (out.transcription || []).map(s => String(s.text || '').trim()).join(' ').replace(/\s+/g, ' ').trim();
