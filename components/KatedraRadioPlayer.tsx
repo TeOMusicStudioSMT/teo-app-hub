@@ -4,7 +4,7 @@ import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useKatedraRadio } from '../context/KatedraRadioContext';
 import { QuantumForgeView } from './special/QuantumForgeView';
-import { Camera } from 'lucide-react';
+import { Camera, Search, X } from 'lucide-react';
 import { useAtom } from 'jotai';
 import { currentLyricAtom, isKaraokeEnabledAtom } from '../store/visualizerStore';
 import { Mic, FileText, Hammer } from 'lucide-react';
@@ -16,6 +16,12 @@ import { loadTeogochi, saveTeogochi, tickListening, stageOf } from '../lib/teogo
 import { aktywnyGatunek } from '../lib/teogochiStado';
 import { getTunnelUrl, setTunnelUrl } from '../lib/bridgeService';
 import WirTeogochi from './special/WirTeogochi';
+import {
+    czyUtworPasuje,
+    czyWklejonoSciezke,
+    folderUtworu,
+    wyczyscZapytanieSciezki,
+} from '../lib/musicSearch';
 
 
 
@@ -85,6 +91,15 @@ export function KatedraRadioPlayer() {
 
     // 🔎 Filtr biblioteki — przy setkach ścieżek lista bez wyszukiwarki jest bezużyteczna
     const [query, setQuery] = useState('');
+    const filteredTracks = React.useMemo(
+        () =>
+            radio.tracks
+                .map((track, index) => ({ track, index }))
+                .filter(({ track }) => czyUtworPasuje(track, query)),
+        [radio.tracks, query]
+    );
+    const cleanedQuery = wyczyscZapytanieSciezki(query);
+    const pastedPath = czyWklejonoSciezke(query);
     // 🛰️ Czy komendy jadą przez tunel (a nie na lokalny Most) — pokazujemy to przy awarii
     const [tunelUrl, setTunelUrl] = useState<string>(() => getTunnelUrl());
 
@@ -651,20 +666,73 @@ export function KatedraRadioPlayer() {
                             </div>
                         </div>
 
-                        {/* 🔎 Filtr — wybór ścieżki produkcyjnej z setek plików */}
-                        {radio.tracks.length > 6 && (
-                            <div style={{ padding: '6px 10px 0' }}>
-                                <input
-                                    value={query}
-                                    onChange={e => setQuery(e.target.value)}
-                                    placeholder="szukaj ścieżki..."
-                                    style={{
-                                        width: '100%', boxSizing: 'border-box',
-                                        background: 'rgba(0,0,0,0.4)', border: '1px solid rgba(180,100,255,0.22)',
-                                        borderRadius: 8, padding: '5px 8px', fontSize: 9, color: '#e9d5ff',
-                                        outline: 'none', fontFamily: "'JetBrains Mono', monospace",
-                                    }}
-                                />
+                        {/* 🔎 Wyszukiwarka — obsługuje fragmenty nazwy, kilka słów i pełną ścieżkę z Windows */}
+                        {radio.tracks.length > 0 && (
+                            <div style={{ padding: '8px 10px 2px' }}>
+                                <div style={{
+                                    display: 'flex', alignItems: 'center', gap: 6,
+                                    background: 'rgba(24, 16, 40, 0.9)',
+                                    border: `1px solid ${query.trim() ? 'rgba(192, 132, 252, 0.7)' : 'rgba(180, 100, 255, 0.4)'}`,
+                                    borderRadius: 9, padding: '6px 9px',
+                                    boxShadow: query.trim() ? '0 0 12px rgba(168, 85, 247, 0.18)' : 'none',
+                                }}>
+                                    <Search size={13} style={{ color: '#c084fc', flexShrink: 0 }} />
+                                    <input
+                                        value={query}
+                                        onChange={e => setQuery(e.target.value)}
+                                        onKeyDown={e => {
+                                            if (e.key === 'Enter' && filteredTracks.length > 0) {
+                                                radio.setTrack(filteredTracks[0].index);
+                                            } else if (e.key === 'Escape' && query) {
+                                                setQuery('');
+                                            }
+                                        }}
+                                        placeholder="Szukaj utworu lub wklej ścieżkę z dysku..."
+                                        style={{
+                                            flex: 1, minWidth: 0,
+                                            background: 'transparent', border: 'none',
+                                            fontSize: 11, color: '#f3e8ff',
+                                            outline: 'none', fontFamily: "'JetBrains Mono', monospace",
+                                        }}
+                                    />
+                                    {query && (
+                                        <button
+                                            type="button"
+                                            onClick={() => setQuery('')}
+                                            title="Wyczyść wyszukiwanie"
+                                            style={{
+                                                background: 'rgba(255,255,255,0.08)', border: 'none',
+                                                borderRadius: 5, color: '#e9d5ff',
+                                                width: 18, height: 18, display: 'flex',
+                                                alignItems: 'center', justifyContent: 'center',
+                                                cursor: 'pointer', flexShrink: 0,
+                                            }}
+                                        >
+                                            <X size={11} />
+                                        </button>
+                                    )}
+                                </div>
+                                {query.trim() && (
+                                    <div style={{
+                                        display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6,
+                                        marginTop: 4, padding: '0 2px', fontSize: 8.5,
+                                        color: filteredTracks.length > 0 ? '#c4b5fd' : '#fca5a5',
+                                    }}>
+                                        <span>
+                                            {filteredTracks.length > 0
+                                                ? `Znaleziono: ${filteredTracks.length} / ${radio.tracks.length}${filteredTracks.length === 1 ? ' · Enter = puść' : ''}`
+                                                : 'Brak dopasowań'}
+                                        </span>
+                                        {pastedPath && cleanedQuery && (
+                                            <span
+                                                title={cleanedQuery}
+                                                style={{ opacity: 0.75, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: 165 }}
+                                            >
+                                                📄 {cleanedQuery}
+                                            </span>
+                                        )}
+                                    </div>
+                                )}
                             </div>
                         )}
                         {/* 🐣 TeOgochi słucha razem z Tobą i komentuje co gra */}
@@ -737,41 +805,48 @@ export function KatedraRadioPlayer() {
                         </div>
 
                         <div style={playlistScrollStyle}>
-                            {radio.tracks
-                                .map((track, index) => ({ track, index }))
-                                // Szukamy w tytule ORAZ w ścieżce — `title` to sama nazwa pliku,
-                                // więc bez `filename` nie dało się znaleźć utworu po nazwie albumu
-                                // (np. „Krople" nie trafiało w „OtakOS RADIO Album's/7 Krople Wiatru/…").
-                                .filter(({ track }) => {
-                                    const q = query.trim().toLowerCase();
-                                    if (!q) return true;
-                                    return `${track.title ?? ''} ${track.filename ?? ''}`.toLowerCase().includes(q);
-                                })
-                                .map(({ track, index }) => (
+                            {filteredTracks.map(({ track, index }) => {
+                                const folder = folderUtworu(track.filename);
+                                const isActive = radio.currentIndex === index;
+                                return (
                                 <div
                                     key={track.id}
+                                    title={track.filename || track.title}
                                     style={{
                                         ...trackItemStyle,
-                                        backgroundColor: radio.currentIndex === index ? 'rgba(180, 100, 255, 0.15)' : 'transparent',
-                                        borderLeft: radio.currentIndex === index ? '2px solid #a78bfa' : '2px solid transparent',
+                                        backgroundColor: isActive ? 'rgba(180, 100, 255, 0.15)' : 'transparent',
+                                        borderLeft: isActive ? '2px solid #a78bfa' : '2px solid transparent',
                                     }}
                                     onClick={() => radio.setTrack(index)}
                                 >
                                     <div style={trackIndexStyle}>{(index + 1).toString().padStart(2, '0')}</div>
                                     <div style={trackNameStyle}>
-                                        <div style={{ color: radio.currentIndex === index ? '#e9d5ff' : '#a1a1aa' }}>
+                                        <div style={{
+                                            color: isActive ? '#e9d5ff' : '#d4d4d8',
+                                            overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
+                                        }}>
                                             {track.title}
                                         </div>
+                                        {(query.trim() || (folder && folder !== 'katalog główny')) && (
+                                            <div style={{
+                                                fontSize: '8.5px',
+                                                color: 'rgba(167, 139, 250, 0.55)',
+                                                overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
+                                                marginTop: 1,
+                                            }}>
+                                                {track.filename || folder}
+                                            </div>
+                                        )}
                                     </div>
-                                    {radio.currentIndex === index && radio.isPlaying && (
+                                    {isActive && radio.isPlaying && (
                                         <div style={playingDotStyle} />
                                     )}
                                 </div>
-                            ))}
-                            {radio.tracks.length > 0 && query.trim() &&
-                                !radio.tracks.some(t => `${t.title ?? ''} ${t.filename ?? ''}`.toLowerCase().includes(query.trim().toLowerCase())) && (
-                                <div style={{ padding: '14px 10px', fontSize: 8.5, color: 'rgba(255,255,255,0.3)', textAlign: 'center' }}>
-                                    Brak ścieżki pasującej do „{query.trim()}"
+                                );
+                            })}
+                            {radio.tracks.length > 0 && query.trim() && filteredTracks.length === 0 && (
+                                <div style={{ padding: '14px 10px', fontSize: 9.5, color: 'rgba(255,255,255,0.45)', textAlign: 'center', lineHeight: 1.5 }}>
+                                    Brak ścieżki pasującej do „{cleanedQuery || query.trim()}"
                                 </div>
                             )}
 

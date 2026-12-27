@@ -113,7 +113,8 @@ export function KatedraRadioProvider({ children }: { children: React.ReactNode }
     const auraTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
     const mediaRecorderRef = useRef<MediaRecorder | null>(null);
     const audioDestinationRef = useRef<MediaStreamAudioDestinationNode | null>(null);
-    const recordedChunksRef = useRef<Blob[]>([]);
+    const chunkQueueRef = useRef<Promise<void>>(Promise.resolve());
+    const isStoppingRecRef = useRef(false);
     const currentFilenameRef = useRef<string>('');
     
     // 🧬 Generator wektorów sonicznych — karmi się z pętli FFT niżej.
@@ -302,6 +303,19 @@ export function KatedraRadioProvider({ children }: { children: React.ReactNode }
                 source.connect(analyser);
                 analyser.connect(ctx.destination);
                 analyser.connect(dest);
+
+                // 🔇 Podtrzymanie ścieżki audio w MediaStreamDestination:
+                // bez choćby jednej próbki PCM w chwili MediaRecorder.start() (np. gdy REC
+                // kliknięto na pauzie albo na początku ciszy) Chromium tworzy .webm BEZ
+                // działającej ścieżki audio. Cichy oscylator (gain = 0) gwarantuje ciągły
+                // zegar audio bez wpływu na dźwięk.
+                const keepAlive = ctx.createOscillator();
+                const silence = ctx.createGain();
+                silence.gain.value = 0;
+                keepAlive.connect(silence);
+                silence.connect(dest);
+                keepAlive.start();
+
                 audioCtxRef.current = ctx;
                 analyserRef.current = analyser;
                 sourceRef.current   = source;
@@ -311,7 +325,7 @@ export function KatedraRadioProvider({ children }: { children: React.ReactNode }
             }
         }
         if (audioCtxRef.current?.state === 'suspended') {
-            audioCtxRef.current.resume();
+            audioCtxRef.current.resume().catch(() => {});
         }
     }, []);
 
@@ -352,6 +366,9 @@ export function KatedraRadioProvider({ children }: { children: React.ReactNode }
     const toggleRecording = useCallback(async () => {
         if (!state.isRecording) {
             setupAudioContext();
+            if (audioCtxRef.current?.state === 'suspended') {
+                await audioCtxRef.current.resume().catch(() => {});
+            }
 
             const canvas = document.querySelector('canvas[aria-label="Wizualizator orbity Katedry"]') as HTMLCanvasElement;
             if (!canvas) {
@@ -366,59 +383,84 @@ export function KatedraRadioProvider({ children }: { children: React.ReactNode }
             try {
                 const canvasStream = (canvas as any).captureStream(60);
                 const audioStream = audioDestinationRef.current?.stream;
-                
+
                 const tracks = [...canvasStream.getVideoTracks()];
                 if (audioStream) {
                     tracks.push(...audioStream.getAudioTracks());
                 }
-                
+
                 const mixedStream = new MediaStream(tracks);
-                const recorder = new MediaRecorder(mixedStream, { mimeType: 'video/webm' });
-                
-                // Generujemy jedną, stałą nazwę pliku dla tej sesji
-                currentFilenameRef.current = `PodCaT_${new Date().toISOString().replace(/[:.]/g, '-')}.webm`;
-                
-                recorder.ondataavailable = async (e) => {
-                    if (e.data && e.data.size > 0) {
-                        // Natychmiast ślemy do Wiesława!
+                const preferredTypes = [
+                    'video/webm;codecs=vp9,opus',
+                    'video/webm;codecs=vp8,opus',
+                    'video/webm;codecs=vp9',
+                    'video/webm;codecs=vp8',
+                    'video/webm',
+                ];
+                const mimeType = preferredTypes.find(t => MediaRecorder.isTypeSupported(t)) || 'video/webm';
+                const recorder = new MediaRecorder(mixedStream, {
+                    mimeType,
+                    audioBitsPerSecond: 192_000,
+                });
+
+                // Generujemy jedną, stałą nazwę pliku dla tej sesji i resetujemy kolejkę chunków
+                const sessionFilename = `PodCaT_${new Date().toISOString().replace(/[:.]/g, '-')}.webm`;
+                currentFilenameRef.current = sessionFilename;
+                chunkQueueRef.current = Promise.resolve();
+                isStoppingRecRef.current = false;
+
+                const blobToDataUrl = (blob: Blob): Promise<string> =>
+                    new Promise((resolve, reject) => {
                         const reader = new FileReader();
-                        reader.readAsDataURL(e.data);
-                        reader.onloadend = async () => {
+                        reader.onloadend = () => resolve(String(reader.result || ''));
+                        reader.onerror = () => reject(reader.error || new Error('FileReader error'));
+                        reader.readAsDataURL(blob);
+                    });
+
+                recorder.ondataavailable = (e) => {
+                    if (e.data && e.data.size > 0) {
+                        const chunkBlob = e.data;
+                        // Kolejka sekwencyjna: większy chunk nie wyprzedzi mniejszego,
+                        // a FINISH_PODCAT poczeka na domknięcie ostatniego APPEND_CHUNK.
+                        chunkQueueRef.current = chunkQueueRef.current.then(async () => {
                             try {
+                                const chunkData = await blobToDataUrl(chunkBlob);
                                 await fetch('http://127.0.0.1:3001/wiesio/action', {
                                     method: 'POST',
                                     headers: { 'Content-Type': 'application/json' },
                                     body: JSON.stringify({
                                         action: 'APPEND_CHUNK',
-                                        payload: { 
-                                            filename: currentFilenameRef.current, 
-                                            chunkData: reader.result 
-                                        }
-                                    })
+                                        payload: {
+                                            filename: sessionFilename,
+                                            chunkData,
+                                        },
+                                    }),
                                 });
-                            } catch (err) { 
-                                console.error("[PodCaT] Błąd taśmociągu!", err); 
+                            } catch (err) {
+                                console.error('[PodCaT] Błąd taśmociągu!', err);
                             }
-                        };
+                        });
                     }
                 };
-                
+
                 recorder.onstop = async () => {
                     setState(s => ({ ...s, isRecording: false }));
-                    // Mówimy Wiesławowi: "To wszystko, odpalaj Rafinerię!"
+                    isStoppingRecRef.current = false;
+                    // Czekamy, aż ostatni chunk ze stop() zostanie zakodowany i zapisany na dysku!
+                    await chunkQueueRef.current;
                     try {
                         const res = await fetch('http://127.0.0.1:3001/wiesio/action', {
                             method: 'POST',
                             headers: { 'Content-Type': 'application/json' },
                             body: JSON.stringify({
                                 action: 'FINISH_PODCAT',
-                                payload: { filename: currentFilenameRef.current }
-                            })
+                                payload: { filename: sessionFilename },
+                            }),
                         });
                         const data = await res.json();
                         console.log(`[PodCaT] 🏁 Taśmociąg zatrzymany. Wiesio: ${data.status}`);
                     } catch (err) {
-                        console.error("[PodCaT] Błąd przy finalizacji!", err);
+                        console.error('[PodCaT] Błąd przy finalizacji!', err);
                     }
                 };
 
@@ -433,12 +475,14 @@ export function KatedraRadioProvider({ children }: { children: React.ReactNode }
                 }, 5000);
 
             } catch (err) {
-                console.error("Recording error:", err);
+                console.error('Recording error:', err);
             }
         } else {
+            if (isStoppingRecRef.current) return;
+            isStoppingRecRef.current = true;
             // STOP RECORDING z Auto-Outro
             setState(s => ({ ...s, showOutro: true }));
-            
+
             // Odczekaj 4 sekundy, by Outro się nagrało na ostatnim chunku
             setTimeout(() => {
                 if (mediaRecorderRef.current) {

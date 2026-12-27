@@ -6,7 +6,7 @@
  * etapy jajko→legenda. Nastrój wpływa na jego żywe komentarze (AI dostaje
  * stage+mood). Stan lokalny (localStorage) — kompan jest TWÓJ, nie chmury.
  */
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useKatedraRadio, type SunoTrack } from '../context/KatedraRadioContext';
 import {
@@ -21,6 +21,7 @@ import {
     powiedzJakKompan, czyGlosWlaczony, ustawGlos, czemuNieSlychac, ucisz,
 } from '../lib/glosKompana';
 import { pobierzZasob, type WynikPobrania, type PozycjaZasobu } from '../services/AgentPantryService';
+import { czyUtworPasuje, folderUtworu } from '../lib/musicSearch';
 
 const BRIDGE = 'http://127.0.0.1:3001';
 
@@ -58,6 +59,41 @@ export const TeOgochiDom: React.FC<{ onClose: () => void }> = ({ onClose }) => {
     const [showList, setShowList] = useState(false);
     const [playlist, setPlaylist] = useState<JoannaTrack[]>([]);
     const [listLoading, setListLoading] = useState(false);
+
+    // 🔎 Wyszukiwarka utworów z _OtakOs_Muzyka (do puszczenia na odtwarzaczu i nagrania)
+    const [showSearch, setShowSearch] = useState(false);
+    const [searchQuery, setSearchQuery] = useState('');
+
+    useEffect(() => {
+        if (showSearch && radio.tracks.length === 0 && !radio.isLoading) {
+            void radio.loadPlaylist(undefined, false);
+        }
+    }, [showSearch, radio.tracks.length, radio.isLoading, radio]);
+
+    const searchMatches = useMemo(
+        () =>
+            radio.tracks
+                .map((track, index) => ({ track, index }))
+                .filter(({ track }) => czyUtworPasuje(track, searchQuery)),
+        [radio.tracks, searchQuery]
+    );
+
+    const handleAddLibraryTrackToFavorites = (track: SunoTrack) => {
+        const source = track.filename || track.audio_url || track.id;
+        const entry: JoannaTrack = {
+            id: trackIdFrom(source),
+            title: track.title || 'Bez tytułu',
+            filename: track.filename,
+            url: track.filename ? undefined : track.audio_url,
+            note: 'z biblioteki',
+        };
+        if (addUserTrack(entry)) {
+            setPlaylist(prev => [entry, ...prev.filter(p => p.id !== entry.id)]);
+            powiedz(`⭐ „${entry.title}" trafił do smakołyków!`);
+        } else {
+            powiedz('To już jest w ulubionych 😊');
+        }
+    };
 
     useEffect(() => {
         if (!showList || playlist.length > 0) return;
@@ -315,6 +351,140 @@ export const TeOgochiDom: React.FC<{ onClose: () => void }> = ({ onClose }) => {
                     style={{ flex: 1, padding: '8px 6px', borderRadius: 9, border: '1px solid rgba(192,132,252,0.4)', background: 'rgba(192,132,252,0.08)', color: '#d8b4fe', fontSize: 10, fontWeight: 700, cursor: 'pointer' }}>
                     🫳 POGŁASZCZ
                 </button>
+            </div>
+
+            {/* 🔎 Wyszukiwarka biblioteki _OtakOs_Muzyka */}
+            <div style={{ marginTop: 8, padding: 8, borderRadius: 11, background: 'rgba(168,85,247,0.06)', border: '1px solid rgba(168,85,247,0.28)' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+                    <span style={{ fontSize: 11, flexShrink: 0 }}>🔎</span>
+                    <input
+                        value={searchQuery}
+                        onFocus={() => setShowSearch(true)}
+                        onChange={e => {
+                            setSearchQuery(e.target.value);
+                            if (!showSearch) setShowSearch(true);
+                        }}
+                        onKeyDown={e => {
+                            if (e.key === 'Enter' && searchMatches.length > 0) {
+                                radio.setTrack(searchMatches[0].index);
+                                setWiggle(w => w + 1);
+                            } else if (e.key === 'Escape') {
+                                setSearchQuery('');
+                                setShowSearch(false);
+                            }
+                        }}
+                        placeholder="Szukaj utworu lub wklej ścieżkę..."
+                        style={{
+                            flex: 1, minWidth: 0,
+                            background: 'rgba(0,0,0,0.45)', border: '1px solid rgba(168,85,247,0.3)',
+                            borderRadius: 7, padding: '5px 7px', color: '#f3e8ff',
+                            fontSize: 9.5, fontFamily: 'inherit', outline: 'none',
+                        }}
+                    />
+                    {searchQuery && (
+                        <button
+                            type="button"
+                            onClick={() => setSearchQuery('')}
+                            title="Wyczyść"
+                            style={{ background: 'rgba(255,255,255,0.08)', border: 'none', borderRadius: 6, color: '#e9d5ff', width: 20, height: 22, cursor: 'pointer', fontSize: 9, flexShrink: 0 }}
+                        >
+                            ✕
+                        </button>
+                    )}
+                    <button
+                        type="button"
+                        onClick={() => setShowSearch(v => !v)}
+                        title={showSearch ? 'Zwiń wyniki' : 'Rozwiń bibliotekę _OtakOs_Muzyka'}
+                        style={{ background: 'rgba(168,85,247,0.12)', border: '1px solid rgba(168,85,247,0.35)', borderRadius: 6, color: '#d8b4fe', width: 22, height: 22, cursor: 'pointer', fontSize: 9, flexShrink: 0 }}
+                    >
+                        {showSearch ? '▲' : '▼'}
+                    </button>
+                </div>
+
+                {(showSearch || searchQuery.trim().length > 0) && (
+                    <div style={{ marginTop: 7 }}>
+                        {radio.isLoading ? (
+                            <div style={{ fontSize: 9, color: 'rgba(255,255,255,0.45)', textAlign: 'center', padding: '10px 0' }}>
+                                ⟳ Skanuję _OtakOs_Muzyka...
+                            </div>
+                        ) : radio.tracks.length === 0 ? (
+                            <div style={{ fontSize: 8.5, color: 'rgba(255,255,255,0.45)', textAlign: 'center', padding: '8px 4px', lineHeight: 1.5 }}>
+                                {radio.error ? `⚠ ${radio.error}` : 'Brak załadowanych utworów z _OtakOs_Muzyka.'}
+                                <div>
+                                    <button
+                                        type="button"
+                                        onClick={() => void radio.loadPlaylist(undefined, false)}
+                                        style={{ marginTop: 4, padding: '3px 8px', borderRadius: 6, border: '1px solid rgba(168,85,247,0.4)', background: 'rgba(168,85,247,0.12)', color: '#e9d5ff', fontSize: 8.5, cursor: 'pointer' }}
+                                    >
+                                        🔄 Odśwież bibliotekę
+                                    </button>
+                                </div>
+                            </div>
+                        ) : (
+                            <>
+                                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 8, color: searchMatches.length > 0 ? '#c4b5fd' : '#fca5a5', marginBottom: 4 }}>
+                                    <span>
+                                        {searchQuery.trim()
+                                            ? `Znaleziono: ${searchMatches.length} / ${radio.tracks.length}`
+                                            : `Biblioteka: ${radio.tracks.length} utworów (wpisz, by filtrować)`}
+                                    </span>
+                                    {searchMatches.length === 1 && <span>Enter = puść</span>}
+                                </div>
+                                <div style={{ maxHeight: 148, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 3 }}>
+                                    {searchMatches.length === 0 ? (
+                                        <div style={{ fontSize: 8.5, color: 'rgba(255,255,255,0.4)', textAlign: 'center', padding: '10px 4px' }}>
+                                            Brak utworu pasującego do frazy.
+                                        </div>
+                                    ) : searchMatches.slice(0, 50).map(({ track, index }) => {
+                                        const isCurrent = radio.currentIndex === index && radio.isPlaying;
+                                        const folder = folderUtworu(track.filename);
+                                        return (
+                                            <div key={track.id} style={{
+                                                display: 'flex', alignItems: 'center', gap: 4,
+                                                padding: '4px 6px', borderRadius: 7,
+                                                background: isCurrent ? 'rgba(168,85,247,0.22)' : 'rgba(255,255,255,0.03)',
+                                                border: `1px solid ${isCurrent ? 'rgba(192,132,252,0.55)' : 'rgba(255,255,255,0.06)'}`,
+                                            }}>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => {
+                                                        radio.setTrack(index);
+                                                        setWiggle(w => w + 1);
+                                                    }}
+                                                    title={`Puść w odtwarzaczu: ${track.filename || track.title}`}
+                                                    style={{ flex: 1, minWidth: 0, display: 'flex', alignItems: 'center', gap: 5, background: 'none', border: 'none', padding: 0, cursor: 'pointer', textAlign: 'left', color: 'inherit' }}
+                                                >
+                                                    <span style={{ fontSize: 10, flexShrink: 0 }}>{isCurrent ? '🔊' : '▶'}</span>
+                                                    <span style={{ minWidth: 0, flex: 1 }}>
+                                                        <span style={{ display: 'block', fontSize: 9, color: isCurrent ? '#f3e8ff' : 'rgba(255,255,255,0.8)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                                                            {track.title}
+                                                        </span>
+                                                        <span style={{ display: 'block', fontSize: 7.5, color: 'rgba(196,181,253,0.55)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                                                            {track.filename || folder}
+                                                        </span>
+                                                    </span>
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => handleAddLibraryTrackToFavorites(track)}
+                                                    title="Dodaj do smakołyków Joanny"
+                                                    style={{ background: 'none', border: 'none', color: '#fcd34d', fontSize: 9.5, cursor: 'pointer', padding: '0 2px', flexShrink: 0 }}
+                                                >
+                                                    ⭐
+                                                </button>
+                                            </div>
+                                        );
+                                    })}
+                                    {searchMatches.length > 50 && (
+                                        <div style={{ fontSize: 7.5, color: 'rgba(255,255,255,0.35)', textAlign: 'center', padding: '3px 0' }}>
+                                            Pokazano pierwsze 50 — doprecyzuj szukanie.
+                                        </div>
+                                    )}
+                                </div>
+                            </>
+                        )}
+                    </div>
+                )}
             </div>
 
             {/* 🎶 Playlista smakołyków */}
