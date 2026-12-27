@@ -1,0 +1,23 @@
+[mcp_servers.katedra-game-studio]
+command = "node"
+args = ["scripts/mcp/game-studio.mjs"]
+
+[mcp_servers.katedra-game-studio.env]
+OTAKOS_MOST = "http://127.0.0.1:3001"
+
+[mcp_servers.katedra-suno]
+command = "node"
+args = ["scripts/mcp/suno.mjs"]
+
+[mcp_servers.katedra-suno.env]
+OTAKOS_MOST = "http://127.0.0.1:3001"
+
+[mcp_servers.wix]
+command = "cmd"
+args = [
+    "/c",
+    "npx",
+    "-y",
+    "@wix/mcp-remote",
+    "https://mcp.wix.com/sse",
+]

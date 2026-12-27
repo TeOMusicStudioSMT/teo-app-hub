@@ -115,3 +115,18 @@ __pycache__/
 
 # 💹 Prywatny moduł TeDa (repo TeD_OtakOS, prywatne) — wydawany po spełnieniu wymogów, nigdy w publicznym repo
 moduly/ted/
+
+# 📔 Dziennik pracy asystentów i umiejętności doinstalowane lokalnie — prywatne / cudze, repo jest publiczne
+memory/20*.md
+.agents/
+
+# 🎮 Projekt Unreal, wagi i profil głosu, warsztat animacji, surowe filmy z korzenia — ciężkie albo prywatne, zostają u Suwerena
+TeO_Arcade_Forge/MojProjekt/
+_OtakOs_Voice/
+_OtakOs_Animacje/
+/*.mp4
+
+# Puste i jednorazowe pliki po testach
+/h.txt
+/_tmp_ignore
+/docs/designs/0
