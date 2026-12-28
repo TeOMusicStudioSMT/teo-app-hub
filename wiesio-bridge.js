@@ -115,6 +115,7 @@ import { utworzPaczkiGier, zamontujTrasyGier, spakujKatalog } from './services/P
 import { utworzPieczecie, zamontujTrasyPieczeci } from './services/PieczecPrzedmiotu.js';
 import { podzialPliku } from './services/PodzialWhispera.js';
 import { utworzWlasnosc, zamontujTrasyWlasnosci, wstrzyknijPrzystan } from './services/WlasnoscPrzedmiotow.js';
+import { utworzWspolnaPule, zamontujTrasyPuli } from './services/WspolnaPula.js';
 import { utworzLadownie, zamontujTrasyLadowni } from './services/LadowniaStatkow.js';
 import { utworzSklepStatkow, zamontujTrasySklepuStatkow } from './services/SklepStatkow.js';
 import { utworzStatki, zamontujTrasyStatkow } from './services/StatkiGrv.js';
@@ -4903,6 +4904,7 @@ zamontujTrasyStatkow(app, StatkiGrv);
 // 💰 Ładownia statków, wraki i Pula Skarbów (services/LadowniaStatkow.js): prawdziwe GRV na trzech kontach Księgi.
 const LadowniaStatkow = utworzLadownie({
     katalog: ANTIGRAVITY_DIR, katalogGry: path.join(APKI_DIR, 'one-jo-puso'), statki: () => StatkiGrv, szyna: Szyna, naSprzedaz: (id) => SklepStatkow.naSprzedaz(id),
+    zglosCudzy: (c) => WspolnaPula.zglos(c), poMapie: () => WspolnaPula.dopilnuj(),
     ksiega: {
         przelej: async (od, doWezla, kwota, notatka) => { const w = await przelejGrv(od, doWezla, kwota); await sealGrv('ladownia', { od, do: doWezla, kwota, ...notatka }); await saveGrvLedger(); return w; },
         wlasciciel: () => wlascicielKsiegi(), saldo: async (w) => (await loadGrvLedger()).nodes[w]?.grv ?? 0,
@@ -9698,22 +9700,31 @@ SklepPokojow.ustawRozliczenia(RozliczeniaPokojow);
 zamontujTrasySklepuPokojow(app, { sklep: SklepPokojow, rozliczenia: RozliczeniaPokojow });
 // ⛵🛒 Sklep Statków (services/SklepStatkow.js): odsprzedaż statków GRV między Katedrami. Zapłata i 10% tantiem dla twórcy to dwie
 // osobne pary Rozliczeń Katedr; po zapłacie kupujący dostaje podpisany akt własności z metryką twórcy.
+const katedryOnline = async () => { const r = await fetch(String(process.env.OTAKOS_REJESTR_URL || 'https://otakos.wtf/api/katedry/meldunek').replace(/\/meldunek$/, ''), { signal: AbortSignal.timeout(10_000) }); if (!r.ok) throw new Error(`Rejestr otakos.wtf odpowiedział HTTP ${r.status}.`); return (await r.json())?.katedry ?? []; };
 const SklepStatkow = utworzSklepStatkow({
     katalog: path.join(ANTIGRAVITY_DIR, 'sklep-statkow'), statki: StatkiGrv, ladunek: (id) => LadowniaStatkow.ladunek(id), szyna: Szyna,
     nick: async () => (await Wizytowka.profil()).nick || null, podpisz: (t) => Wizytowka.podpiszTekst(t), katedra: (n) => PaczkiGier.katedraZRejestru(n),
-    katedry: async () => { const r = await fetch(String(process.env.OTAKOS_REJESTR_URL || 'https://otakos.wtf/api/katedry/meldunek').replace(/\/meldunek$/, ''), { signal: AbortSignal.timeout(10_000) }); if (!r.ok) throw new Error(`Rejestr otakos.wtf odpowiedział HTTP ${r.status}.`); return (await r.json())?.katedry ?? []; },
+    katedry: katedryOnline,
 });
-const rozliczeniaStatkow = (o) => utworzRozliczenia({
+const rozliczeniaStatkow = (o, ksiega = {}) => utworzRozliczenia({
     katalog: path.join(ANTIGRAVITY_DIR, 'sklep-statkow'), szyna: Szyna, nick: async () => (await Wizytowka.profil()).nick || null,
     podpisz: (t) => Wizytowka.podpiszTekst(t), katedra: (n) => PaczkiGier.katedraZRejestru(n), ...o,
     ksiega: {
         przelej: async (od, doWezla, kwota, notatka) => { const w = await przelejGrv(od, doWezla, kwota); await sealGrv('rozliczenie-statku', { od, do: doWezla, kwota, ...notatka }); await saveGrvLedger(); return w; },
-        wlasciciel: () => wlascicielKsiegi(), zarzadca: () => zarzadcaKsiegi(), saldo: async (w) => (await loadGrvLedger()).nodes[w]?.grv ?? 0,
+        wlasciciel: () => wlascicielKsiegi(), zarzadca: () => zarzadcaKsiegi(), saldo: async (w) => (await loadGrvLedger()).nodes[w]?.grv ?? 0, ...ksiega,
     },
 });
 const ZaplataZaStatki = rozliczeniaStatkow({ plik: 'zaplaty.json', nazwa: 'statku', sciezkaPlatnosci: (id) => `/wizytowka/statek/${id}/platnosc`, cena: (id) => SklepStatkow.cenaOferty(id), poSprzedazy: (w) => SklepStatkow.wydaj(w) });
 const TantiemyStatkow = rozliczeniaStatkow({ plik: 'tantiemy.json', nazwa: 'projektu', sciezkaPlatnosci: () => '/wizytowka/statek/tantiemy/platnosc', cena: (id, x) => SklepStatkow.cenaTantiem(id, x) });
 SklepStatkow.ustawRozliczenia(ZaplataZaStatki, TantiemyStatkow);
+// 🌍 Wspólna Pula Skarbów (services/WspolnaPula.js): skarby z wraków innych Katedr na naszym morzu i nasze na ich morzach.
+// Wypłaca konto `pula-skarbow`, a przyjmuje właściciel, więc to dwie instancje Rozliczeń.
+const WspolnaPula = utworzWspolnaPule({ ladownia: LadowniaStatkow, szyna: Szyna, nick: async () => (await Wizytowka.profil()).nick || null, podpisz: (t) => Wizytowka.podpiszTekst(t), katedra: (n) => PaczkiGier.katedraZRejestru(n), katedry: katedryOnline });
+const WyplatySkarbow = rozliczeniaStatkow({ plik: 'skarby-wyplaty.json', nazwa: 'skarbu', sciezkaPlatnosci: () => '/wizytowka/skarby/platnosc', cena: () => null }, { wlasciciel: async () => LadowniaStatkow.konta.pula });
+const ZnalezioneSkarby = rozliczeniaStatkow({ plik: 'skarby-znalezione.json', nazwa: 'skarbu', cena: (g, x) => WspolnaPula.cena(g, x), poSprzedazy: (w) => WspolnaPula.wyplacony(w) });
+WspolnaPula.ustawRozliczenia(WyplatySkarbow);
+zamontujTrasyPuli(app, { pula: WspolnaPula, znalezione: ZnalezioneSkarby, ladownia: LadowniaStatkow });
+setInterval(() => void WspolnaPula.dopilnuj(), 10 * 60_000).unref();
 zamontujTrasySklepuStatkow(app, { sklep: SklepStatkow, zaplata: ZaplataZaStatki, tantiemy: TantiemyStatkow });
 setInterval(() => void SklepStatkow.dopilnuj(), 10 * 60_000).unref();
 // 🎬 Studio Eskapad AI, R1 (services/Eskapady.js): nagranie biegu Towarzysza w jednym pokoju + events.json → kolejka

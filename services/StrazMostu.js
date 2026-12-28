@@ -173,6 +173,8 @@ export const SCIEZKA_PLATNOSCI = /^\/wizytowka\/gra\/[a-z0-9-]{2,48}\/platnosc$/
 /** 🛒 Sklep Pokojów (services/SklepPokojow.js): katalog wydawcy (GET), zgłoszenie karty, zapłata i odbiór pokoju (POST, podpisy z rejestru). */
 export const SCIEZKA_POKOJOW = /^\/wizytowka\/pokoj(e|e\/zgloszenie|\/po-[0-9a-f]{12}\/(platnosc|odbior))$/;
 /** ⛵ Sklep Statków (services/SklepStatkow.js): oferty tej Katedry (GET) oraz zapłata za statek i tantiemy (POST, podpisy z rejestru). */
+/** 🌍 Wspólna Pula Skarbów (services/WspolnaPula.js): prośba o mapę, zgłoszenie wykopania i wypłata. Każde z podpisem klucza z rejestru. */
+export const SCIEZKA_SKARBOW = /^\/wizytowka\/skarby\/(mapa|wykop|platnosc)$/;
 export const SCIEZKA_STATKOW = /^\/wizytowka\/(statki|statek\/(statek-[0-9a-f]{12}-[0-9a-f]{8}|tantiemy)\/platnosc)$/;
 export const SCIEZKA_PLACU = /^\/wizytowka\/plac\/[a-z0-9-]{2,48}(\/wyjdz)?$/;
 /** 💃🥊 Ring taneczny (services/RingTaneczny.js): lista pokoi (GET), meldunki pojedynku (POST) — w pamięci mostu, bez modeli. */
@@ -232,6 +234,7 @@ export function czyWizytowka(req) {
     // 💳 Zapłata innej Katedry za grę (services/RozliczeniaKatedr.js): zlecenie podpisane jej kluczem, sprawdzane kluczem z rejestru.
     if ((req.method === 'POST' || req.method === 'OPTIONS') && SCIEZKA_PLATNOSCI.test(String(req.path || ''))) return true;
     if ((req.method === 'POST' || req.method === 'OPTIONS') && SCIEZKA_ZAKUPU.test(String(req.path || ''))) return true;
+    if (SCIEZKA_SKARBOW.test(String(req.path || '')) && ['POST', 'OPTIONS'].includes(req.method)) return true;
     if (SCIEZKA_STATKOW.test(String(req.path || '')) && (req.method === 'OPTIONS' || (req.path === '/wizytowka/statki' ? req.method === 'GET' : req.method === 'POST'))) return true;
     if (SCIEZKA_POKOJOW.test(String(req.path || '')) && (req.method === 'OPTIONS' || (req.method === 'GET' ? req.path === '/wizytowka/pokoje' : req.method === 'POST' && req.path !== '/wizytowka/pokoje'))) return true;
     if ((req.method === 'POST' || req.method === 'OPTIONS') && SCIEZKA_WYPOZYCZENIA.test(String(req.path || ''))) return true;
