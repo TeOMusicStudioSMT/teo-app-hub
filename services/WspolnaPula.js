@@ -9,17 +9,14 @@
  * Każda prośba jest podpisana kluczem wizytówki z rejestru i ważna 10 minut. Limity trzyma LadowniaStatkow (2 skarby naraz i 3 na dobę
  * na Katedrę, po 8 dniach skarb wraca). ⚠️ UCZCIWIE: „wykopałem” to słowo tamtej Katedry. Ryzykuje się tylko to, co i tak już zatonęło.
  */
-import { sprawdzPodpis } from './RozliczeniaKatedr.js';
+import { czystaNazwa, kogoPytac, utworzProsby, zamontujProsby } from './ProsbyKatedr.js';
 
-const NICK = /^[a-z0-9][a-z0-9-]{2,31}$/, SKARB = /^skarb-[a-z0-9][a-z0-9-]{3,40}$/, MORZE = /^[a-z0-9-]{3,40}$/, SWIEZE = 10 * 60_000, NAJWIECEJ = 300;
-export const trescProsby = (p) => `otakos-skarb\n${p.co}|${p.od}|${p.do}|${p.skarb ?? ''}|${p.czas}`;
+const SKARB = /^skarb-[a-z0-9][a-z0-9-]{3,40}$/, MORZE = /^[a-z0-9-]{3,40}$/, NAJWIECEJ = 300, SCIEZKA = '/wizytowka/skarby';
 
 /** @param o {ladownia, nick(), podpisz(t), katedra(nick), katedry(), szyna, fetch?, teraz?(), los?()} */
-export function utworzWspolnaPule({ ladownia: L, nick, podpisz, katedra, katedry, szyna = null, fetch: f = globalThis.fetch, teraz = () => Date.now(), los = Math.random }) {
+export function utworzWspolnaPule({ ladownia: L, nick, podpisz, katedra, katedry, szyna = null, fetch = globalThis.fetch, teraz = () => Date.now(), los = Math.random }) {
     let wyplaty = null; const wiesc = (tresc) => { Promise.resolve(szyna?.nadaj?.({ agent: 'bilans', rodzaj: 'statek', tresc })).catch(() => {}); };
-    async function popros(co, doKogo, skarb = null) { const od = await nick(); if (!od) throw new Error('Katedra nie ma nicku.'); const k = await katedra(doKogo), p = { co, od, do: doKogo, skarb, czas: new Date(teraz()).toISOString() }, r = await f(`${k.adres}/wizytowka/skarby/${co}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...p, podpis: await podpisz(trescProsby(p)) }), signal: AbortSignal.timeout(20_000), redirect: 'error' }), d = await r.json().catch(() => null); if (!d) throw new Error(`HTTP ${r.status}`); return d; }
-    /** Kto prosi i czy naprawdę on. */
-    async function kto(co, b) { const ja = await nick(); if (!ja || b?.co !== co || b.do !== ja || !NICK.test(b.od ?? '') || b.od === ja || !(Math.abs(teraz() - Date.parse(b.czas)) < SWIEZE)) return null; const k = await katedra(b.od).catch(() => null); return k && sprawdzPodpis(trescProsby(b), k.klucz, b.podpis) ? b.od : null; }
+    const { popros, kto } = utworzProsby({ sciezka: SCIEZKA, nick, podpisz, katedra, fetch, teraz });
 
     // ── mój skarb, cudza mapa ──
     async function uzycz(b) { const od = await kto('mapa', b); if (!od) return { odrzucone: true, powod: 'Podpis albo czas prośby się nie zgadza.' }; const s = await L.uzycz(od); return s ? { skarb: s } : { odrzucone: true, powod: 'Nie mam teraz skarbu do odkrycia.' }; }
@@ -36,7 +33,7 @@ export function utworzWspolnaPule({ ladownia: L, nick, podpisz, katedra, katedry
     async function zglos(c) {
         let d; try { d = await popros('wykop', c.od, c.skarb); } catch (e) { return { czeka: true, od: c.od, powod: e.message }; }
         if (d.odrzucone) { if (d.wygasla) { await L.zamknijCudzy(c.id, { stan: 'wygasly' }); throw Object.assign(new Error(`Ktoś był szybszy: ${d.powod}`), { status: 409 }); } return { czeka: true, od: c.od, powod: d.powod }; }
-        const jest = (await L.cudzeOdczyt()).find((q) => q.id === c.id); if (jest?.stan !== 'wyplacony') return { czeka: true, od: c.od, powod: 'Wypłata jest w drodze.' }; const zeStatku = String(d.zeStatku ?? 'nieznany statek').replace(/[^\p{L}\p{N} '’.-]/gu, '').slice(0, 32); wiesc(`🌍 Wykopany skarb Katedry „${c.od}”: ${jest.grv} GRV.`); return { grv: jest.grv, zeStatku, od: c.od };
+        const jest = (await L.cudzeOdczyt()).find((q) => q.id === c.id); if (jest?.stan !== 'wyplacony') return { czeka: true, od: c.od, powod: 'Wypłata jest w drodze.' }; const zeStatku = czystaNazwa(d.zeStatku); wiesc(`🌍 Wykopany skarb Katedry „${c.od}”: ${jest.grv} GRV.`); return { grv: jest.grv, zeStatku, od: c.od };
     }
 
     /** 🔁 Co 10 minut i po każdej znalezionej mapie: domyka zgłoszenia i wypłaty, a graczowi, który szuka skarbów, dobiera jeden cudzy. */
@@ -45,15 +42,13 @@ export function utworzWspolnaPule({ ladownia: L, nick, podpisz, katedra, katedry
         for (const c of (await L.cudze()).filter((q) => q.stan === 'zgloszony')) await zglos(c).catch(() => {});
         for (const w of (await wyplaty.stan()).zakupy) if (w.stan === 'wyslana') { const z = await wyplaty.ponow(w.id).catch(() => null); if (z?.stan === 'zwrot') await L.cofnijWydanie(w.gra); }
         if (!await L.wspolna() || !await L.czySzukal() || (await L.cudzeOdczyt()).some((c) => c.stan === 'ukryty')) return; const ja = await nick(); if (!ja) return;
-        const l = (await katedry()).map((k) => k.nick).filter((n) => NICK.test(n ?? '') && n !== ja).map((n) => [los(), n]).sort((a, b) => a[0] - b[0]).slice(0, 5);
-        for (const [, n] of l) { const s = (await popros('mapa', n).catch(() => null))?.skarb; if (s && SKARB.test(s.skarb) && MORZE.test(s.morze) && [s.x, s.z].every((v) => Number.isFinite(v) && Math.abs(v) <= 80)) { await L.przyjmijCudzy(n, s); return; } }
+        for (const n of await kogoPytac(katedry, ja, los)) { const s = (await popros('mapa', n).catch(() => null))?.skarb; if (s && SKARB.test(s.skarb) && MORZE.test(s.morze) && [s.x, s.z].every((v) => Number.isFinite(v) && Math.abs(v) <= 80)) { await L.przyjmijCudzy(n, s); return; } }
     })().catch(() => {}).finally(() => { pilnuje = null; }));
     return { ustawRozliczenia(w) { wyplaty = w; }, uzycz, wyplac, cena, wyplacony, zglos, dopilnuj };
 }
 
 /** Publicznie (Straż `SCIEZKA_SKARBOW`): mapa, wykop, platnosc. Przełącznik puli tylko z maszyny. */
 export function zamontujTrasyPuli(app, { pula, znalezione, ladownia }) {
-    const licz = new Map(), F = { mapa: (b) => pula.uzycz(b), wykop: (b) => pula.wyplac(b), platnosc: (b) => znalezione.przyjmij(b) };
-    for (const [co, f] of Object.entries(F)) app.post(`/wizytowka/skarby/${co}`, async (req, res) => { const m = Math.floor(Date.now() / 60_000), k = `${req.ip}|${m}`; if (licz.size > 500) licz.clear(); licz.set(k, (licz.get(k) ?? 0) + 1); if (licz.get(k) > 20) return res.status(429).json({ odrzucone: false, powod: 'Za dużo prób, odczekaj minutę.' }); try { const w = await f(req.body ?? {}); res.status(w.odrzucone ? 409 : 200).json({ success: !w.odrzucone, ...w }); } catch (e) { res.status(500).json({ success: false, powod: e.message }); } });
+    zamontujProsby(app, SCIEZKA, { mapa: (b) => pula.uzycz(b), wykop: (b) => pula.wyplac(b), platnosc: (b) => znalezione.przyjmij(b) });
     app.post('/api/grv/ladownia/wspolna', async (req, res) => { if (req.lokalny === false) return res.status(403).json({ success: false, message: 'Pulę ustawia tylko maszyna Suwerena.' }); try { res.json({ success: true, ...await ladownia.ustawWspolna(req.body ?? {}) }); } catch (e) { res.status(400).json({ success: false, message: e.message }); } });
 }

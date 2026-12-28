@@ -115,6 +115,7 @@ import { utworzPaczkiGier, zamontujTrasyGier, spakujKatalog } from './services/P
 import { utworzPieczecie, zamontujTrasyPieczeci } from './services/PieczecPrzedmiotu.js';
 import { podzialPliku } from './services/PodzialWhispera.js';
 import { utworzWlasnosc, zamontujTrasyWlasnosci, wstrzyknijPrzystan } from './services/WlasnoscPrzedmiotow.js';
+import { utworzKapitanow, zamontujTrasyKapitanow } from './services/CudziKapitanowie.js';
 import { utworzWspolnaPule, zamontujTrasyPuli } from './services/WspolnaPula.js';
 import { utworzLadownie, zamontujTrasyLadowni } from './services/LadowniaStatkow.js';
 import { utworzSklepStatkow, zamontujTrasySklepuStatkow } from './services/SklepStatkow.js';
@@ -4911,6 +4912,9 @@ const LadowniaStatkow = utworzLadownie({
     },
 });
 zamontujTrasyLadowni(app, LadowniaStatkow);
+// 🛟 Kapitanowie z innych Katedr (services/CudziKapitanowie.js): trasy stoją tu, bo muszą być przed `/api/grv/:id`.
+const CudziKapitanowie = utworzKapitanow({ katalog: ANTIGRAVITY_DIR, statki: () => StatkiGrv, szyna: Szyna, nick: async () => (await Wizytowka.profil()).nick || null, podpisz: (t) => Wizytowka.podpiszTekst(t), katedra: (n) => PaczkiGier.katedraZRejestru(n), katedry: () => katedryOnline() });
+zamontujTrasyKapitanow(app, CudziKapitanowie);
 // 🪙 Sakiewka gier (services/SakiewkaGier.js): GRV znalezione i wydane w grach to to samo saldo właściciela, co w całej Katedrze.
 const SakiewkaGier = utworzSakiewke({
     katalog: ANTIGRAVITY_DIR, katalogApek: APKI_DIR, szyna: ({ tresc, dane }) => { Promise.resolve(Szyna.nadaj({ agent: 'bilans', rodzaj: 'grv', tresc, dane })).catch(() => {}); },
@@ -9725,6 +9729,7 @@ const ZnalezioneSkarby = rozliczeniaStatkow({ plik: 'skarby-znalezione.json', na
 WspolnaPula.ustawRozliczenia(WyplatySkarbow);
 zamontujTrasyPuli(app, { pula: WspolnaPula, znalezione: ZnalezioneSkarby, ladownia: LadowniaStatkow });
 setInterval(() => void WspolnaPula.dopilnuj(), 10 * 60_000).unref();
+setInterval(() => void CudziKapitanowie.dopilnuj().catch(() => {}), 10 * 60_000).unref();
 zamontujTrasySklepuStatkow(app, { sklep: SklepStatkow, zaplata: ZaplataZaStatki, tantiemy: TantiemyStatkow });
 setInterval(() => void SklepStatkow.dopilnuj(), 10 * 60_000).unref();
 // 🎬 Studio Eskapad AI, R1 (services/Eskapady.js): nagranie biegu Towarzysza w jednym pokoju + events.json → kolejka
