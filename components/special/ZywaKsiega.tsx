@@ -7,7 +7,7 @@
  * nagranie się nie zapisywało, a „media Stada” dokładał ręcznie gość — tu dane i nagranie leżą w Katedrze.
  * Sfera w czasie nagrania oddycha głośnością Twojego głosu (AnalyserNode), nie zegarem.
  */
-import { czystyWpis } from '../../services/CzystyWpis.js';
+import { czystyWpis, tekstZeSchowka } from '../../services/CzystyWpis.js';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import WlasnyManuskrypt from './WlasnyManuskrypt';
 
@@ -270,7 +270,14 @@ function PanelNagrania({ n, glosnosc, znakow }: { n: ReturnType<typeof useNagryw
 }
 
 // ── karta wpisu ──────────────────────────────────────────────────────────────
-function KartaWpisu({ w, odswiez, ustawBlad }: { w: Wpis; odswiez: () => void; ustawBlad: (b: string) => void }) {
+function KartaWpisu({ w, odswiez, ustawBlad, naOpowiesc }: { w: Wpis; odswiez: () => void; ustawBlad: (b: string) => void; naOpowiesc: (id: string) => void }) {
+    const [opowiada, setOpowiada] = useState(false);
+    /** 🎬 Wpis = esencja: Reżyser rozpisze go na sceny; scenariusz czeka potem w zakładce Manuskryptu. */
+    const opowiesc = async (jezyk: 'pl' | 'en') => {
+        setOpowiada(true);
+        try { naOpowiesc((await zMostu<{ zadanie: { id: string } }>('/api/manuskrypt/opowiesc', { method: 'POST', body: JSON.stringify({ tekst: w.tekst, zWpisu: w.id, jezyk }) })).zadanie.id); }
+        catch (e) { ustawBlad((e as Error).message); } finally { setOpowiada(false); }
+    };
     const [rysuje, setRysuje] = useState(false);
     const [dogrywa, setDogrywa] = useState(false);
     const [wysyla, setWysyla] = useState(false);
@@ -309,6 +316,8 @@ function KartaWpisu({ w, odswiez, ustawBlad }: { w: Wpis; odswiez: () => void; u
                     <figure key={r.id} className="overflow-hidden rounded-lg border-2 border-[#5c3a21]"><OdtwarzaczRysunku klatki={r.klatki} /><figcaption className="bg-[#2a1a0e] px-2 py-1 text-[10px] text-amber-200">✒️ {r.tytul || 'żywa kreska'} · {KTO[r.kto] ?? r.kto}</figcaption></figure>
                 ))}</div>}
                 <div className="mt-3 flex flex-wrap gap-2 text-[11px]">
+                    <button disabled={opowiada} onClick={() => void opowiesc('pl')} title="Reżyser rozpisze ten wpis na krótki film: 6 scen do Twojej akceptacji" className="rounded-sm border border-[#8b5a2b] bg-[#f4d58a]/50 px-2 py-0.5 font-bold disabled:opacity-50">🎬 Zrób z tego Mini-Opowieść</button>
+                    <button disabled={opowiada} onClick={() => void opowiesc('en')} title="To samo, z narracją po angielsku" className="rounded-sm border border-[#8b5a2b] px-2 py-0.5 disabled:opacity-50">🎬 EN</button>
                     {w.stado.some((s) => s.stan === 'blad') && <button onClick={() => akcja(() => zMostu(`/api/zywa-ksiega/${w.id}/stado`, { method: 'POST' }))} className="rounded-sm border border-[#8b5a2b] px-2 py-0.5">↻ stado jeszcze raz</button>}
                     <button onClick={() => setRysuje(!rysuje)} className="rounded-sm border border-[#8b5a2b] px-2 py-0.5">✒️ dorysuj na pergaminie</button>
                     <button onClick={() => setZdjeciem(!zdjeciem)} className="rounded-sm border border-[#8b5a2b] px-2 py-0.5">📷 {w.zdjecie ? 'zmień zdjęcie' : 'dodaj zdjęcie'}</button>
@@ -340,6 +349,7 @@ function KartaWpisu({ w, odswiez, ustawBlad }: { w: Wpis; odswiez: () => void; u
 /** Dwie zakładki: Iskry Suwerena i 📥 Własny Manuskrypt (książka autora → audiobook, film, Żywa Księga). */
 export default function ZywaKsiega() {
     const [zakladka, setZakladka] = useState<'iskry' | 'manuskrypt'>(() => { try { return localStorage.getItem('otakos_ksiega_zakladka') === 'manuskrypt' ? 'manuskrypt' : 'iskry'; } catch { return 'iskry'; } });
+    const [otworz, setOtworz] = useState<string | null>(null);
     const ustaw = (z: 'iskry' | 'manuskrypt') => { setZakladka(z); try { localStorage.setItem('otakos_ksiega_zakladka', z); } catch { /* bez pamięci */ } };
     return (
         <div>
@@ -348,18 +358,18 @@ export default function ZywaKsiega() {
                     <button key={id} onClick={() => ustaw(id)} className={`rounded-full px-4 py-1 text-sm ${zakladka === id ? 'bg-amber-400 font-bold text-slate-950' : 'border border-amber-500/40 text-amber-200'}`}>{n}</button>
                 ))}
             </div>
-            {zakladka === 'iskry' ? <IskryKsiegi /> : <WlasnyManuskrypt />}
+            {zakladka === 'iskry' ? <IskryKsiegi naOpowiesc={(id) => { setOtworz(id); ustaw('manuskrypt'); }} /> : <WlasnyManuskrypt otworzId={otworz} />}
         </div>
     );
 }
 
-function IskryKsiegi() {
+function IskryKsiegi({ naOpowiesc }: { naOpowiesc: (id: string) => void }) {
     const [wpisy, setWpisy] = useState<Wpis[] | null>(null);
     const [tekst, setTekst] = useState('');
     /** 🧽 Wklejony Markdown/LaTeX czyścimy od razu, na oczach Suwerena; czysty tekst wkleja przeglądarka (działa Ctrl+Z). */
     const wklej = (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
-        const surowy = e.clipboardData.getData('text/plain'), czysty = czystyWpis(surowy);
-        if (!surowy || czysty === surowy.replace(/\r\n?/g, '\n').trim()) return;
+        const zwykly = e.clipboardData.getData('text/plain'), surowy = tekstZeSchowka(zwykly, e.clipboardData.getData('text/html')), czysty = czystyWpis(surowy);
+        if (!surowy || czysty === zwykly.replace(/\r\n?/g, '\n').trim()) return;
         e.preventDefault();
         const pole = e.currentTarget, od = pole.selectionStart, doo = pole.selectionEnd, wolne = 4000 - (tekst.length - (doo - od));
         const wstaw = czysty.slice(0, Math.max(0, wolne));
@@ -420,7 +430,7 @@ function IskryKsiegi() {
 
             {wpisy === null ? <div className="text-center text-xs text-amber-200/50">otwieram Księgę…</div>
                 : wpisy.length === 0 ? <div className="text-center text-sm text-amber-200/60">Księga czeka na pierwszą Iskrę.</div>
-                    : <div className="space-y-6">{wpisy.map((w) => <KartaWpisu key={w.id} w={w} odswiez={() => void odswiez()} ustawBlad={setBlad} />)}</div>}
+                    : <div className="space-y-6">{wpisy.map((w) => <KartaWpisu key={w.id} w={w} odswiez={() => void odswiez()} ustawBlad={setBlad} naOpowiesc={naOpowiesc} />)}</div>}
         </div>
     );
 }

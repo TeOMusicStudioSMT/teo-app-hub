@@ -16893,6 +16893,10 @@ const Manuskrypt = utworzManuskrypt({ katalog: path.join(ANTIGRAVITY_DIR, 'manus
         await Karta.przedRenderem?.('Własny Manuskrypt')?.catch?.(() => {});
         return Assety3D.kadrFilmu({ prompt, referencje, szer, wys, prefiks });
     },
+    // 🎬 Mini-Opowieść: scenariusz pisze Reżyser na swoim modelu z przydziału, ze ściągą z karty; wzory postaci ze Stałej Obsady
+    rozpisz: async (system, prompt, format) => piszModelem(TrybKatedry.modelDla((await ModeleAgentow.modelDla('rezyser').catch(() => null)) || Mozg.domyslny()), system, prompt, { temperatura: 0.7, json: format }),
+    kartaRezysera: async () => (await Persony.karta('rezyser'))?.tresc ?? '',
+    wzoryAktora: (id) => StalaObsada.wzory(id), sciezkaPodkladu: (plik) => sciezkaWBibliotece(plik),
     publikujYT: (z) => PublikacjeYT.przygotuj(z),
     publikujWypozyczalnia: (o) => Wypozyczalnia.publikuj(o),
     szyna: Szyna });

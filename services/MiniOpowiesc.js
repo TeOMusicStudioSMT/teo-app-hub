@@ -1,0 +1,119 @@
+/**
+ * 🎬 Mini-Opowieść (Suweren 2026-12-31): krótki wpis = esencja → Reżyser rozpisuje 5–8 scen (narracja, kadr, ruch kamery) →
+ * Suweren poprawia i przyjmuje → silnik Własnego Manuskryptu rysuje, czyta i składa film. Tu tylko czyste funkcje: prośba do modelu,
+ * sprawdzenie scenariusza, ruch kamery, napisy i argumenty ffmpega. Zapis, kolejka i trasy: services/WlasnyManuskrypt.js.
+ * UCZCIWIE: to już nie jest w 100% tekst autora, więc film i opis mówią, że rozwinęło go Stado AI.
+ */
+import { SZER, WYS, FPS } from './WywiadAktorow.js';
+
+export const RUCHY = ['najazd', 'odjazd', 'w-lewo', 'w-prawo', 'w-gore', 'staly'];
+export const MIN_SCEN = 5, MAX_SCEN = 8, MAX_SCEN_SUWERENA = 12;
+export const MIN_ESENCJI = 40, MAX_ESENCJI = 6000;
+export const SLOW_NARRACJI = [12, 75];
+export const PLANSZA_KONCA_S = 4;
+export const STYL = ', cinematic storybook illustration, rich painterly light, deep night blues and warm gold, one clear focal point, no text, no letters, no captions, no logos';
+export const OZNACZENIE = {
+    pl: { zrodlo: 'Na podstawie wpisu z Żywej Księgi', plik: 'Na podstawie krótkiego tekstu autora', stado: 'Rozwinięte przez Stado AI Katedry OtakOS', reszta: 'Ilustracje i głos: AI' },
+    en: { zrodlo: 'Based on an entry in the Living Book', plik: 'Based on a short text by the author', stado: 'Expanded by the OtakOS Cathedral AI flock', reszta: 'Illustrations and voice: AI' },
+};
+
+const krotko = (v, n) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
+const slowa = (t) => String(t ?? '').match(/[\p{L}\p{N}]+/gu) ?? [];
+const zbior = (t) => new Set(slowa(t).map((x) => x.toLowerCase()).filter((x) => x.length > 3));
+/** Podobieństwo dwóch opisów: część wspólna słów (dłuższych niż 3 litery) do sumy. */
+export function podobienstwo(a, b) { const A = zbior(a), B = zbior(b); if (!A.size || !B.size) return 0; let w = 0; for (const x of A) if (B.has(x)) w++; return w / (A.size + B.size - w); }
+
+/** Z karty Reżysera bierzemy tylko „Ściągę ujęcia” — reszta dotyczy seriali i tras Katedry. */
+export const sciagaZKarty = (karta) => /^## Ściąga ujęcia[^\n]*\n([\s\S]*?)(?=^## |$(?![\s\S]))/mu.exec(String(karta ?? ''))?.[1]?.trim().slice(0, 4000) ?? '';
+
+const scenaSchemat = { type: 'object', required: ['tytul', 'narracja', 'kadr', 'ruch', 'bohater'], properties: { tytul: { type: 'string' }, narracja: { type: 'string' }, kadr: { type: 'string' }, ruch: { type: 'string', enum: RUCHY }, bohater: { type: 'boolean' } } };
+export const schemat = (ile) => ({ type: 'object', required: ['tytul', 'bohater', 'sceny'], properties: { tytul: { type: 'string' }, bohater: { type: 'string' }, sceny: { type: 'array', minItems: ile, maxItems: ile, items: scenaSchemat } } });
+export const SCHEMAT_SCENY = scenaSchemat;
+
+export function systemScenariusza({ jezyk, sciaga = '' }) {
+    const J = jezyk === 'en' ? 'English' : 'Polish';
+    return `You are the Director of the OtakOS Cathedral. You turn a short text into the script of a short narrated film made of still painted frames with slow camera moves.
+Rules:
+- The text is the ESSENCE. Keep its meaning, its events and its message. Add images and senses, never new facts about real people, dates, numbers or quotes.
+- One story: the first scene opens with a question or a tension, the middle turns, the last scene closes it and lands on the message of the text. Do not reveal the ending early.
+- "narracja" is read aloud by a narrator: natural spoken ${J}, 25-50 words, 2-4 sentences, no headings, no lists, no symbols, no metadata from the text (dates of record, status lines, signatures).
+- "kadr" is ENGLISH only: what the camera sees at the moment of commitment, 20-45 words: place, action, light, shot size (wide, medium, close-up, top view). Every frame shows a DIFFERENT place or shot. An abstract idea becomes a concrete visible thing. No people's names, no text in the picture.
+- "bohater" (top level) is one fixed ENGLISH description of the main character's look, 12-30 words, the same in every scene. In a scene "bohater" is true only when the character is visible; at least one scene without them.
+- "ruch" is the camera move that serves the scene: najazd (push in), odjazd (pull back), w-lewo, w-prawo (pan), w-gore (tilt up), staly (still). Never the same move twice in a row.
+- "tytul" is short, in ${J}.
+${sciaga ? `Director's checklist (in Polish, use what applies to still frames):\n${sciaga}\n` : ''}Answer with JSON only.`;
+}
+export const prosbaScenariusza = ({ esencja, ile, jezyk }) => `Write exactly ${ile} scenes. Narration language: ${jezyk === 'en' ? 'English' : 'Polish'}.\n\nTHE TEXT:\n${esencja}`;
+export function prosbaSceny({ z, nr }) {
+    const inne = z.sceny.map((s) => `${s.nr}. ${s.nr === nr ? '>>> REWRITE THIS ONE <<< ' : ''}${s.tekst} | FRAME: ${s.kadr} | ${s.ruch}`).join('\n');
+    return `The film "${z.tytul}", main character: ${z.bohater}\nEssence:\n${z.esencja}\n\nAll scenes:\n${inne}\n\nWrite a NEW version of scene ${nr} only: it must connect scene ${nr - 1 || 'the opening'} with what follows, with a different idea for the picture than now. Narration language: ${z.jezyk === 'en' ? 'English' : 'Polish'}.`;
+}
+
+const POLSKIE = /[ąćęłńóśźż]/i, POLSKIE_SLOWA = /(^|\s)(się|jest|nie|oraz|który|która|przez|jego|światło|na|w|z|i)(?=\s)/gi, ANGIELSKIE_SLOWA = /(^|\s)(the|and|of|with|is|a|in|his|her|to)(?=\s)/gi;
+const ile_ = (t, r) => (String(t).match(r) ?? []).length;
+const poPolsku = (t) => ile_(t, POLSKIE_SLOWA) + (POLSKIE.test(t) ? 2 : 0) > ile_(t, ANGIELSKIE_SLOWA);
+
+/** Surowa odpowiedź → obiekt; bez <think> i płotków. */
+export function zJson(t) { const s = String(t ?? '').replace(/<think>[\s\S]*?<\/think>/gi, ''), a = s.indexOf('{'), b = s.lastIndexOf('}'); if (a < 0 || b <= a) throw new Error('odpowiedź bez JSON'); try { return JSON.parse(s.slice(a, b + 1)); } catch (e) { throw new Error(`JSON się nie czyta (${e.message.slice(0, 80)})`); } }
+export const oczyscScene = (s) => ({ naglowek: krotko(s?.tytul ?? s?.naglowek, 80), tekst: krotko(String(s?.narracja ?? s?.tekst ?? '').replace(/[*_#`]+/g, ''), 900), kadr: krotko(s?.kadr, 600), ruch: RUCHY.includes(s?.ruch) ? s.ruch : 'najazd', zBohaterem: (s?.bohater ?? s?.zBohaterem) !== false });
+
+/** Uwagi do jednej sceny napisanej przez model. */
+export function bledySceny(s, jezyk, nr = '') {
+    const b = [], n = slowa(s.tekst).length, k = slowa(s.kadr).length, kto = `scena ${nr}: `;
+    if (n < SLOW_NARRACJI[0] || n > SLOW_NARRACJI[1]) b.push(`${kto}narracja ma ${n} słów (ma być 25–50)`);
+    if (n >= 6 && poPolsku(s.tekst) !== (jezyk !== 'en')) b.push(`${kto}narracja w złym języku (ma być ${jezyk === 'en' ? 'English' : 'polski'})`);
+    if (k < 8) b.push(`${kto}opis kadru za krótki (${k} słów)`);
+    if (poPolsku(s.kadr)) b.push(`${kto}„kadr” ma być po angielsku`);
+    return b;
+}
+/** Scenariusz modelu → { tytul, bohater, sceny } + lista błędów (pusta = dobry). */
+export function sprawdzScenariusz(d, { ile, jezyk }) {
+    const w = { tytul: krotko(d?.tytul, 120), bohater: krotko(d?.bohater, 400), sceny: (Array.isArray(d?.sceny) ? d.sceny : []).map(oczyscScene).map((s, i) => ({ nr: i + 1, ...s })) }, b = [];
+    if (!w.tytul) b.push('brak tytułu');
+    if (slowa(w.bohater).length < 5 || poPolsku(w.bohater)) b.push('„bohater” ma być angielskim opisem wyglądu (12–30 słów)');
+    if (w.sceny.length !== ile) b.push(`scen jest ${w.sceny.length}, ma być ${ile}`);
+    for (const s of w.sceny) b.push(...bledySceny(s, jezyk, s.nr));
+    for (let i = 0; i < w.sceny.length; i++) for (let j = i + 1; j < w.sceny.length; j++) {
+        if (podobienstwo(w.sceny[i].kadr, w.sceny[j].kadr) >= 0.6) b.push(`kadry scen ${i + 1} i ${j + 1} są prawie takie same`);
+        if (podobienstwo(w.sceny[i].tekst, w.sceny[j].tekst) >= 0.6) b.push(`narracje scen ${i + 1} i ${j + 1} się powtarzają`);
+    }
+    return { scenariusz: w, bledy: b };
+}
+/** Ten sam ruch dwa razy z rzędu męczy oko: drugi zamienia kod, nie model. */
+export function przeplecRuchy(sceny) { sceny.forEach((s, i) => { if (i && s.ruch === sceny[i - 1].ruch) s.ruch = RUCHY.find((r) => r !== s.ruch && r !== sceny[i + 1]?.ruch && r !== 'staly'); }); return sceny; }
+
+/** Prompt FLUX: kadr, a gdy postać jest widoczna — jej stały wygląd; wzór pilnuje postaci, nie kompozycji. */
+export const promptKadru = (z, s, zWzorem, zAktorem = false) => `${s.kadr.replace(/[.\s]+$/, '')}.${s.zBohaterem && zAktorem ? ' The main character is exactly the one shown in the reference images.' : s.zBohaterem && z.bohater ? ` Main character: ${z.bohater.replace(/[.\s]+$/, '')}.` : ''}${zWzorem ? ' Keep only the character design and art style from the reference image; the composition, place and camera angle are completely different, exactly as described.' : ''}${STYL}`;
+
+/** Filtr obrazu: powolny ruch kamery po nieruchomym kadrze (1 klatka wejścia = 1 klatka filmu). */
+export function filtrKamery(ruch, klatek) {
+    const u = `on/${Math.max(1, klatek)}`, sr = "x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)'";
+    const z = { najazd: `z='1+0.16*${u}':${sr}`, odjazd: `z='1.16-0.16*${u}':${sr}`, 'w-lewo': `z='1.14':x='(iw-iw/zoom)*(1-${u})':y='ih/2-(ih/zoom/2)'`, 'w-prawo': `z='1.14':x='(iw-iw/zoom)*${u}':y='ih/2-(ih/zoom/2)'`, 'w-gore': `z='1.14':x='iw/2-(iw/zoom/2)':y='(ih-ih/zoom)*(1-${u})'`, staly: `z='1.02':${sr}` }[RUCHY.includes(ruch) ? ruch : 'najazd'];
+    return `scale=${SZER * 2}:${WYS * 2}:force_original_aspect_ratio=increase,crop=${SZER * 2}:${WYS * 2},zoompan=${z}:d=1:s=${SZER}x${WYS}:fps=${FPS},setsar=1`;
+}
+
+/** Narracja → napisy po ≤ 2 linie (≤ 44 znaki), czas dzielony proporcjonalnie do znaków (przybliżenie, nie dopasowanie do głosu). */
+export function napisy(tekst, sekundy, { szer = 44, linii = 2 } = {}) {
+    const wiersze = []; let w = '';
+    for (const s of String(tekst).split(/\s+/).filter(Boolean)) { if (w && (w.length + 1 + s.length > szer)) { wiersze.push(w); w = s; } else w = w ? `${w} ${s}` : s; if (/[.!?…]["”»]?$/.test(w) && w.length > szer * 0.5) { wiersze.push(w); w = ''; } }
+    if (w) wiersze.push(w);
+    const bloki = []; for (let i = 0; i < wiersze.length; i += linii) bloki.push(wiersze.slice(i, i + linii));
+    const suma = bloki.flat().join('').length || 1; let t = 0;
+    return bloki.map((l) => { const d = (l.join('').length / suma) * sekundy, o = { linie: l, od: Math.round(t * 100) / 100, do: Math.round((t + d) * 100) / 100 }; t += d; return o; });
+}
+
+const tekstFf = ({ plik, rozmiar, y, kolor = 'white', od = null, doo = null }) => `,drawtext=fontfile=czcionka.ttf:textfile=${plik}:expansion=none:fontsize=${rozmiar}:fontcolor=${kolor}:x=(w-text_w)/2:y=${y}:borderw=3:bordercolor=black@0.75${od === null ? '' : `:enable='between(t,${od},${doo})'`}`;
+/** Segment filmu: obraz z ruchem kamery + teksty na środku (napisy, tytuł, plansza końca) + głos albo cisza. */
+export function argumentySegmentu({ obraz, ruch, czas, audio = null, teksty = [], przyciemnij = 0, wyjscie }) {
+    const d = Number(czas).toFixed(2), n = Math.round(czas * FPS);
+    const f = `[0:v]${obraz ? filtrKamery(ruch, n) : 'setsar=1'}${przyciemnij ? `,drawbox=x=0:y=0:w=iw:h=ih:color=black@${przyciemnij}:t=fill` : ''}${teksty.map(tekstFf).join('')},fade=t=in:st=0:d=0.35,fade=t=out:st=${Math.max(0, czas - 0.35).toFixed(2)}:d=0.35,format=yuv420p[v];[1:a]aresample=48000,aformat=channel_layouts=stereo,apad,atrim=duration=${d}[a]`;
+    return ['-y', ...(obraz ? ['-loop', '1', '-framerate', String(FPS), '-t', d, '-i', obraz] : ['-f', 'lavfi', '-i', `color=c=0x0b1020:s=${SZER}x${WYS}:r=${FPS}:d=${d}`]), ...(audio ? ['-i', audio] : ['-f', 'lavfi', '-t', d, '-i', 'anullsrc=channel_layout=stereo:sample_rate=48000']),
+        '-filter_complex', f, '-map', '[v]', '-map', '[a]', '-t', d, '-r', String(FPS), '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '19', '-c:a', 'aac', '-b:a', '160k', '-ar', '48000', wyjscie];
+}
+/** Podkład: zapętlony utwór cicho pod głosem, sam przygasa, gdy lektor mówi; całość do −16 LUFS. */
+export function argumentyMuzyki({ film, muzyka, sekundy, glosnosc = 0.25, wyjscie }) {
+    const g = Math.max(0.05, Math.min(0.6, Number(glosnosc) || 0.25)), kon = Math.max(0, sekundy - 3).toFixed(2);
+    return ['-y', '-i', film, '-stream_loop', '-1', '-i', muzyka, '-filter_complex',
+        `[0:a]asplit[g][k];[1:a]aresample=48000,aformat=channel_layouts=stereo,volume=${g},afade=t=in:st=0:d=1.2,afade=t=out:st=${kon}:d=3[m];[m][k]sidechaincompress=threshold=0.03:ratio=5:attack=80:release=600[md];[g][md]amix=inputs=2:duration=first:normalize=0,loudnorm=I=-16:TP=-1.5:LRA=11,aresample=48000[a]`,
+        '-map', '0:v', '-map', '[a]', '-c:v', 'copy', '-c:a', 'aac', '-b:a', '192k', '-t', Number(sekundy).toFixed(2), '-movflags', '+faststart', wyjscie];
+}

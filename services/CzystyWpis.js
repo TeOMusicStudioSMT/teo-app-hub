@@ -37,3 +37,27 @@ export function czystyWpis(surowy) {
         .replace(/(?<![\p{L}\p{N}*])\*(?=[^\s*])([^*\n]+?)(?<=[^\s*])\*(?![\p{L}\p{N}*])/gu, '$1').replace(/`([^`\n]+)`/g, '$1').replace(/\\([*#`~])/g, '$1');
     return t.replace(/\n{3,}/g, '\n\n').replace(/^\n+/, '').trim();
 }
+
+/**
+ * Schowek bywa sklejony: strona kładzie do zwykłego tekstu jedną linię, a akapity są tylko w HTML-u („…MaszynyGrawitacja:”).
+ * Gdy zwykły tekst nie ma podziałów, a HTML ma bloki, bierzemy tekst z HTML-a. Działa w przeglądarce (DOMParser nie odpala skryptów).
+ */
+export function tekstZeSchowka(zwykly, html) {
+    const t = String(zwykly ?? '');
+    if (/\n/.test(t.trim()) || !/<(br|p|div|li|h[1-6]|blockquote|tr)\b/i.test(String(html ?? '')) || typeof DOMParser === 'undefined') return t;
+    const BLOK = /^(P|DIV|LI|H[1-6]|BLOCKQUOTE|TR|UL|OL|SECTION|ARTICLE|PRE)$/, AKAPIT = /^(P|H[1-6]|BLOCKQUOTE|UL|OL)$/;
+    let w = '';
+    const dodaj = (ile) => { if (!w.trim()) return; const jest = /\n*$/.exec(w)[0].length; w += '\n'.repeat(Math.max(0, ile - jest)); };
+    const idz = (n) => {
+        if (n.nodeType === 3) { const x = n.nodeValue.replace(/\s+/g, ' '); w += /\n$/.test(w) || !w ? x.replace(/^ /, '') : x; return; }
+        if (n.nodeType !== 1 || /^(STYLE|SCRIPT|HEAD|TEMPLATE)$/.test(n.tagName)) return;
+        if (n.tagName === 'BR') { w += '\n'; return; }
+        const wPunkcie = n.parentElement?.tagName === 'LI' && n === n.parentElement.firstElementChild, ile = wPunkcie ? 0 : AKAPIT.test(n.tagName) && n.parentElement?.tagName !== 'LI' ? 2 : BLOK.test(n.tagName) ? 1 : 0;
+        if (ile) dodaj(ile);
+        if (n.tagName === 'LI') w += '• ';
+        n.childNodes.forEach(idz);
+        if (ile) dodaj(ile);
+    };
+    idz(new DOMParser().parseFromString(String(html), 'text/html').body);
+    return w.trim() || t;
+}
