@@ -13,8 +13,8 @@ export const SLOW_NARRACJI = [12, 75];
 export const PLANSZA_KONCA_S = 4;
 export const STYL = ', cinematic storybook illustration, rich painterly light, deep night blues and warm gold, one clear focal point, no text, no letters, no captions, no logos';
 export const OZNACZENIE = {
-    pl: { zrodlo: 'Na podstawie wpisu z Żywej Księgi', plik: 'Na podstawie krótkiego tekstu autora', stado: 'Rozwinięte przez Stado AI Katedry OtakOS', reszta: 'Ilustracje i głos: AI' },
-    en: { zrodlo: 'Based on an entry in the Living Book', plik: 'Based on a short text by the author', stado: 'Expanded by the OtakOS Cathedral AI flock', reszta: 'Illustrations and voice: AI' },
+    pl: { zrodlo: 'Na podstawie wpisu z Żywej Księgi', plik: 'Na podstawie krótkiego tekstu autora', stado: 'Rozwinięte przez Stado AI Katedry OtakOS', reszta: 'Ilustracje, głos i muzyka: AI', bezMuzyki: 'Ilustracje i głos: AI' },
+    en: { zrodlo: 'Based on an entry in the Living Book', plik: 'Based on a short text by the author', stado: 'Expanded by the OtakOS Cathedral AI flock', reszta: 'Illustrations, voice and music: AI', bezMuzyki: 'Illustrations and voice: AI' },
 };
 
 const krotko = (v, n) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
@@ -37,7 +37,7 @@ Rules:
 - The text is the ESSENCE. Keep its meaning, its events and its message. Add images and senses, never new facts about real people, dates, numbers or quotes.
 - One story: the first scene opens with a question or a tension, the middle turns, the last scene closes it and lands on the message of the text. Do not reveal the ending early.
 - "narracja" is read aloud by a narrator: natural spoken ${J}, 25-50 words, 2-4 sentences, no headings, no lists, no symbols, no metadata from the text (dates of record, status lines, signatures).
-- "kadr" is ENGLISH only: what the camera sees at the moment of commitment, 20-45 words: place, action, light, shot size (wide, medium, close-up, top view). Every frame shows a DIFFERENT place or shot. An abstract idea becomes a concrete visible thing. No people's names, no text in the picture.
+- "kadr" is ENGLISH only: what the camera sees at the moment of commitment, 20-45 words: place, action, light, shot size (wide, medium, close-up, top view). Every frame shows a DIFFERENT place or shot. An abstract idea becomes a concrete visible thing. No people's names. Never ask for anything that would show readable writing: no screens, terminals, signs, labels, lettering, open pages with text (a closed book or blank paper is fine).
 - "bohater" (top level) is one fixed ENGLISH description of the main character's look, 12-30 words, the same in every scene. In a scene "bohater" is true only when the character is visible, and then "kadr" MUST say "the character" and what they are doing. At least 3 scenes show the character, at least one does not.
 - "ruch" is the camera move that serves the scene: najazd (push in), odjazd (pull back), w-lewo, w-prawo (pan), w-gore (tilt up), staly (still). Never the same move twice in a row.
 - "tytul" is short, in ${J}.
@@ -59,6 +59,10 @@ export const oczyscScene = (s) => ({ naglowek: krotko(s?.tytul ?? s?.naglowek, 8
 /** Model lubi zaznaczyć postać, której w opisie kadru nie ma (31.12.2026: „bohater” przy samych obwodach) — wtedy jej tam nie ma. */
 const zPostacia = (s) => ({ ...s, zBohaterem: s.zBohaterem && /\bcharacter\b/i.test(s.kadr) });
 
+/** Paleta nie umie pisać: ekran, szyld czy zapisana strona kończą się bełkotem („Złota Pauza”, 31.12.2026). */
+const NAPISY_W_KADRZE = /\b(text|letters?|lettering|words?|writing|written|handwriting|inscriptions?|captions?|labels?|signs?|signage|screens?|monitors?|terminals?|interface|(?:lines?|streams?) of (?:data|code)|headlines?|newspapers?)\b/i;
+export const zNapisem = (kadr) => NAPISY_W_KADRZE.exec(String(kadr).replace(/\b(no|without) (text|letters?|words?|writing|signs?)\b/gi, ''))?.[0] ?? null;
+
 /** Uwagi do jednej sceny napisanej przez model. */
 export function bledySceny(s, jezyk, nr = '') {
     const b = [], n = slowa(s.tekst).length, k = slowa(s.kadr).length, kto = `scena ${nr}: `;
@@ -68,25 +72,36 @@ export function bledySceny(s, jezyk, nr = '') {
     if (poPolsku(s.kadr)) b.push(`${kto}„kadr” ma być po angielsku`);
     return b;
 }
-/** Scenariusz modelu → { tytul, bohater, sceny } + lista błędów (pusta = dobry). */
+/** Uwagi, dla których warto poprosić o poprawkę, ale które nie zabierają filmu, gdy model się uprze. */
+export const uwagiSceny = (s, nr) => { const w = zNapisem(s.kadr); return w ? [`scena ${nr}: w kadrze jest „${w}” — Paleta namaluje bełkot; pokaż to samo bez pisma i ekranów`] : []; };
+/** Scenariusz modelu → { tytul, bohater, sceny } + `bledy` (pusta = dobry) i miękkie `uwagi`. */
 export function sprawdzScenariusz(d, { ile, jezyk }) {
-    const w = { tytul: krotko(d?.tytul, 120), bohater: krotko(d?.bohater, 400), sceny: (Array.isArray(d?.sceny) ? d.sceny : []).map(oczyscScene).map(zPostacia).map((s, i) => ({ nr: i + 1, ...s })) }, b = [];
+    const w = { tytul: krotko(d?.tytul, 120), bohater: krotko(d?.bohater, 400), sceny: (Array.isArray(d?.sceny) ? d.sceny : []).map(oczyscScene).map(zPostacia).map((s, i) => ({ nr: i + 1, ...s })) }, b = [], u = w.sceny.flatMap((s) => uwagiSceny(s, s.nr));
     if (!w.tytul) b.push('brak tytułu');
     if (slowa(w.bohater).length < 5 || poPolsku(w.bohater)) b.push('„bohater” ma być angielskim opisem wyglądu (12–30 słów)');
     if (w.sceny.length !== ile) b.push(`scen jest ${w.sceny.length}, ma być ${ile}`);
-    if (w.sceny.filter((s) => s.zBohaterem).length < 3) b.push('postać („the character” w „kadr”) ma być widoczna przynajmniej w 3 scenach: napisz, co robi');
+    if (w.sceny.filter((s) => s.zBohaterem).length < 3) u.push('postać („the character” w „kadr”) ma być widoczna przynajmniej w 3 scenach: napisz, co robi');
     for (const s of w.sceny) b.push(...bledySceny(s, jezyk, s.nr));
     for (let i = 0; i < w.sceny.length; i++) for (let j = i + 1; j < w.sceny.length; j++) {
         if (podobienstwo(w.sceny[i].kadr, w.sceny[j].kadr) >= 0.6) b.push(`kadry scen ${i + 1} i ${j + 1} są prawie takie same`);
         if (podobienstwo(w.sceny[i].tekst, w.sceny[j].tekst) >= 0.6) b.push(`narracje scen ${i + 1} i ${j + 1} się powtarzają`);
     }
-    return { scenariusz: w, bledy: b };
+    return { scenariusz: w, bledy: b, uwagi: u };
 }
 /** Ten sam ruch dwa razy z rzędu męczy oko: drugi zamienia kod, nie model. */
 export function przeplecRuchy(sceny) { sceny.forEach((s, i) => { if (i && s.ruch === sceny[i - 1].ruch) s.ruch = RUCHY.find((r) => r !== s.ruch && r !== sceny[i + 1]?.ruch && r !== 'staly'); }); return sceny; }
 
 /** Prompt FLUX: kadr, a gdy postać jest widoczna — jej stały wygląd; wzór pilnuje postaci, nie kompozycji. */
 export const promptKadru = (z, s, zWzorem, zAktorem = false) => `${s.kadr.replace(/[.\s]+$/, '')}.${s.zBohaterem && zAktorem ? ' The main character is exactly the one shown in the reference images.' : s.zBohaterem && z.bohater ? ` Main character: ${z.bohater.replace(/[.\s]+$/, '')}.` : ''}${zWzorem ? ' Keep only the character design and art style from the reference image; the composition, place and camera angle are completely different, exactly as described.' : ''}${STYL}`;
+
+/** Dwa kadry jako miniatury 32×18 w szarości → podobieństwo układu −1…1. Zmierzone na „Złotej Pauzie”: kopia kompozycji 0,82, inne pary ≤ 0,60. */
+export const PROG_KOPII = 0.72, MINIATURA = [32, 18];
+export function podobienstwoKadrow(a, b) {
+    const n = Math.min(a?.length ?? 0, b?.length ?? 0); if (!n) return 0;
+    const st = (x) => { let m = 0; for (let i = 0; i < n; i++) m += x[i]; m /= n; let v = 0; for (let i = 0; i < n; i++) v += (x[i] - m) ** 2; return [m, Math.sqrt(v / n)]; }, [ma, sa] = st(a), [mb, sb] = st(b);
+    if (sa < 1 || sb < 1) return 0;
+    let s = 0; for (let i = 0; i < n; i++) s += (a[i] - ma) * (b[i] - mb); return s / n / sa / sb;
+}
 
 /** Filtr obrazu: powolny ruch kamery po nieruchomym kadrze (1 klatka wejścia = 1 klatka filmu). */
 export function filtrKamery(ruch, klatek) {

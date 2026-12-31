@@ -35,12 +35,14 @@ export function EdytorOpowiesci({ z, zajete, ustaw, rob, podmien }: { z: Zadanie
     const [sceny, setSceny] = useState<Szkic[]>([]), [tytul, setTytul] = useState(''), [bohater, setBohater] = useState(''), [aktor, setAktor] = useState(''), [zmienione, setZmienione] = useState(false);
     const [obsada, setObsada] = useState<{ id: string; imie: string }[]>([]), [utwory, setUtwory] = useState<{ plik: string; tytul: string; url: string }[]>([]);
     const [podklad, setPodklad] = useState(() => { try { return localStorage.getItem('otakos_opowiesc_podklad') ?? 'joanna'; } catch { return 'joanna'; } }), [glosnosc, setGlosnosc] = useState(0.25), [napisy, setNapisy] = useState(true), [nowaMuzyka, setNowaMuzyka] = useState(false);
+    const [lektor, setLektor] = useState(() => { if (z.lektor) return z.lektor; try { return localStorage.getItem('otakos_opowiesc_lektor') ?? 'glosek'; } catch { return 'glosek'; } }), [glosy, setGlosy] = useState<{ id: string; nazwa: string }[]>([]), [proba, setProba] = useState<string | null>(null);
     const wolny = ['sceny', 'gotowe', 'blad'].includes(z.stan) && !zajete;
 
     // świeży stan z mostu wchodzi do pól tylko, gdy Suweren nie ma tu niezapisanych poprawek
     useEffect(() => { if (zmienione) return; setSceny(z.sceny.map(szkicuj)); setTytul(z.tytul); setBohater(z.bohater ?? ''); setAktor(z.aktor ?? ''); }, [z, zmienione]);
     useEffect(() => {
         zMostu<{ aktorzy?: { id: string; imie: string; stan: string }[] }>('/api/obsada').then((d) => setObsada((d.aktorzy ?? []).filter((a) => a.stan === 'zatwierdzony'))).catch(() => { /* bez obsady zostaje opis postaci */ });
+        zMostu<{ katedra?: { id: string; nazwa: string; probkaIstnieje: boolean }[]; voicestudio?: { profile?: { id: string; nazwa: string }[] } }>('/api/glos/glosy').then((d) => setGlosy([...(d.katedra ?? []).filter((g) => g.probkaIstnieje).map((g) => ({ id: `profil:${g.id}`, nazwa: g.nazwa })), ...(d.voicestudio?.profile ?? []).map((g) => ({ id: `vs:${g.id}`, nazwa: `${g.nazwa} (VoiceStudio)` }))])).catch(() => { /* bez listy czyta Głosek */ });
         zMostu<{ utwory: { plik: string; tytul: string; url: string }[] }>('/api/rytm/utwory').then((d) => setUtwory(d.utwory)).catch(() => { /* bez biblioteki film powstanie bez muzyki */ });
     }, []);
     const zmien = (i: number, co: Partial<Szkic>) => { setZmienione(true); setSceny((p) => p.map((s, j) => (j === i ? { ...s, ...co } : s))); };
@@ -52,6 +54,12 @@ export function EdytorOpowiesci({ z, zajete, ustaw, rob, podmien }: { z: Zadanie
     const wyslij = (sciezka: string, cialo: object, opis: string) => rob(opis, async () => {
         if (zmienione && sceny.length) await zapisz();
         ustaw((await zMostu<{ zadanie: Zadanie }>(`/api/manuskrypt/${z.id}${sciezka}`, { method: 'POST', body: JSON.stringify(cialo) })).zadanie);
+    });
+    const posluchaj = () => rob('nagrywam próbkę lektora…', async () => {
+        setProba(null);
+        const r = await fetch(`${MOST}/api/manuskrypt/${z.id}/proba-glosu`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ glos: lektor }) });
+        if (!r.ok) throw new Error((await r.json().catch(() => ({})))?.message || `Most odpowiedział HTTP ${r.status}`);
+        setProba(URL.createObjectURL(await r.blob()));
     });
     const utwor = utwory.find((u) => u.plik === podklad);
     const sekund = Math.round(sceny.reduce((a, s) => a + s.tekst.length / 14 + 0.7, 0) + 7);
@@ -76,7 +84,7 @@ export function EdytorOpowiesci({ z, zajete, ustaw, rob, podmien }: { z: Zadanie
                                 <button disabled={!wolny || sceny.length < 2} onClick={() => { setZmienione(true); setSceny((p) => p.filter((_, j) => j !== i)); }} aria-label="Usuń scenę" title="usuń scenę" className={maly}>✕</button>
                             </div>
                             {s.obrazUrl && <img src={`${MOST}${s.obrazUrl}`} alt={`Kadr sceny ${i + 1}`} className="aspect-video w-full rounded-lg object-cover" />}
-                            <label className="block text-[11px] text-amber-200/70">Czyta Głosek ({slow(s.tekst)} słów)<textarea value={s.tekst} disabled={!wolny} rows={4} maxLength={900} onChange={(e) => zmien(i, { tekst: e.target.value })} className={`${pole} font-serif`} /></label>
+                            <label className="block text-[11px] text-amber-200/70">Narracja ({slow(s.tekst)} słów)<textarea value={s.tekst} disabled={!wolny} rows={4} maxLength={900} onChange={(e) => zmien(i, { tekst: e.target.value })} className={`${pole} font-serif`} /></label>
                             <label className="block text-[11px] text-amber-200/70">Kadr dla Palety (po angielsku)<textarea value={s.kadr} disabled={!wolny} rows={3} maxLength={600} onChange={(e) => zmien(i, { kadr: e.target.value })} className={`${pole} text-xs`} /></label>
                             <div className="flex flex-wrap items-center gap-2 text-[11px]">
                                 <select value={s.ruch} disabled={!wolny} aria-label="Ruch kamery" onChange={(e) => zmien(i, { ruch: e.target.value })} className="rounded bg-black/50 p-1">{Object.entries(RUCHY).map(([id, n]) => <option key={id} value={id}>{n}</option>)}</select>
@@ -91,6 +99,11 @@ export function EdytorOpowiesci({ z, zajete, ustaw, rob, podmien }: { z: Zadanie
             </>}
             {['sceny', 'gotowe', 'blad'].includes(z.stan) && <div className="space-y-2 rounded-2xl border border-teal-500/30 bg-teal-950/20 p-3 text-xs">
                 {sceny.length > 0 && <div className="flex flex-wrap items-center gap-3">
+                    <label className="flex min-w-[200px] max-w-full flex-1 items-center gap-1">🎙️ Czyta: <select value={lektor} onChange={(e) => { setLektor(e.target.value); setProba(null); try { localStorage.setItem('otakos_opowiesc_lektor', e.target.value); } catch { /* bez pamięci */ } }} className="min-w-0 flex-1 rounded bg-black/50 p-1"><option value="glosek">Głosek (bez własnej barwy mówi głosem Suwerena)</option>{lektor !== 'glosek' && !glosy.some((g) => g.id === lektor) && <option value={lektor}>{lektor}</option>}{glosy.map((g) => <option key={g.id} value={g.id}>{g.nazwa}</option>)}</select></label>
+                    <button disabled={!wolny} onClick={() => void posluchaj()} className={maly}>▶ posłuchaj próbki</button>
+                    {proba && <audio controls autoPlay className="h-7" src={proba} />}
+                </div>}
+                {sceny.length > 0 && <div className="flex flex-wrap items-center gap-3">
                     <label className="flex min-w-[200px] max-w-full flex-1 items-center gap-1">🎵 Podkład: <select value={utwor || podklad === 'joanna' ? podklad : ''} onChange={(e) => { setPodklad(e.target.value); try { localStorage.setItem('otakos_opowiesc_podklad', e.target.value); } catch { /* bez pamięci */ } }} className="min-w-0 flex-1 rounded bg-black/50 p-1"><option value="joanna">🎼 Joanna skomponuje nowy utwór do tej opowieści</option><option value="">bez muzyki (zostaje głos Głoska)</option>{utwory.map((u) => <option key={u.plik} value={u.plik}>{u.plik.includes('/') ? `${u.plik.split('/')[0]} · ` : ''}{u.tytul}</option>)}</select></label>
                     {utwor && <audio controls preload="none" className="h-7" src={`${MOST}${utwor.url}`} />}
                     {podklad === 'joanna' && z.muzyka && <label className="flex items-center gap-1"><input type="checkbox" checked={nowaMuzyka} onChange={(e) => setNowaMuzyka(e.target.checked)} /> skomponuj inny niż poprzednio</label>}
@@ -101,9 +114,9 @@ export function EdytorOpowiesci({ z, zajete, ustaw, rob, podmien }: { z: Zadanie
                     <button disabled={!wolny} onClick={() => { if (!sceny.length || confirm('Reżyser napisze cały scenariusz od nowa. Obecne sceny i ich kadry znikną.')) { setZmienione(false); void rob('Reżyser pisze od nowa…', async () => ustaw((await zMostu<{ zadanie: Zadanie }>(`/api/manuskrypt/${z.id}/napisz`, { method: 'POST', body: '{}' })).zadanie)); } }} className={maly}>↻ cały scenariusz od nowa</button>
                     {zmienione && <button disabled={!wolny} onClick={() => void rob('zapisuję poprawki…', zapisz)} className="rounded-lg bg-amber-400 px-3 py-1 font-bold text-slate-950">💾 Zapisz poprawki</button>}
                     {sceny.length > 0 && <span className="text-amber-200/60">film: około {sekund >= 60 ? `${Math.floor(sekund / 60)} min ${sekund % 60} s` : `${sekund} s`}</span>}
-                    {sceny.length > 0 && <button disabled={!wolny} onClick={() => void wyslij('/produkuj', { glos: 'glosek', podklad: utwor || podklad === 'joanna' ? podklad : null, nowaMuzyka, glosnosc, napisy }, 'scenariusz przyjęty, zlecam film…')} className="ml-auto rounded-xl bg-gradient-to-r from-teal-500 to-emerald-300 px-4 py-2 font-bold text-slate-950 disabled:opacity-40">✓ Przyjmuję scenariusz, rób film</button>}
+                    {sceny.length > 0 && <button disabled={!wolny} onClick={() => void wyslij('/produkuj', { glos: lektor, podklad: utwor || podklad === 'joanna' ? podklad : null, nowaMuzyka, glosnosc, napisy }, 'scenariusz przyjęty, zlecam film…')} className="ml-auto rounded-xl bg-gradient-to-r from-teal-500 to-emerald-300 px-4 py-2 font-bold text-slate-950 disabled:opacity-40">✓ Przyjmuję scenariusz, rób film</button>}
                 </div>
-                <p className="text-amber-200/50">Na końcu filmu jest plansza: rozwinięte przez Stado AI, ilustracje i głos AI.</p>
+                <p className="text-amber-200/50">Na końcu filmu jest plansza: rozwinięte przez Stado AI, a ilustracje, głos i muzyka są od AI.</p>
             </div>}
         </div>
     );

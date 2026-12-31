@@ -29,7 +29,7 @@ async function srodowisko({ odpowiedzi, rysujBlad = null, wstaje = 0, muzykaBlad
         mow: async ({ tekst }) => { mowy.push(tekst); const p = path.join(kat, 'm.wav'); await uruchom(ffmpegPath, ['-y', '-f', 'lavfi', '-i', `sine=f=440:d=${Math.max(1, tekst.length / 25).toFixed(2)}`, '-ar', '24000', p]); return { audio: await fs.readFile(p), ext: 'wav' }; },
         pauzaComfyMs: 5, joanna: async ({ prompt }) => { if (muzykaBlad) throw new Error(muzykaBlad); muzyka.push({ prompt }); return muzyka.length === 1 ? 'bez jsona' : JSON.stringify({ tagi: 'ambient, warm pads, soft piano, slow', unikaj: 'vocals, drums', dlaczego: 'spokój' }); },
         komponuj: async (o) => { muzyka.push(o); const p = path.join(kat, `ace-${muzyka.length}.wav`); await uruchom(ffmpegPath, ['-y', '-f', 'lavfi', '-i', `sine=f=330:d=${o.sekundy}`, p]); return p; },
-        rysuj: async (o) => { if (wstaje-- > 0) throw new Error('ComfyUI właśnie wstaje (~30 s od startu). Spróbuj ponownie za chwilę.'); if (rysujBlad && rysunki.length >= rysujBlad.po && !rysujBlad.raz) { rysujBlad.raz = true; throw new Error('ComfyUI padł'); } rysunki.push(o); const p = path.join(kat, `f-${rysunki.length}.png`); await uruchom(ffmpegPath, ['-y', '-f', 'lavfi', '-i', `testsrc=s=1280x720`, '-frames:v', '1', p]); return p; },
+        rysuj: async (o) => { if (wstaje-- > 0) throw new Error('ComfyUI właśnie wstaje (~30 s od startu). Spróbuj ponownie za chwilę.'); if (rysujBlad && rysunki.length >= rysujBlad.po && !rysujBlad.raz) { rysujBlad.raz = true; throw new Error('ComfyUI padł'); } rysunki.push(o); const p = path.join(kat, `f-${rysunki.length}.png`); await uruchom(ffmpegPath, ['-y', '-f', 'lavfi', '-i', `color=c=0x101830:s=1280x720,drawbox=x=${(rysunki.length * 311) % 1000}:y=${(rysunki.length * 173) % 400}:w=280:h=300:color=white:t=fill`, '-frames:v', '1', p]); return p; },
         publikujYT: async (z) => ({ id: 'yt', etap: 'do_akceptacji', ...z }) };
     return { M: utworzManuskrypt(cfg), cfg, kat, pytania, rysunki, mowy, muzyka };
 }
@@ -118,7 +118,21 @@ test('🎼 Joanna komponuje pod długość filmu, ComfyUI może dopiero wstawać
 
 test('postać zaznaczona, ale nieobecna w opisie kadru, nie wchodzi do rysunku; za mało scen z postacią = uwaga', () => {
     const s = scenariusz(); s.sceny[0].kadr = KADRY[0]; assert.equal(MO.sprawdzScenariusz(s, { ile: 6, jezyk: 'pl' }).scenariusz.sceny[0].zBohaterem, false);
-    for (const x of s.sceny.slice(0, 5)) x.kadr = KADRY[s.sceny.indexOf(x)]; assert.match(MO.sprawdzScenariusz(s, { ile: 6, jezyk: 'pl' }).bledy.join(), /przynajmniej w 3 scenach/);
+    for (const x of s.sceny.slice(0, 5)) x.kadr = KADRY[s.sceny.indexOf(x)]; assert.match(MO.sprawdzScenariusz(s, { ile: 6, jezyk: 'pl' }).uwagi.join(), /przynajmniej w 3 scenach/);
+});
+
+test('kadry: zapisane ekrany i strony wracają do Reżysera, ale drugi raz nie zabierają filmu; kopia kompozycji maluje się bez wzoru; lektor = własny głos', async () => {
+    assert.equal(MO.zNapisem('golden lettering on a page'), 'lettering'); assert.equal(MO.zNapisem('a glowing terminal interface'), 'terminal'); assert.equal(MO.zNapisem('a closed book and blank paper, no text, signature red scarf, he designs'), null);
+    const zEkranem = scenariusz(); zEkranem.sceny[1].kadr = 'Close-up of a glowing monitor, the character leans over it in a dark quiet room';
+    const { M, cfg, kat, pytania, rysunki } = await srodowisko({ odpowiedzi: [zEkranem] }), glosy = [], mow = cfg.mow; cfg.mow = (o) => { glosy.push(o.glos); return mow(o); };
+    // atrapa Palety: ze wzorem zawsze ten sam układ, bez wzoru układ zależny od numeru
+    let n = 0; cfg.rysuj = async (o) => { rysunki.push(o); const p = path.join(kat, `u-${++n}.png`), x = o.referencje.length ? 100 : (n * 311) % 1000; await uruchom(ffmpegPath, ['-y', '-f', 'lavfi', '-i', `color=c=0x101830:s=1280x720,drawbox=x=${x}:y=${o.referencje.length ? 100 : (n * 173) % 400}:w=280:h=300:color=white:t=fill`, '-frames:v', '1', p]); return p; };
+    const { id } = await M.nowaOpowiesc({ tekst: ESENCJA }); let z = await az(M, id, ['sceny', 'blad']); assert.equal(z.stan, 'sceny', z.powod);
+    assert.equal(pytania.length, 2); assert.match(pytania[1].prosba, /bełkot/); assert.ok(z.kroki.some((k) => /do Twojej oceny.*monitor/.test(k.opis)));
+    await assert.rejects(M.produkuj(id, { glos: 'profil:../x' }), /Zły lektor/); assert.ok((await M.probaGlosu(id, { glos: 'profil:prowadzacy-studio' })).audio.length > 1000);
+    await M.produkuj(id, { glos: 'profil:prowadzacy-studio' }); z = await az(M, id, ['gotowe', 'blad']); assert.equal(z.stan, 'gotowe', z.powod);
+    assert.ok(glosy.every((g) => g === 'profil:prowadzacy-studio')); assert.equal(z.lektor, 'profil:prowadzacy-studio'); assert.equal(z.ksiega.narrator, 'Lektor AI');
+    const powtorki = z.kroki.filter((k) => /maluję jeszcze raz bez wzoru/.test(k.opis)); assert.ok(powtorki.length >= 2, 'kopie wykryte'); assert.equal(rysunki.length, 6 + powtorki.length); assert.equal(MO.podobienstwoKadrow([1, 1, 1], [1, 2, 3]), 0);
 });
 
 test('trasy; książka 1:1 nietykalna; granice wejścia', async () => {

@@ -16885,7 +16885,7 @@ const SilnikKsiag = utworzSilnikKsiag({ katalog: path.join(ANTIGRAVITY_DIR, 'zyw
 const Manuskrypt = utworzManuskrypt({ katalog: path.join(ANTIGRAVITY_DIR, 'manuskrypty'),
     katalogMontazy: (projekt) => Montazownia.katalogMontazy(ANTIGRAVITY_DIR, projekt),
     ffmpeg: ffmpegPath, uruchom: (c, a, o) => execFileAsync(c, a, o), opisz: (p) => Montazownia.opisz(p),
-    mow: async ({ tekst, glos, jezyk }) => Wywiady.mowa({ tekst: tekstDoMowy(tekst), glos: await GlosyStada.glos(glos).catch(() => null), jezyk }),
+    mow: async ({ tekst, glos, jezyk }) => { const m = /^(profil|vs):(.+)$/.exec(glos); return Wywiady.mowa({ tekst: tekstDoMowy(tekst), glos: m ? (m[1] === 'profil' ? { profil: m[2] } : { voicestudio: m[2] }) : await GlosyStada.glos(glos).catch(() => null), jezyk }); },
     pisz: async (system, prompt) => (await piszModelem(TrybKatedry.modelDla((await ModeleAgentow.modelDla('paleta').catch(() => null)) || Mozg.domyslny()), system, prompt)).tekst,
     rysuj: async ({ prompt, referencje, szer, wys, prefiks }) => {
         const przed = await stanWideoZBudzeniem('Własny Manuskrypt');

@@ -40,6 +40,8 @@ const SILNIK_LADUJE = /503|ladowanie|ładowanie|nie jest gotowy|ECONNREFUSED|fet
 export const CISZA_DB = -45;               // szczyt nagrania poniżej = cisza
 export const ZNAKOW_NA_SEKUNDE_MAX = 30;    // szybciej nikt nie czyta — krótsze nagranie jest urwane            // mniejsze obrazy z PDF/DOCX to ozdobniki — pomijane
 export const STYL_DOMALOWANY = ', storybook illustration, consistent with the reference illustrations, same art style and palette, no text, no letters';
+/** Lektor: TeOgochi (`glosek`), profil Katedry (`profil:teo-g`) albo profil VoiceStudio (`vs:<id>`). */
+const LEKTOR = /^((profil|vs):)?[a-z0-9-]{2,40}$/;
 const ID = /^mk-[0-9a-f]{8}$/;
 const require_ = createRequire(import.meta.url);
 
@@ -397,8 +399,9 @@ export function utworzManuskrypt(cfg) {
             const o = await cfg.rozpisz(system, uwagi.length ? `${prosba}\n\nYour previous answer was rejected. Fix ALL of these:\n- ${uwagi.slice(0, 12).join('\n- ')}` : prosba, format);
             if (o.silnik) z.model = o.silnik;
             let w; try { w = sprawdz(MO.zJson(o.tekst)); } catch (e) { w = { bledy: [e.message] }; }
-            if (!w.bledy.length) return w.wynik;
-            uwagi = w.bledy; krok(z, `✍️ próba ${proba}/2 odrzucona: ${uwagi.slice(0, 4).join('; ')}`); await zapisz(z);
+            const miekkie = w.uwagi ?? [];
+            if (!w.bledy.length && (!miekkie.length || proba === 2)) { if (miekkie.length) krok(z, `⚠ do Twojej oceny: ${miekkie.slice(0, 4).join('; ')}`); return w.wynik; }
+            uwagi = [...w.bledy, ...miekkie]; krok(z, `✍️ próba ${proba}/2 odrzucona: ${uwagi.slice(0, 4).join('; ')}`); await zapisz(z);
         }
         throw new Error(`Reżyser dwa razy oddał zły scenariusz (${uwagi.slice(0, 4).join('; ')}). ↻ napisz od nowa albo zmień model Reżysera w Kuźni Modeli.`);
     }
@@ -406,7 +409,7 @@ export function utworzManuskrypt(cfg) {
 
     async function napisz(z) {
         try {
-            const w = await zapytajRezysera(MO.prosbaScenariusza(z), { z, system: await systemRezysera(z), format: MO.schemat(z.ile), sprawdz: (d) => { const x = MO.sprawdzScenariusz(d, z); return { wynik: x.scenariusz, bledy: x.bledy }; } });
+            const w = await zapytajRezysera(MO.prosbaScenariusza(z), { z, system: await systemRezysera(z), format: MO.schemat(z.ile), sprawdz: (d) => { const x = MO.sprawdzScenariusz(d, z); return { wynik: x.scenariusz, bledy: x.bledy, uwagi: x.uwagi }; } });
             Object.assign(z, { stan: 'sceny', powod: null, bohater: w.bohater, tytul: z.tytulSuwerena ? z.tytul : w.tytul, sceny: MO.przeplecRuchy(w.sceny).map((s) => ({ ...s, rozdzial: null, obraz: null })) });
             krok(z, `🎬 scenariusz: ${z.sceny.length} scen — czeka na Twoją akceptację`);
             nadaj(`🎬 Mini-Opowieść „${z.tytul}”: scenariusz czeka na akceptację w Żywej Księdze.`);
@@ -453,7 +456,7 @@ export function utworzManuskrypt(cfg) {
         kolejka = kolejka.then(async () => {
             try {
                 const i = z.sceny.findIndex((s) => s.nr === n), stara = z.sceny[i];
-                const s = await zapytajRezysera(MO.prosbaSceny({ z, nr: n }), { z, system: await systemRezysera(z), format: MO.SCHEMAT_SCENY, sprawdz: (d) => { const x = MO.oczyscScene(d), b = MO.bledySceny(x, z.jezyk, n); if (MO.podobienstwo(x.kadr, stara.kadr) >= 0.75) b.push(`scena ${n}: kadr prawie taki sam jak poprzedni`); return { wynik: x, bledy: b }; } });
+                const s = await zapytajRezysera(MO.prosbaSceny({ z, nr: n }), { z, system: await systemRezysera(z), format: MO.SCHEMAT_SCENY, sprawdz: (d) => { const x = MO.oczyscScene(d), b = MO.bledySceny(x, z.jezyk, n); if (MO.podobienstwo(x.kadr, stara.kadr) >= 0.75) b.push(`scena ${n}: kadr prawie taki sam jak poprzedni`); return { wynik: x, bledy: b, uwagi: MO.uwagiSceny(x, n) }; } });
                 z.sceny[i] = { nr: n, rozdzial: null, ...s, obraz: null }; krok(z, `🎲 scena ${n} napisana od nowa`);
             } catch (e) { z.powod = String(e?.message ?? e).slice(0, 500); krok(z, `⛔ scena ${n} zostaje stara: ${z.powod}`); }
             finally { z.stan = 'sceny'; pracuje.delete(z.id); await zapisz(z).catch(() => {}); }
@@ -502,20 +505,31 @@ export function utworzManuskrypt(cfg) {
         const aktor = z.aktor ? await cfg.wzoryAktora?.(z.aktor).catch(() => []) ?? [] : [];
         if (z.aktor && !aktor.length) krok(z, '⚠ aktor ze Stałej Obsady nie ma wzorów — postać trzyma sam opis');
         await fs.mkdir(path.join(dir(z.id), 'obrazy'), { recursive: true });
+        const miniatura = async (p) => { const t = path.join(dir(z.id), 'praca', 'mini.raw'); try { await ffmpeg(['-y', '-i', p, '-vf', `scale=${MO.MINIATURA.join(':')}:flags=area,format=gray`, '-frames:v', '1', '-f', 'rawvideo', t]); return await fs.readFile(t); } catch { return null; } };
+        const miniatury = new Map(); for (const s of z.sceny) if (s.obraz) { const m = await miniatura(path.join(dir(z.id), 'obrazy', s.obraz.plik)); if (m) miniatury.set(s.nr, m); }
+        const najblizszy = (m) => [...miniatury].reduce((n, [nr, x]) => { const p = m ? MO.podobienstwoKadrow(m, x) : 0; return p > n[1] ? [nr, p] : n; }, [null, 0]);
         for (const s of z.sceny) {
             if (s.obraz) continue;
             const pierwszy = z.sceny.find((x) => x.zBohaterem && x.obraz?.zrodlo === 'paleta');
             const wzory = !s.zBohaterem ? [] : aktor.length ? aktor.slice(0, 3) : pierwszy ? [path.join(dir(z.id), 'obrazy', pierwszy.obraz.plik)] : [];
-            const plik = await zCierpliwoscia(z, () => cfg.rysuj({ prompt: MO.promptKadru(z, s, wzory.length > 0, wzory.length > 0 && aktor.length > 0), referencje: wzory, szer: 1280, wys: 720, prefiks: `katedra/opowiesc/${z.id}` }));
+            const maluj = (w) => zCierpliwoscia(z, () => cfg.rysuj({ prompt: MO.promptKadru(z, s, w.length > 0, w.length > 0 && aktor.length > 0), referencje: w, szer: 1280, wys: 720, prefiks: `katedra/opowiesc/${z.id}` }));
+            let plik = await maluj(wzory), mini = await miniatura(plik);
+            const [kopia, ile] = najblizszy(mini);
+            if (wzory.length && ile >= MO.PROG_KOPII) {
+                // wzór pociągnął za sobą całą kompozycję — malujemy raz jeszcze z samego opisu i bierzemy mniej podobny
+                krok(z, `🔁 scena ${s.nr} wyszła jak scena ${kopia} (${Math.round(ile * 100)}%) — maluję jeszcze raz bez wzoru`); await zapisz(z);
+                const drugi = await maluj([]), m2 = await miniatura(drugi);
+                if (najblizszy(m2)[1] < ile) { plik = drugi; mini = m2; }
+            }
             const n = `paleta-${crypto.randomBytes(4).toString('hex')}.png`;
             await fs.copyFile(plik, path.join(dir(z.id), 'obrazy', n));
-            s.obraz = { plik: n, zrodlo: 'paleta', opis: s.kadr };
+            s.obraz = { plik: n, zrodlo: 'paleta', opis: s.kadr }; if (mini) miniatury.set(s.nr, mini);
             krok(z, `🎨 kadr sceny ${s.nr}${wzory.length ? ' (z wzorem postaci)' : ''}`); await zapisz(z);
         }
     }
 
     /** Segmenty opowieści: tytuł, sceny z napisami, plansza z uczciwym podpisem. */
-    async function segmentyOpowiesci(z, kawalki, praca) {
+    async function segmentyOpowiesci(z, kawalki, praca, zMuzyka) {
         const seg = [], pisz = async (nazwa, t) => { await fs.writeFile(path.join(praca, nazwa), t, 'utf8'); return nazwa; };
         const obrazek = (o) => (o ? path.join(dir(z.id), 'obrazy', o.plik) : null);
         for (const k of kawalki) {
@@ -526,7 +540,7 @@ export function utworzManuskrypt(cfg) {
             await ffmpeg(MO.argumentySegmentu({ obraz: obrazek(k.obraz), ruch: s?.ruch ?? 'najazd', czas: k.sekundy, audio: k.audio, teksty, przyciemnij: k.nr ? 0 : 0.45, wyjscie: w }), praca);
             seg.push(w);
         }
-        const O = MO.OZNACZENIE[z.jezyk], linie = [z.zWpisu ? O.zrodlo : O.plik, O.stado, O.reszta], teksty = [];
+        const O = MO.OZNACZENIE[z.jezyk], linie = [z.zWpisu ? O.zrodlo : O.plik, O.stado, zMuzyka ? O.reszta : O.bezMuzyki], teksty = [];
         for (const [i, l] of linie.entries()) teksty.push({ plik: await pisz(`k-${i}.txt`, l), rozmiar: i === 1 ? 38 : 30, y: 285 + i * 62, kolor: i === 1 ? '0xf4d58a' : 'white' });
         await ffmpeg(MO.argumentySegmentu({ obraz: obrazek(z.sceny.at(-1).obraz), ruch: 'staly', czas: MO.PLANSZA_KONCA_S, teksty, przyciemnij: 0.72, wyjscie: 'seg-koniec.mp4' }), praca);
         return [...seg, 'seg-koniec.mp4'];
@@ -683,7 +697,7 @@ export function utworzManuskrypt(cfg) {
             }
             // 3. wideo — obraz sceny z najazdem + pas z tytułem i rozdziałem
             await etap('wideo');
-            const seg = opowiesc ? await segmentyOpowiesci(z, kawalki, praca) : [];
+            const seg = opowiesc ? await segmentyOpowiesci(z, kawalki, praca, !!podklad && (z.podklad === 'joanna' || /^Mini-Opowieści\//.test(podklad))) : [];
             if (!opowiesc) for (const k of kawalki) {
                 await fs.writeFile(path.join(praca, `n-${k.nr}.txt`), krotko(k.naglowek, 90), 'utf8');
                 const obraz = k.obraz ? path.join(dir(z.id), 'obrazy', k.obraz.plik) : null;
@@ -730,11 +744,19 @@ export function utworzManuskrypt(cfg) {
     function ksiegaZadania(z) {
         return {
             id: `mk-${slug(z.tytul) || z.id.slice(3)}`.slice(0, 60), title: z.tytul, subtitle: z.rodzaj === 'opowiesc' ? `${z.zWpisu ? MO.OZNACZENIE[z.jezyk].zrodlo : MO.OZNACZENIE[z.jezyk].plik}. ${MO.OZNACZENIE[z.jezyk].stado}` : z.autor ? (z.jezyk === 'en' ? `by ${z.autor}` : `autor: ${z.autor}`) : '', author: z.autor || 'nieznany autor',
-            sourceType: z.rodzaj === 'opowiesc' ? 'mini-opowiesc' : 'author-manuscript', language: z.jezyk, narrator: 'Głosek', characters: [],
+            sourceType: z.rodzaj === 'opowiesc' ? 'mini-opowiesc' : 'author-manuscript', language: z.jezyk, narrator: /^glosek$/.test(z.lektor ?? 'glosek') ? 'Głosek' : 'Lektor AI', characters: [],
             pages: z.sceny.map((s) => ({ pageNumber: s.nr, chapterTitle: s.rozdzial || s.naglowek || z.tytul, narrativeText: z.rodzaj === 'opowiesc' ? s.tekst : tekstLektora(s), dialogueLines: [],
                 illustrationPrompt: s.obraz?.opis ?? '', imageCaption: '', imageUrl: s.obraz ? adres(z.id, 'obrazy', s.obraz.plik) : undefined,
                 audioUrl: s.audio ? adres(z.id, 'audio', s.audio) : undefined, audioSeconds: s.sekundy ?? undefined })),
         };
+    }
+
+    /** ▶ Krótka próbka lektora na pierwszym zdaniu opowieści — nic nie zapisuje. */
+    async function probaGlosu(id, { glos = 'glosek' } = {}) {
+        const z = await czytaj(id), g = String(glos).toLowerCase();
+        if (!LEKTOR.test(g)) throw new Error('Zły lektor.');
+        if (pracuje.size) throw new Error('Silnik głosu właśnie pracuje nad filmem — posłuchaj po nim.');
+        return cfg.mow({ tekst: naZdania(z.sceny?.[0]?.tekst || z.tytul)[0].slice(0, 200), glos: g, jezyk: z.jezyk });
     }
 
     async function produkuj(id, { domaluj = false, glos = 'glosek', jezyk = null, podklad = null, glosnosc = 0.25, napisy = true, nowaMuzyka = false } = {}) {
@@ -743,8 +765,9 @@ export function utworzManuskrypt(cfg) {
         if (!z.sceny?.length) throw new Error('Najpierw wczytaj książkę (nie ma scen).');
         if (z.rodzaj !== 'opowiesc' && !z.zgodnosc?.zgodne) throw new Error('Tekst scen nie zgadza się ze źródłem — nie produkuję (zgłoś ten plik, to błąd podziału).');
         const g = String(glos || 'glosek').toLowerCase();
-        if (!/^[a-z0-9-]{2,30}$/.test(g)) throw new Error('Zły lektor.');
+        if (!LEKTOR.test(g)) throw new Error('Zły lektor.');
         if (z.rodzaj === 'opowiesc') {
+            z.lektor = g;
             if (!z.sceny?.length) throw new Error('Nie ma scenariusza — ↻ napisz go od nowa.');
             if (podklad && podklad !== 'joanna') { const p = cfg.sciezkaPodkladu?.(String(podklad)); if (!p || !fsSync.existsSync(p)) throw new Error('Nie ma takiego utworu w bibliotece muzyki.'); }
             Object.assign(z, { podklad: podklad ? String(podklad) : null, glosnosc: Math.max(0.05, Math.min(0.6, Number(glosnosc) || 0.25)), napisy: napisy !== false, nowaMuzyka: nowaMuzyka === true });
@@ -820,7 +843,7 @@ export function utworzManuskrypt(cfg) {
         return { usuniety: z.id };
     }
 
-    return { nowaOpowiesc, napiszOdNowa, ustawScenariusz, losujScene, nowy, przepodziel, ilustracjaSceny, produkuj, lista, widok, czytaj, plik, plikZAdresu, plikWideo, plikAudiobooka, doYouTube, doWypozyczalni, usun };
+    return { probaGlosu, nowaOpowiesc, napiszOdNowa, ustawScenariusz, losujScene, nowy, przepodziel, ilustracjaSceny, produkuj, lista, widok, czytaj, plik, plikZAdresu, plikWideo, plikAudiobooka, doYouTube, doWypozyczalni, usun };
 }
 
 /** Trasy (Straż `/api/manuskrypt`: tylko maszyna). */
@@ -830,6 +853,7 @@ export function zamontujTrasyManuskryptu(app, M) {
     app.post('/api/manuskrypt', (req, res) => odp(res, M.nowy(req.body ?? {}).then((z) => M.widok(z.id)).then((zadanie) => ({ zadanie }))));
     app.post('/api/manuskrypt/opowiesc', (req, res) => odp(res, M.nowaOpowiesc(req.body ?? {}).then((z) => M.widok(z.id)).then((zadanie) => ({ zadanie }))));
     app.put('/api/manuskrypt/:id/scenariusz', (req, res) => odp(res, M.ustawScenariusz(req.params.id, req.body ?? {}).then((z) => M.widok(z.id)).then((zadanie) => ({ zadanie }))));
+    app.post('/api/manuskrypt/:id/proba-glosu', (req, res) => M.probaGlosu(req.params.id, req.body ?? {}).then((g) => res.type(g.ext === 'mp3' ? 'audio/mpeg' : 'audio/wav').send(g.audio)).catch((e) => res.status(400).json({ success: false, message: e.message })));
     app.post('/api/manuskrypt/:id/napisz', (req, res) => odp(res, M.napiszOdNowa(req.params.id, req.body ?? {}).then((z) => M.widok(z.id)).then((zadanie) => ({ zadanie }))));
     app.post('/api/manuskrypt/:id/scena/:nr/losuj', (req, res) => odp(res, M.losujScene(req.params.id, req.params.nr).then((z) => M.widok(z.id)).then((zadanie) => ({ zadanie }))));
     app.get('/api/manuskrypt/:id', (req, res) => odp(res, M.widok(req.params.id).then((zadanie) => ({ zadanie }))));
