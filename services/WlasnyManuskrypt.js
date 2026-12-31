@@ -709,7 +709,7 @@ export function utworzManuskrypt(cfg) {
                     else krok(z, `🛟 ${k.nr ? `scena ${k.nr}` : 'zapowiedź'}: ${problem} — próba ${proba}/${PROB_GLOSU}`);
                 }
                 if (!a) throw new Error(`głos ${k.nr ? `sceny ${k.nr}` : 'zapowiedzi'}: ${problem} (po ${PROB_GLOSU} próbach) — sprawdź silnik głosu (🎙️ Studio Podcastu → silnik klonu) albo barwę Głoska w Głosach Stada.`);
-                k.audio = a; k.sekundy = Math.round((sek + 0.7) * 100) / 100;
+                k.audio = a; k.sekundy = Math.round(Math.max(sek + 0.7, opowiesc && !k.nr ? 3 : 0) * 100) / 100;   // karta tytułowa ≥ 3 s — krótki tytuł znikał po 1,9 s
                 // strona czytnika: mp3 z oddechem na końcu
                 const p = `p-${String(k.nr).padStart(3, '0')}.wav`;
                 await ffmpeg(['-y', '-i', a, '-af', `aresample=44100,aformat=channel_layouts=stereo,apad=whole_dur=${k.sekundy}`, '-c:a', 'pcm_s16le', p], praca);

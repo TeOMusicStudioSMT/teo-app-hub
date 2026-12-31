@@ -425,7 +425,7 @@ export function utworzZywaKsiege(cfg = {}) {
         await fs.copyFile(f.sciezka, path.join(dir(id), `${nazwa}.tmp`));
         await podmien(path.join(dir(id), `${nazwa}.tmp`), path.join(dir(id), nazwa));
         // okładka z tytułem (film zaczyna się od czerni); nie wyszła = odtwarzacz bez okładki
-        const okladka = await new Promise((ok) => execFile(cfg.ffmpeg ?? 'ffmpeg', ['-y', '-loglevel', 'error', '-ss', '2', '-i', path.join(dir(id), nazwa), '-frames:v', '1', '-q:v', '4', path.join(dir(id), `film-${manuskrypt.slice(3)}.jpg`)], { windowsHide: true, timeout: 60_000 }, (e) => ok(e ? null : `film-${manuskrypt.slice(3)}.jpg`)));
+        const okladka = await new Promise((ok) => execFile(cfg.ffmpeg ?? 'ffmpeg', ['-y', '-loglevel', 'error', '-ss', '1', '-i', path.join(dir(id), nazwa), '-frames:v', '1', '-q:v', '4', path.join(dir(id), `film-${manuskrypt.slice(3)}.jpg`)], { windowsHide: true, timeout: 60_000 }, (e) => ok(e ? null : `film-${manuskrypt.slice(3)}.jpg`)));
         return zmien(id, (x) => {
             const nowy = { id: manuskrypt, plik: nazwa, okladka, tytul: String(f.tytul ?? '').slice(0, 120), jezyk: f.jezyk === 'en' ? 'en' : 'pl', sekundy: f.sekundy ?? null, kiedy: new Date().toISOString(), ...(f.wersjaZ ? { wersjaZ: f.wersjaZ } : {}) }, l = x.filmy ?? [], i = l.findIndex((y) => y.id === manuskrypt);
             const oryginal = f.wersjaZ ? l.find((y) => y.id === f.wersjaZ) : null;
