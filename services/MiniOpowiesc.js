@@ -38,7 +38,7 @@ Rules:
 - One story: the first scene opens with a question or a tension, the middle turns, the last scene closes it and lands on the message of the text. Do not reveal the ending early.
 - "narracja" is read aloud by a narrator: natural spoken ${J}, 25-50 words, 2-4 sentences, no headings, no lists, no symbols, no metadata from the text (dates of record, status lines, signatures).
 - "kadr" is ENGLISH only: what the camera sees at the moment of commitment, 20-45 words: place, action, light, shot size (wide, medium, close-up, top view). Every frame shows a DIFFERENT place or shot. An abstract idea becomes a concrete visible thing. No people's names, no text in the picture.
-- "bohater" (top level) is one fixed ENGLISH description of the main character's look, 12-30 words, the same in every scene. In a scene "bohater" is true only when the character is visible; at least one scene without them.
+- "bohater" (top level) is one fixed ENGLISH description of the main character's look, 12-30 words, the same in every scene. In a scene "bohater" is true only when the character is visible, and then "kadr" MUST say "the character" and what they are doing. At least 3 scenes show the character, at least one does not.
 - "ruch" is the camera move that serves the scene: najazd (push in), odjazd (pull back), w-lewo, w-prawo (pan), w-gore (tilt up), staly (still). Never the same move twice in a row.
 - "tytul" is short, in ${J}.
 ${sciaga ? `Director's checklist (in Polish, use what applies to still frames):\n${sciaga}\n` : ''}Answer with JSON only.`;
@@ -56,6 +56,8 @@ const poPolsku = (t) => ile_(t, POLSKIE_SLOWA) + (POLSKIE.test(t) ? 2 : 0) > ile
 /** Surowa odpowiedź → obiekt; bez <think> i płotków. */
 export function zJson(t) { const s = String(t ?? '').replace(/<think>[\s\S]*?<\/think>/gi, ''), a = s.indexOf('{'), b = s.lastIndexOf('}'); if (a < 0 || b <= a) throw new Error('odpowiedź bez JSON'); try { return JSON.parse(s.slice(a, b + 1)); } catch (e) { throw new Error(`JSON się nie czyta (${e.message.slice(0, 80)})`); } }
 export const oczyscScene = (s) => ({ naglowek: krotko(s?.tytul ?? s?.naglowek, 80), tekst: krotko(String(s?.narracja ?? s?.tekst ?? '').replace(/[*_#`]+/g, ''), 900), kadr: krotko(s?.kadr, 600), ruch: RUCHY.includes(s?.ruch) ? s.ruch : 'najazd', zBohaterem: (s?.bohater ?? s?.zBohaterem) !== false });
+/** Model lubi zaznaczyć postać, której w opisie kadru nie ma (31.12.2026: „bohater” przy samych obwodach) — wtedy jej tam nie ma. */
+const zPostacia = (s) => ({ ...s, zBohaterem: s.zBohaterem && /\bcharacter\b/i.test(s.kadr) });
 
 /** Uwagi do jednej sceny napisanej przez model. */
 export function bledySceny(s, jezyk, nr = '') {
@@ -68,10 +70,11 @@ export function bledySceny(s, jezyk, nr = '') {
 }
 /** Scenariusz modelu → { tytul, bohater, sceny } + lista błędów (pusta = dobry). */
 export function sprawdzScenariusz(d, { ile, jezyk }) {
-    const w = { tytul: krotko(d?.tytul, 120), bohater: krotko(d?.bohater, 400), sceny: (Array.isArray(d?.sceny) ? d.sceny : []).map(oczyscScene).map((s, i) => ({ nr: i + 1, ...s })) }, b = [];
+    const w = { tytul: krotko(d?.tytul, 120), bohater: krotko(d?.bohater, 400), sceny: (Array.isArray(d?.sceny) ? d.sceny : []).map(oczyscScene).map(zPostacia).map((s, i) => ({ nr: i + 1, ...s })) }, b = [];
     if (!w.tytul) b.push('brak tytułu');
     if (slowa(w.bohater).length < 5 || poPolsku(w.bohater)) b.push('„bohater” ma być angielskim opisem wyglądu (12–30 słów)');
     if (w.sceny.length !== ile) b.push(`scen jest ${w.sceny.length}, ma być ${ile}`);
+    if (w.sceny.filter((s) => s.zBohaterem).length < 3) b.push('postać („the character” w „kadr”) ma być widoczna przynajmniej w 3 scenach: napisz, co robi');
     for (const s of w.sceny) b.push(...bledySceny(s, jezyk, s.nr));
     for (let i = 0; i < w.sceny.length; i++) for (let j = i + 1; j < w.sceny.length; j++) {
         if (podobienstwo(w.sceny[i].kadr, w.sceny[j].kadr) >= 0.6) b.push(`kadry scen ${i + 1} i ${j + 1} są prawie takie same`);

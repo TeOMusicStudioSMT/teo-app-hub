@@ -24,6 +24,7 @@ import { argumentyKwestii } from './WywiadAktorow.js';
 import { CZCIONKI, zawin } from './PowitanieDnia.js';
 import { czystyWpis } from './CzystyWpis.js';
 import * as MO from './MiniOpowiesc.js';
+import * as MuzykaDoFilmu from './MuzykaDoFilmu.js';
 
 export const PROJEKT = 'wlasny-manuskrypt';
 export const MAX_BAJTOW_PLIKU = 80 * 1024 * 1024;
@@ -460,6 +461,41 @@ export function utworzManuskrypt(cfg) {
         return z;
     }
 
+    /** ComfyUI budzony przez most mówi „wstaje” — to chwila czekania, nie porażka (31.12.2026: pierwsza opowieść padła na tym od razu). */
+    async function zCierpliwoscia(z, fn) {
+        for (let proba = 1; ; proba++) {
+            try { return await fn(); }
+            catch (e) {
+                if (!/właśnie wstaje|wstaje \(|budzi się|starting/i.test(String(e?.message)) || proba >= 20) throw e;
+                if (proba === 1) { krok(z, '⏳ ComfyUI wstaje — czekam (do 5 min)'); await zapisz(z); }
+                await new Promise((ok) => setTimeout(ok, cfg.pauzaComfyMs ?? 15_000));
+            }
+        }
+    }
+
+    /**
+     * 🎼 Joanna komponuje pod długość filmu: brief z opowieści → ACE-Step → cięcie do długości → biblioteka muzyki.
+     * Gotowy utwór tej opowieści gra też przy ponownym montażu, dopóki starcza długości. Padła muzyka nie zabiera filmu (`uwagaMuzyki`).
+     */
+    async function muzykaJoanny(z, sekundy) {
+        const stary = z.muzyka && cfg.sciezkaPodkladu(z.muzyka.plik);
+        if (stary && !z.nowaMuzyka && z.muzyka.sekundy >= sekundy - 1 && fsSync.existsSync(stary)) { krok(z, '🎼 gra utwór Joanny z poprzedniego montażu'); return z.muzyka.plik; }
+        if (!cfg.joanna || !cfg.komponuj) throw new Error('Joanna albo silnik muzyki niedostępne.');
+        const kanon = [`Krótki film narracyjny „${z.tytul}”. Muzyka gra cicho POD głosem lektora: bez wokalu, bez gwałtownych uderzeń, spokojny początek i domknięcie na końcu.`, ...z.sceny.map((s) => `${s.nr}. ${s.tekst}`)].join('\n');
+        const { system, prompt } = MuzykaDoFilmu.promptKompozycji({ film: `${slug(z.tytul)}.mp4`, projekt: 'Mini-Opowieść', kanon, styl: 'malowane kadry, powolny ruch kamery, granat nocy i ciepłe złoto', sekundy, kontekstJoanny: String(await cfg.pamiecJoanny?.().catch(() => '') ?? '') });
+        let brief;
+        try { brief = MuzykaDoFilmu.odczytajBrief(await cfg.joanna({ system, prompt })); }
+        catch (e) { brief = MuzykaDoFilmu.odczytajBrief(await cfg.joanna({ system, prompt: `${prompt}\n\nPoprzednia odpowiedź była zła: ${e.message}` })); }
+        krok(z, `🎼 Joanna: ${brief.tagi}${brief.dlaczego ? ` — ${brief.dlaczego}` : ''}`); await zapisz(z);
+        const plan = MuzykaDoFilmu.planSegmentow(sekundy), segmenty = [];
+        for (let i = 0; i < plan.ile; i++) segmenty.push(await zCierpliwoscia(z, () => cfg.komponuj({ prompt: `${brief.tagi}, instrumental, no vocals${brief.unikaj ? `. avoid: ${brief.unikaj}` : ''}`, sekundy: plan.dlugosc })));
+        const rel = `Mini-Opowieści/${slug(z.tytul) || 'opowiesc'} [${crypto.randomBytes(3).toString('hex')}].mp3`;
+        await MuzykaDoFilmu.zloz({ segmenty, sekundy, wyjscie: cfg.sciezkaPodkladu(rel), wyciszenie: 3 });
+        z.muzyka = { plik: rel, sekundy: Math.round(sekundy), tagi: brief.tagi }; z.nowaMuzyka = false;
+        krok(z, `🎼 nowy utwór Joanny w bibliotece: ${rel}`); await zapisz(z);
+        return rel;
+    }
+
     /** Kadry opowieści: aktor ze Stałej Obsady jako wzór, a bez niego — pierwszy namalowany kadr z bohaterem. */
     async function kadryOpowiesci(z) {
         if (!cfg.rysuj) throw new Error('Paleta (FLUX) niedostępna.');
@@ -470,7 +506,7 @@ export function utworzManuskrypt(cfg) {
             if (s.obraz) continue;
             const pierwszy = z.sceny.find((x) => x.zBohaterem && x.obraz?.zrodlo === 'paleta');
             const wzory = !s.zBohaterem ? [] : aktor.length ? aktor.slice(0, 3) : pierwszy ? [path.join(dir(z.id), 'obrazy', pierwszy.obraz.plik)] : [];
-            const plik = await cfg.rysuj({ prompt: MO.promptKadru(z, s, wzory.length > 0, wzory.length > 0 && aktor.length > 0), referencje: wzory, szer: 1280, wys: 720, prefiks: `katedra/opowiesc/${z.id}` });
+            const plik = await zCierpliwoscia(z, () => cfg.rysuj({ prompt: MO.promptKadru(z, s, wzory.length > 0, wzory.length > 0 && aktor.length > 0), referencje: wzory, szer: 1280, wys: 720, prefiks: `katedra/opowiesc/${z.id}` }));
             const n = `paleta-${crypto.randomBytes(4).toString('hex')}.png`;
             await fs.copyFile(plik, path.join(dir(z.id), 'obrazy', n));
             s.obraz = { plik: n, zrodlo: 'paleta', opis: s.kadr };
@@ -579,7 +615,7 @@ export function utworzManuskrypt(cfg) {
                     if (!cfg.rysuj || !cfg.pisz) throw new Error('Paleta (FLUX) albo model opisu niedostępne — odznacz „domaluj”.');
                     const opis = krotko(String(await cfg.pisz(SYSTEM_OPISU, `Book: ${z.tytul}\nScene text (${z.jezyk}):\n${tekstLektora(s).slice(0, 2500)}`)).replace(/<think>[\s\S]*?<\/think>/g, ''), 500);
                     if (opis.length < 10) throw new Error(`scena ${s.nr}: model nie opisał obrazu`);
-                    const plik = await cfg.rysuj({ prompt: `${opis}${STYL_DOMALOWANY}`, referencje: autorskie.slice(0, 2), szer: 1280, wys: 720, prefiks: `katedra/manuskrypt/${z.id}` });
+                    const plik = await zCierpliwoscia(z, () => cfg.rysuj({ prompt: `${opis}${STYL_DOMALOWANY}`, referencje: autorskie.slice(0, 2), szer: 1280, wys: 720, prefiks: `katedra/manuskrypt/${z.id}` }));
                     const n = `paleta-${String(s.nr).padStart(3, '0')}.png`;
                     await fs.copyFile(plik, path.join(dir(z.id), 'obrazy', n));
                     s.obraz = { plik: n, zrodlo: 'paleta', opis };
@@ -637,6 +673,14 @@ export function utworzManuskrypt(cfg) {
                 krok(z, `🎙️ ${k.nr ? `scena ${k.nr}` : 'zapowiedź'} — ${k.sekundy} s`);
                 await zapisz(z);
             }
+            // 2b. 🎼 muzyka opowieści: utwór z biblioteki albo nowy od Joanny (po głosie, bo dopiero teraz znamy długość)
+            let podklad = opowiesc && z.podklad !== 'joanna' ? z.podklad : null;
+            z.uwagaMuzyki = null;
+            if (opowiesc && z.podklad === 'joanna') {
+                await etap('muzyka');
+                try { podklad = await muzykaJoanny(z, kawalki.reduce((a, k) => a + k.sekundy, 0) + MO.PLANSZA_KONCA_S); }
+                catch (e) { z.uwagaMuzyki = `Joanna nie skomponowała podkładu: ${String(e?.message ?? e).slice(0, 300)}. Film jest z samym głosem.`; krok(z, `⚠ ${z.uwagaMuzyki}`); }
+            }
             // 3. wideo — obraz sceny z najazdem + pas z tytułem i rozdziałem
             await etap('wideo');
             const seg = opowiesc ? await segmentyOpowiesci(z, kawalki, praca) : [];
@@ -651,11 +695,11 @@ export function utworzManuskrypt(cfg) {
             const katM = await cfg.katalogMontazy(PROJEKT);
             await fs.mkdir(katM, { recursive: true });
             const film = path.join(katM, `${opowiesc ? 'opowiesc' : 'manuskrypt'}_${slug(z.tytul) || 'ksiazka'}_${opowiesc ? `${z.jezyk}_` : ''}${z.id.slice(3)}.mp4`);
-            await ffmpeg(['-y', '-f', 'concat', '-safe', '0', '-i', 'lista.txt', '-c', 'copy', '-movflags', '+faststart', opowiesc && z.podklad ? 'sklejone.mp4' : film], praca);
-            if (opowiesc && z.podklad) {
+            await ffmpeg(['-y', '-f', 'concat', '-safe', '0', '-i', 'lista.txt', '-c', 'copy', '-movflags', '+faststart', podklad ? 'sklejone.mp4' : film], praca);
+            if (podklad) {
                 const { sekundy } = await cfg.opisz(path.join(praca, 'sklejone.mp4'));
-                await ffmpeg(MO.argumentyMuzyki({ film: 'sklejone.mp4', muzyka: cfg.sciezkaPodkladu(z.podklad), sekundy, glosnosc: z.glosnosc, wyjscie: film }), praca);
-                krok(z, `🎵 podkład: ${path.basename(z.podklad)}`);
+                await ffmpeg(MO.argumentyMuzyki({ film: 'sklejone.mp4', muzyka: cfg.sciezkaPodkladu(podklad), sekundy, glosnosc: z.glosnosc, wyjscie: film }), praca);
+                krok(z, `🎵 podkład: ${path.basename(podklad)}`);
             }
             z.wideo = film;
             z.sekundyWideo = (await cfg.opisz(film).catch(() => null))?.sekundy ?? null;
@@ -693,17 +737,17 @@ export function utworzManuskrypt(cfg) {
         };
     }
 
-    async function produkuj(id, { domaluj = false, glos = 'glosek', jezyk = null, podklad = null, glosnosc = 0.25, napisy = true } = {}) {
+    async function produkuj(id, { domaluj = false, glos = 'glosek', jezyk = null, podklad = null, glosnosc = 0.25, napisy = true, nowaMuzyka = false } = {}) {
         const z = await czytaj(id);
-        if (pracuje.has(z.id) || ['obrazy', 'glos', 'wideo', 'audiobook'].includes(z.stan)) throw new Error('Ten manuskrypt już się produkuje.');
+        if (pracuje.has(z.id) || ['obrazy', 'glos', 'muzyka', 'wideo', 'audiobook'].includes(z.stan)) throw new Error('Ten manuskrypt już się produkuje.');
         if (!z.sceny?.length) throw new Error('Najpierw wczytaj książkę (nie ma scen).');
         if (z.rodzaj !== 'opowiesc' && !z.zgodnosc?.zgodne) throw new Error('Tekst scen nie zgadza się ze źródłem — nie produkuję (zgłoś ten plik, to błąd podziału).');
         const g = String(glos || 'glosek').toLowerCase();
         if (!/^[a-z0-9-]{2,30}$/.test(g)) throw new Error('Zły lektor.');
         if (z.rodzaj === 'opowiesc') {
             if (!z.sceny?.length) throw new Error('Nie ma scenariusza — ↻ napisz go od nowa.');
-            if (podklad) { const p = cfg.sciezkaPodkladu?.(String(podklad)); if (!p || !fsSync.existsSync(p)) throw new Error('Nie ma takiego utworu w bibliotece muzyki.'); }
-            Object.assign(z, { podklad: podklad ? String(podklad) : null, glosnosc: Math.max(0.05, Math.min(0.6, Number(glosnosc) || 0.25)), napisy: napisy !== false });
+            if (podklad && podklad !== 'joanna') { const p = cfg.sciezkaPodkladu?.(String(podklad)); if (!p || !fsSync.existsSync(p)) throw new Error('Nie ma takiego utworu w bibliotece muzyki.'); }
+            Object.assign(z, { podklad: podklad ? String(podklad) : null, glosnosc: Math.max(0.05, Math.min(0.6, Number(glosnosc) || 0.25)), napisy: napisy !== false, nowaMuzyka: nowaMuzyka === true });
         } else if (jezyk) z.jezyk = jezyk === 'en' ? 'en' : 'pl';
         // ponowna produkcja: obrazy „poprzedni” liczymy od nowa, domalowane zostają
         for (const s of z.sceny) if (s.obraz?.zrodlo === 'poprzedni') s.obraz = null;
@@ -721,7 +765,7 @@ export function utworzManuskrypt(cfg) {
             if (!ID.test(d)) continue;
             try {
                 const z = await czytaj(d);
-                if (['pisze', 'czeka', 'obrazy', 'glos', 'wideo', 'audiobook', 'wczytuje'].includes(z.stan) && !pracuje.has(z.id) && !(z.stan === 'czeka' && Date.parse(z.kroki?.at(-1)?.kiedy ?? 0) >= start)) {
+                if (['pisze', 'czeka', 'obrazy', 'glos', 'muzyka', 'wideo', 'audiobook', 'wczytuje'].includes(z.stan) && !pracuje.has(z.id) && !(z.stan === 'czeka' && Date.parse(z.kroki?.at(-1)?.kiedy ?? 0) >= start)) {
                     Object.assign(z, { stan: z.stan === 'pisze' && z.sceny?.length ? 'sceny' : 'blad', powod: 'przerwane — most wystartował od nowa w trakcie' }); krok(z, `⛔ ${z.powod}`); await zapisz(z);
                 }
                 out.push(skrot(z));

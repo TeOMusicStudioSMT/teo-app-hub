@@ -124,6 +124,14 @@ test('🧽 wklejony wpis: znaczniki Markdown i LaTeX znikają, linie zostają; s
     assert.equal(JSON.parse(fs.readFileSync(p, 'utf8')).tekst, '**stary** wpis');
 });
 
+test('✎ poprawka wpisu: same akapity zostawiają przekład, inne słowa zlecają nowy; słowo i obraz stada zostają', async () => {
+    const kat = tmp(), a = atrapy(kat), K = utworzZywaKsiege(a.cfg), w = await K.dodaj({ tekst: 'Raz dwa. Trzy cztery.' }), gotowe = async () => (await K.czytaj(w.id)).stado.every((d) => d.stan === 'gotowe');
+    await czekaj(gotowe); const przed = [a.wolania.chat.length, a.wolania.rysuj.length, a.wolania.przeklad.length];
+    let x = await K.ustaw(w.id, { tekst: 'Raz dwa.\n\nTrzy cztery.' }); assert.equal(x.stado[2].stan, 'gotowe'); assert.equal(x.tekst, 'Raz dwa.\n\nTrzy cztery.');
+    x = await K.ustaw(w.id, { tekst: 'Raz dwa.\n\nPięć.' }); assert.equal(x.stado[2].stan, 'czeka'); await czekaj(gotowe);
+    assert.deepEqual([a.wolania.chat.length, a.wolania.rysuj.length, a.wolania.przeklad.length], [przed[0], przed[1], przed[2] + 1]); assert.equal((await K.ustaw(w.id, { publiczny: false })).publiczny, false);
+});
+
 test('duch po restarcie: „robi” bez pracy → błąd z powodem', async () => {
     const kat = tmp(); const a = atrapy(kat);
     a.cfg.chat = () => new Promise(() => {});   // wisi jak model przy restarcie

@@ -9,7 +9,7 @@ import { EdytorOpowiesci, NowaOpowiesc } from './MiniOpowiesc';
 export const MOST = 'http://127.0.0.1:3001';
 
 export interface Scena { kadr?: string; ruch?: string; zBohaterem?: boolean; nr: number; rozdzial: string | null; naglowek: string | null; tekst: string; obraz: { plik: string; zrodlo: string } | null; obrazUrl: string | null; audioUrl: string | null; sekundy?: number; strona?: number | null }
-export interface Zadanie { bohater?: string; aktor?: string | null; esencja?: string; zWpisu?: string | null; ile?: number; model?: string | null; podklad?: string | null; napisy?: boolean; sekundyWideo?: number | null; id: string; stan: string; tytul: string; autor: string; rodzaj: string; plik: string; jezyk: 'pl' | 'en'; tryb?: string; slowNaScene?: number; sceny: Scena[];
+export interface Zadanie { muzyka?: { plik: string; tagi: string } | null; uwagaMuzyki?: string | null; bohater?: string; aktor?: string | null; esencja?: string; zWpisu?: string | null; ile?: number; model?: string | null; podklad?: string | null; napisy?: boolean; sekundyWideo?: number | null; id: string; stan: string; tytul: string; autor: string; rodzaj: string; plik: string; jezyk: 'pl' | 'en'; tryb?: string; slowNaScene?: number; sceny: Scena[];
     zgodnosc?: { znakowZrodla: number; znakowScen: number; zgodne: boolean }; nieuzyteObrazy?: number; powod?: string | null; kroki?: { kiedy: string; opis: string }[];
     wideo?: string | null; audiobook?: string | null; sekundyAudio?: number | null; youtube?: { id: string; etap: string } | null; wypozyczalnia?: { id: string; tier: string; cenaEur: number } | null }
 interface Skrot { id: string; stan: string; tytul: string; autor: string; rodzaj: string; scen: number; utworzono: string; powod: string | null; krok: string | null }
@@ -23,8 +23,8 @@ export async function zMostu<T>(sciezka: string, init?: RequestInit): Promise<T>
     return d as T;
 }
 export const naDataUrl = (f: File) => new Promise<string>((ok, zle) => { const r = new FileReader(); r.onload = () => ok(String(r.result)); r.onerror = () => zle(r.error); r.readAsDataURL(f); });
-const PRACUJE = ['pisze', 'czeka', 'obrazy', 'glos', 'wideo', 'audiobook'];
-const ETAPY: Record<string, string> = { pisze: '✍️ Reżyser pisze scenariusz', sceny: '✂️ sceny do przejrzenia', czeka: '⏳ w kolejce', obrazy: '🎨 ilustracje', glos: '🎙️ Głosek czyta', wideo: '🎬 film', audiobook: '🎧 audiobook', gotowe: '✅ gotowe', blad: '⛔ błąd' };
+const PRACUJE = ['pisze', 'czeka', 'obrazy', 'glos', 'muzyka', 'wideo', 'audiobook'];
+const ETAPY: Record<string, string> = { pisze: '✍️ Reżyser pisze scenariusz', sceny: '✂️ sceny do przejrzenia', czeka: '⏳ w kolejce', obrazy: '🎨 ilustracje', glos: '🎙️ Głosek czyta', muzyka: '🎼 Joanna komponuje', wideo: '🎬 film', audiobook: '🎧 audiobook', gotowe: '✅ gotowe', blad: '⛔ błąd' };
 const ZRODLO: Record<string, string> = { pdf: '📄 z PDF', docx: '📝 z DOCX', autor: '🖼️ autora', paleta: '🎨 Paleta', poprzedni: '↩ poprzednia' };
 
 export default function WlasnyManuskrypt({ otworzId = null }: { otworzId?: string | null }) {
@@ -127,6 +127,7 @@ export default function WlasnyManuskrypt({ otworzId = null }: { otworzId?: strin
                         {akt.zgodnosc?.zgodne ? <span className="text-emerald-300"> ✓ tekst zgodny ze źródłem ({akt.zgodnosc.znakowScen} znaków)</span> : <span className="text-rose-300"> ⚠ tekst NIEZGODNY ze źródłem</span>}
                         {brakObrazu > 0 && <> · bez własnej ilustracji: {brakObrazu}</>}{akt.nieuzyteObrazy ? <> · nieużytych obrazów: {akt.nieuzyteObrazy}</> : null}
                     </div>}
+                    {akt.uwagaMuzyki && <div className="text-xs text-amber-300">⚠ {akt.uwagaMuzyki}</div>}
                     {akt.powod && <div className="text-xs text-rose-300">⛔ {akt.powod}</div>}
 
                     {akt.rodzaj !== 'opowiesc' && ['sceny', 'gotowe', 'blad'].includes(akt.stan) && (

@@ -272,6 +272,7 @@ function PanelNagrania({ n, glosnosc, znakow }: { n: ReturnType<typeof useNagryw
 // ── karta wpisu ──────────────────────────────────────────────────────────────
 function KartaWpisu({ w, odswiez, ustawBlad, naOpowiesc }: { w: Wpis; odswiez: () => void; ustawBlad: (b: string) => void; naOpowiesc: (id: string) => void }) {
     const [opowiada, setOpowiada] = useState(false);
+    const [szkic, setSzkic] = useState<string | null>(null);   // ✎ poprawka treści; null = czytanie
     /** 🎬 Wpis = esencja: Reżyser rozpisze go na sceny; scenariusz czeka potem w zakładce Manuskryptu. */
     const opowiesc = async (jezyk: 'pl' | 'en') => {
         setOpowiada(true);
@@ -296,10 +297,18 @@ function KartaWpisu({ w, odswiez, ustawBlad, naOpowiesc }: { w: Wpis; odswiez: (
                 <div className="mb-2 flex flex-wrap items-center gap-2 text-[11px] text-[#7a5230]">
                     <span>📅 {new Date(w.kiedy).toLocaleString('pl-PL', { dateStyle: 'full', timeStyle: 'short' })}</span>
                     <button onClick={() => akcja(() => zMostu(`/api/zywa-ksiega/${w.id}`, { method: 'PUT', body: JSON.stringify({ publiczny: !w.publiczny }) }))} className="rounded-sm border border-[#b08a5a] px-1.5" title="🌍 = widać na otakos.wtf (przez tunel Katedry), 🔒 = tylko w tej Katedrze">{w.publiczny ? '🌍 dla świata' : '🔒 tylko ja'}</button>
+                    {szkic === null && <button onClick={() => setSzkic(czystyWpis(w.tekst))} className="rounded-sm border border-[#b08a5a] px-1.5" title="popraw treść albo akapity">✎ popraw</button>}
                     <button onClick={() => { if (confirm('Wpis pójdzie do kosza Księgi (_kosz) — usunąć?')) void akcja(() => zMostu(`/api/zywa-ksiega/${w.id}`, { method: 'DELETE' })); }} className="ml-auto text-[#a0522d] hover:text-rose-700">🗑</button>
                 </div>
                 {w.zdjecie && <img src={plikUrl(w, w.zdjecie.plik)} alt="Zdjęcie Suwerena" className="float-right mb-2 ml-3 max-h-64 w-auto max-w-[45%] rounded-lg border-2 border-[#5c3a21] object-cover shadow-md" />}
-                <p className="whitespace-pre-wrap font-serif text-lg leading-relaxed">{czystyWpis(w.tekst)}</p>
+                {szkic === null ? <p className="whitespace-pre-wrap font-serif text-lg leading-relaxed">{czystyWpis(w.tekst)}</p> : <div className="space-y-2">
+                    <textarea autoFocus value={szkic} onChange={(e) => setSzkic(e.target.value)} maxLength={4000} aria-label="Treść wpisu" className="min-h-[45vh] w-full rounded-lg border border-[#8b5a2b] bg-[#fbf0d3] p-3 font-serif text-lg leading-relaxed text-[#3b2412]" />
+                    <div className="flex flex-wrap items-center gap-2 text-sm">
+                        <button disabled={!szkic.trim()} onClick={() => void akcja(async () => { await zMostu(`/api/zywa-ksiega/${w.id}`, { method: 'PUT', body: JSON.stringify({ tekst: szkic }) }); setSzkic(null); })} className="rounded-sm border border-[#8b5a2b] bg-[#f4d58a] px-3 py-1 font-bold disabled:opacity-40">💾 Zapisz wpis</button>
+                        <button onClick={() => setSzkic(null)} className="rounded-sm border border-[#8b5a2b] px-3 py-1">Anuluj</button>
+                        <span className="text-[11px] text-[#7a5230]">Pusta linia robi akapit. Po zmianie słów Kronikarz przełoży wpis na nowo.</span>
+                    </div>
+                </div>}
                 <div className="clear-both" />
                 {w.nagranie && <video src={plikUrl(w, w.nagranie.plik)} controls className="mt-3 max-h-80 w-full rounded-lg border-2 border-[#5c3a21] bg-black" />}
                 <div className="mt-3 grid gap-3 sm:grid-cols-2">

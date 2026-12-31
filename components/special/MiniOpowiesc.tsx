@@ -34,7 +34,7 @@ const slow = (t: string) => t.trim().split(/\s+/).filter(Boolean).length;
 export function EdytorOpowiesci({ z, zajete, ustaw, rob, podmien }: { z: Zadanie; zajete: boolean; ustaw: (z: Zadanie) => void; rob: (opis: string, fn: () => Promise<void>) => Promise<void>; podmien: (nr: number, f: File) => Promise<void> }) {
     const [sceny, setSceny] = useState<Szkic[]>([]), [tytul, setTytul] = useState(''), [bohater, setBohater] = useState(''), [aktor, setAktor] = useState(''), [zmienione, setZmienione] = useState(false);
     const [obsada, setObsada] = useState<{ id: string; imie: string }[]>([]), [utwory, setUtwory] = useState<{ plik: string; tytul: string; url: string }[]>([]);
-    const [podklad, setPodklad] = useState(() => { try { return localStorage.getItem('otakos_opowiesc_podklad') ?? ''; } catch { return ''; } }), [glosnosc, setGlosnosc] = useState(0.25), [napisy, setNapisy] = useState(true);
+    const [podklad, setPodklad] = useState(() => { try { return localStorage.getItem('otakos_opowiesc_podklad') ?? 'joanna'; } catch { return 'joanna'; } }), [glosnosc, setGlosnosc] = useState(0.25), [napisy, setNapisy] = useState(true), [nowaMuzyka, setNowaMuzyka] = useState(false);
     const wolny = ['sceny', 'gotowe', 'blad'].includes(z.stan) && !zajete;
 
     // świeży stan z mostu wchodzi do pól tylko, gdy Suweren nie ma tu niezapisanych poprawek
@@ -91,16 +91,17 @@ export function EdytorOpowiesci({ z, zajete, ustaw, rob, podmien }: { z: Zadanie
             </>}
             {['sceny', 'gotowe', 'blad'].includes(z.stan) && <div className="space-y-2 rounded-2xl border border-teal-500/30 bg-teal-950/20 p-3 text-xs">
                 {sceny.length > 0 && <div className="flex flex-wrap items-center gap-3">
-                    <label className="flex min-w-[200px] max-w-full flex-1 items-center gap-1">🎵 Podkład: <select value={utwor ? podklad : ''} onChange={(e) => { setPodklad(e.target.value); try { localStorage.setItem('otakos_opowiesc_podklad', e.target.value); } catch { /* bez pamięci */ } }} className="min-w-0 flex-1 rounded bg-black/50 p-1"><option value="">bez muzyki</option>{utwory.map((u) => <option key={u.plik} value={u.plik}>{u.plik.includes('/') ? `${u.plik.split('/')[0]} · ` : ''}{u.tytul}</option>)}</select></label>
+                    <label className="flex min-w-[200px] max-w-full flex-1 items-center gap-1">🎵 Podkład: <select value={utwor || podklad === 'joanna' ? podklad : ''} onChange={(e) => { setPodklad(e.target.value); try { localStorage.setItem('otakos_opowiesc_podklad', e.target.value); } catch { /* bez pamięci */ } }} className="min-w-0 flex-1 rounded bg-black/50 p-1"><option value="joanna">🎼 Joanna skomponuje nowy utwór do tej opowieści</option><option value="">bez muzyki (zostaje głos Głoska)</option>{utwory.map((u) => <option key={u.plik} value={u.plik}>{u.plik.includes('/') ? `${u.plik.split('/')[0]} · ` : ''}{u.tytul}</option>)}</select></label>
                     {utwor && <audio controls preload="none" className="h-7" src={`${MOST}${utwor.url}`} />}
-                    {utwor && <label>głośność <input type="range" min={0.05} max={0.6} step={0.05} value={glosnosc} onChange={(e) => setGlosnosc(Number(e.target.value))} /></label>}
+                    {podklad === 'joanna' && z.muzyka && <label className="flex items-center gap-1"><input type="checkbox" checked={nowaMuzyka} onChange={(e) => setNowaMuzyka(e.target.checked)} /> skomponuj inny niż poprzednio</label>}
+                    {(utwor || podklad === 'joanna') && <label>głośność <input type="range" min={0.05} max={0.6} step={0.05} value={glosnosc} onChange={(e) => setGlosnosc(Number(e.target.value))} /></label>}
                     <label className="flex items-center gap-1"><input type="checkbox" checked={napisy} onChange={(e) => setNapisy(e.target.checked)} /> napisy z narracją</label>
                 </div>}
                 <div className="flex flex-wrap items-center gap-2">
                     <button disabled={!wolny} onClick={() => { if (!sceny.length || confirm('Reżyser napisze cały scenariusz od nowa. Obecne sceny i ich kadry znikną.')) { setZmienione(false); void rob('Reżyser pisze od nowa…', async () => ustaw((await zMostu<{ zadanie: Zadanie }>(`/api/manuskrypt/${z.id}/napisz`, { method: 'POST', body: '{}' })).zadanie)); } }} className={maly}>↻ cały scenariusz od nowa</button>
                     {zmienione && <button disabled={!wolny} onClick={() => void rob('zapisuję poprawki…', zapisz)} className="rounded-lg bg-amber-400 px-3 py-1 font-bold text-slate-950">💾 Zapisz poprawki</button>}
                     {sceny.length > 0 && <span className="text-amber-200/60">film: około {sekund >= 60 ? `${Math.floor(sekund / 60)} min ${sekund % 60} s` : `${sekund} s`}</span>}
-                    {sceny.length > 0 && <button disabled={!wolny} onClick={() => void wyslij('/produkuj', { glos: 'glosek', podklad: utwor ? podklad : null, glosnosc, napisy }, 'scenariusz przyjęty, zlecam film…')} className="ml-auto rounded-xl bg-gradient-to-r from-teal-500 to-emerald-300 px-4 py-2 font-bold text-slate-950 disabled:opacity-40">✓ Przyjmuję scenariusz, rób film</button>}
+                    {sceny.length > 0 && <button disabled={!wolny} onClick={() => void wyslij('/produkuj', { glos: 'glosek', podklad: utwor || podklad === 'joanna' ? podklad : null, nowaMuzyka, glosnosc, napisy }, 'scenariusz przyjęty, zlecam film…')} className="ml-auto rounded-xl bg-gradient-to-r from-teal-500 to-emerald-300 px-4 py-2 font-bold text-slate-950 disabled:opacity-40">✓ Przyjmuję scenariusz, rób film</button>}
                 </div>
                 <p className="text-amber-200/50">Na końcu filmu jest plansza: rozwinięte przez Stado AI, ilustracje i głos AI.</p>
             </div>}

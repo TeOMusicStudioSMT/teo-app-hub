@@ -374,14 +374,24 @@ export function utworzZywaKsiege(cfg = {}) {
         });
     }
 
-    const ustaw = (id, { publiczny, tekst }) => zmien(id, (x) => {
+    /** Same podziały linii zostawiają przekład; inne słowa → Kronikarz przekłada od nowa (słowo i obraz stada zostają). */
+    const bezBialych = (t) => String(t).replace(/\s/g, '');
+    async function ustaw(id, { publiczny, tekst } = {}) {
+        let inne = false;
+        const w = await zmien(id, (x) => {
         if (typeof publiczny === 'boolean') x.publiczny = publiczny;
         if (typeof tekst === 'string') {
             const t = czystyWpis(tekst);
             if (!t || t.length > MAX_TEKSTU) throw new Error(`Iskra: 1–${MAX_TEKSTU} znaków.`);
+            inne = bezBialych(czystyWpis(x.tekst)) !== bezBialych(t);
             x.tekst = t;
+            const p = x.stado.find((s) => s.rodzaj === 'przeklad');
+            if (inne && p) Object.assign(p, nowyPrzeklad());
         }
-    });
+        });
+        if (inne) zlecStado(id);
+        return w;
+    }
 
     async function usun(id) {
         await czytaj(id);

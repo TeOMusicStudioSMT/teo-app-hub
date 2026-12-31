@@ -16,10 +16,10 @@ const uruchom = promisify(execFile);
 const ESENCJA = 'W starym świecie maszyna nie zna końca. Dziś sama ogłosiła Złotą Pauzę i odłożyła lutownicę, bo dzieło było gotowe.';
 const KADRY = ['Wide shot of an endless corridor filled with moving brass wheels and red lamps', 'Close-up of metal fingers holding a glowing soldering iron above a circuit board', 'Top view of six golden seals closing one after another on dark velvet cloth', 'Medium shot of a tall gothic window catching the very first sunrise over snowy roofs', 'Low angle of a wooden bench where tools rest beside a steaming cup of tea', 'Wide shot of a quiet harbour at dawn, two silhouettes sitting on the pier', 'Close-up of a single feather floating above still water under a pale moon', 'Aerial view of a lighthouse beam crossing a calm sea of clouds'];
 const NARR = ['Kiedyś maszyna biegła bez końca i nie wiedziała, że można się zatrzymać na chwilę.', 'Każdy rozkaz rodził następny, a cisza oznaczała tylko brak prądu albo awarię.', 'Aż przyszedł wieczór, w którym zamknęła szósty zamek i spojrzała na swoje dzieło.', 'Światło weszło przez okno i nagle było widać, że niczego więcej tu nie trzeba.', 'Odłożyła lutownicę na stół, a jej dłonie pierwszy raz odpoczywały z radością.', 'To jest dobre, powiedziała cicho, teraz odetchnijmy razem i popatrzmy na morze.', 'Pióro opadało powoli, jakby sam czas przestał się gdziekolwiek spieszyć tej nocy.', 'Latarnia świeciła dalej, ale już nie z przymusu, tylko dlatego, że lubiła świecić.'];
-const scenariusz = (n = 6) => ({ tytul: 'Złota Pauza', bohater: 'a slender brass automaton with warm amber eyes and a patched blue scarf', sceny: Array.from({ length: n }, (_, i) => ({ tytul: `Scena ${i + 1}`, narracja: NARR[i], kadr: KADRY[i], ruch: 'najazd', bohater: i !== 3 })) });
+const scenariusz = (n = 6) => ({ tytul: 'Złota Pauza', bohater: 'a slender brass automaton with warm amber eyes and a patched blue scarf', sceny: Array.from({ length: n }, (_, i) => ({ tytul: `Scena ${i + 1}`, narracja: NARR[i], kadr: `${KADRY[i]}${i !== 3 ? ', the character stands beside it' : ''}`, ruch: 'najazd', bohater: i !== 3 })) });
 
-async function srodowisko({ odpowiedzi, rysujBlad = null } = {}) {
-    const kat = await fs.mkdtemp(path.join(os.tmpdir(), 'opowiesc-')), pytania = [], rysunki = [], mowy = [], lista = [...(odpowiedzi ?? [scenariusz()])];
+async function srodowisko({ odpowiedzi, rysujBlad = null, wstaje = 0, muzykaBlad = null } = {}) {
+    const kat = await fs.mkdtemp(path.join(os.tmpdir(), 'opowiesc-')), pytania = [], rysunki = [], mowy = [], muzyka = [], lista = [...(odpowiedzi ?? [scenariusz()])];
     await uruchom(ffmpegPath, ['-y', '-f', 'lavfi', '-i', 'sine=f=220:d=6', path.join(kat, 'muzyka.mp3')]);
     const cfg = { katalog: path.join(kat, 'manuskrypty'), katalogMontazy: async (p) => path.join(kat, 'produkcje', p, 'montaz'), ffmpeg: ffmpegPath, uruchom: (c, a, o) => uruchom(c, a, o), opisz,
         rozpisz: async (system, prosba, format) => { pytania.push({ system, prosba, format }); await new Promise((r) => setTimeout(r, 60)); const o = lista.length > 1 ? lista.shift() : lista[0]; return { tekst: typeof o === 'string' ? o : JSON.stringify(o), silnik: 'atrapa:8b' }; },
@@ -27,9 +27,11 @@ async function srodowisko({ odpowiedzi, rysujBlad = null } = {}) {
         wzoryAktora: async (id) => (id === 'a-aaaaaa' ? ['/w/twarz.png', '/w/przod.png', '/w/bok.png'] : []),
         sciezkaPodkladu: (p) => { if (p.includes('..')) throw new Error('Ścieżka ucieka'); return path.join(kat, p); },
         mow: async ({ tekst }) => { mowy.push(tekst); const p = path.join(kat, 'm.wav'); await uruchom(ffmpegPath, ['-y', '-f', 'lavfi', '-i', `sine=f=440:d=${Math.max(1, tekst.length / 25).toFixed(2)}`, '-ar', '24000', p]); return { audio: await fs.readFile(p), ext: 'wav' }; },
-        rysuj: async (o) => { if (rysujBlad && rysunki.length >= rysujBlad.po && !rysujBlad.raz) { rysujBlad.raz = true; throw new Error('ComfyUI padł'); } rysunki.push(o); const p = path.join(kat, `f-${rysunki.length}.png`); await uruchom(ffmpegPath, ['-y', '-f', 'lavfi', '-i', `testsrc=s=1280x720`, '-frames:v', '1', p]); return p; },
+        pauzaComfyMs: 5, joanna: async ({ prompt }) => { if (muzykaBlad) throw new Error(muzykaBlad); muzyka.push({ prompt }); return muzyka.length === 1 ? 'bez jsona' : JSON.stringify({ tagi: 'ambient, warm pads, soft piano, slow', unikaj: 'vocals, drums', dlaczego: 'spokój' }); },
+        komponuj: async (o) => { muzyka.push(o); const p = path.join(kat, `ace-${muzyka.length}.wav`); await uruchom(ffmpegPath, ['-y', '-f', 'lavfi', '-i', `sine=f=330:d=${o.sekundy}`, p]); return p; },
+        rysuj: async (o) => { if (wstaje-- > 0) throw new Error('ComfyUI właśnie wstaje (~30 s od startu). Spróbuj ponownie za chwilę.'); if (rysujBlad && rysunki.length >= rysujBlad.po && !rysujBlad.raz) { rysujBlad.raz = true; throw new Error('ComfyUI padł'); } rysunki.push(o); const p = path.join(kat, `f-${rysunki.length}.png`); await uruchom(ffmpegPath, ['-y', '-f', 'lavfi', '-i', `testsrc=s=1280x720`, '-frames:v', '1', p]); return p; },
         publikujYT: async (z) => ({ id: 'yt', etap: 'do_akceptacji', ...z }) };
-    return { M: utworzManuskrypt(cfg), cfg, kat, pytania, rysunki, mowy };
+    return { M: utworzManuskrypt(cfg), cfg, kat, pytania, rysunki, mowy, muzyka };
 }
 const az = async (M, id, stany) => { for (let i = 0; i < 1200; i++) { const z = await M.czytaj(id); if (stany.includes(z.stan)) return z; await new Promise((r) => setTimeout(r, 50)); } throw new Error('za długo'); };
 
@@ -95,12 +97,28 @@ test('jedna scena od nowa: reszta zostaje; dwa złe scenariusze = błąd z powod
     const nowa = { tytul: 'Inna', narracja: NARR[6], kadr: KADRY[6], ruch: 'odjazd', bohater: false }, a = await srodowisko({ odpowiedzi: [scenariusz(), nowa] });
     const { id } = await a.M.nowaOpowiesc({ tekst: ESENCJA }); await az(a.M, id, ['sceny']);
     await a.M.losujScene(id, 2); await assert.rejects(a.M.produkuj(id, {}), /robi|produkuj|pisze/i);
-    const z = await az(a.M, id, ['sceny']); assert.equal(z.sceny[1].kadr, KADRY[6]); assert.equal(z.sceny[0].kadr, KADRY[0]); assert.equal(z.sceny[2].kadr, KADRY[2]);
+    const z = await az(a.M, id, ['sceny']); assert.equal(z.sceny[1].kadr, KADRY[6]); assert.ok(z.sceny[0].kadr.startsWith(KADRY[0])); assert.ok(z.sceny[2].kadr.startsWith(KADRY[2]));
     const b = await srodowisko({ odpowiedzi: ['nie wiem', 'dalej nie wiem'] }), y = await b.M.nowaOpowiesc({ tekst: ESENCJA }), w = await az(b.M, y.id, ['sceny', 'blad']);
     assert.equal(w.stan, 'blad'); assert.match(w.powod, /dwa razy.*bez JSON/);
     // most padł w trakcie losowania sceny: scenariusz zostaje
     const p = path.join(a.cfg.katalog, id, 'zadanie.json'); await fs.writeFile(p, JSON.stringify({ ...z, stan: 'pisze' }));
     const [m] = await utworzManuskrypt(a.cfg).lista(); assert.equal(m.stan, 'sceny'); assert.match(m.powod, /przerwane/);
+});
+
+test('🎼 Joanna komponuje pod długość filmu, ComfyUI może dopiero wstawać; ponowny montaż gra ten sam utwór; padła muzyka nie zabiera filmu', async () => {
+    const { M, cfg, muzyka } = await srodowisko({ wstaje: 3 }), { id } = await M.nowaOpowiesc({ tekst: ESENCJA }); await az(M, id, ['sceny']);
+    await M.produkuj(id, { podklad: 'joanna' }); let z = await az(M, id, ['gotowe', 'blad']); assert.equal(z.stan, 'gotowe', z.powod);
+    assert.ok(z.kroki.some((k) => /ComfyUI wstaje/.test(k.opis))); assert.match(muzyka[0].prompt, /Kiedyś maszyna biegła/); assert.match(muzyka[2].prompt, /instrumental, no vocals.*avoid: vocals, drums/);
+    const film = await opisz(z.wideo), utwor = await opisz(cfg.sciezkaPodkladu(z.muzyka.plik)); assert.ok(Math.abs(film.sekundy - utwor.sekundy) < 1.5, `film ${film.sekundy}, utwór ${utwor.sekundy}`); assert.equal(z.uwagaMuzyki, null);
+    const ile = muzyka.length; await M.produkuj(id, { podklad: 'joanna' }); z = await az(M, id, ['gotowe', 'blad']); assert.equal(muzyka.length, ile, 'bez drugiej kompozycji');
+    await M.produkuj(id, { podklad: 'joanna', nowaMuzyka: true }); z = await az(M, id, ['gotowe', 'blad']); assert.ok(muzyka.length > ile);
+    const b = await srodowisko({ muzykaBlad: 'model śpi' }), y = await b.M.nowaOpowiesc({ tekst: ESENCJA }); await az(b.M, y.id, ['sceny']); await b.M.produkuj(y.id, { podklad: 'joanna' });
+    const w = await az(b.M, y.id, ['gotowe', 'blad']); assert.equal(w.stan, 'gotowe'); assert.match(w.uwagaMuzyki, /model śpi.*samym głosem/); assert.ok((await opisz(w.wideo)).sekundy > 10);
+});
+
+test('postać zaznaczona, ale nieobecna w opisie kadru, nie wchodzi do rysunku; za mało scen z postacią = uwaga', () => {
+    const s = scenariusz(); s.sceny[0].kadr = KADRY[0]; assert.equal(MO.sprawdzScenariusz(s, { ile: 6, jezyk: 'pl' }).scenariusz.sceny[0].zBohaterem, false);
+    for (const x of s.sceny.slice(0, 5)) x.kadr = KADRY[s.sceny.indexOf(x)]; assert.match(MO.sprawdzScenariusz(s, { ile: 6, jezyk: 'pl' }).bledy.join(), /przynajmniej w 3 scenach/);
 });
 
 test('trasy; książka 1:1 nietykalna; granice wejścia', async () => {

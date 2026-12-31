@@ -16897,6 +16897,16 @@ const Manuskrypt = utworzManuskrypt({ katalog: path.join(ANTIGRAVITY_DIR, 'manus
     rozpisz: async (system, prompt, format) => piszModelem(TrybKatedry.modelDla((await ModeleAgentow.modelDla('rezyser').catch(() => null)) || Mozg.domyslny()), system, prompt, { temperatura: 0.7, json: format }),
     kartaRezysera: async () => (await Persony.karta('rezyser'))?.tresc ?? '',
     wzoryAktora: (id) => StalaObsada.wzory(id), sciezkaPodkladu: (plik) => sciezkaWBibliotece(plik),
+    // 🎼 podkład od Joanny: brief jej modelem → ACE-Step tą samą trasą co Filmy gry i Montażownia
+    joanna: async ({ system, prompt }) => (await piszModelem(TrybKatedry.modelDla((await ModeleAgentow.modelDla('joanna').catch(() => null)) || Mozg.modelRoli('joanna')), system, prompt, { json: true })).tekst,
+    pamiecJoanny: async () => joannaKontekst(await joannaPamiec(ANTIGRAVITY_DIR)),
+    komponuj: async ({ prompt, sekundy }) => {
+        const przed = await stanWideoZBudzeniem('muzyka Mini-Opowieści');
+        if (!przed.comfy) throw new Error(przed.braki.join(' | '));
+        const d = await (await fetch(`http://127.0.0.1:${PORT}/api/music/generate`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt, duration: sekundy, rodzina: (await ustawieniaMuzyki()).rodzinaFilmowa }) })).json();
+        if (!d.success) throw new Error(d.message || 'Silnik muzyki odmówił.');
+        return czekajNaAudio(d.promptId);
+    },
     publikujYT: (z) => PublikacjeYT.przygotuj(z),
     publikujWypozyczalnia: (o) => Wypozyczalnia.publikuj(o),
     szyna: Szyna });
