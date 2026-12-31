@@ -111,6 +111,19 @@ test('ComfyUI dopiero wstaje → Paleta czeka i rysuje, zamiast od razu się pod
     assert.equal(razy, 3);
 });
 
+test('🧽 wklejony wpis: znaczniki Markdown i LaTeX znikają, linie zostają; stary wpis świat dostaje czysty, plik nietknięty', async () => {
+    const katalog = tmp(), K = utworzZywaKsiege(atrapy(katalog).cfg);
+    const w = await K.dodaj({ tekst: '**Iskra** $\\rightarrow$ Słowo\r\nDruga linia\r\n\r\nNowy akapit' });
+    assert.equal(w.tekst, 'Iskra → Słowo\nDruga linia\n\nNowy akapit');
+    await czekaj(async () => (await K.czytaj(w.id)).stado.every((d) => d.stan === 'gotowe'));   // stado też zapisuje ten plik
+    await K.ustaw(w.id, { tekst: '## Tytuł\n*cicho*' });
+    const p = path.join(K.katalog, w.id, 'wpis.json'), stary = JSON.parse(fs.readFileSync(p, 'utf8'));
+    assert.equal(stary.tekst, 'Tytuł\ncicho');
+    stary.tekst = '**stary** wpis'; fs.writeFileSync(p, JSON.stringify(stary));
+    assert.equal((await K.publiczne())[0].tekst, 'stary wpis');
+    assert.equal(JSON.parse(fs.readFileSync(p, 'utf8')).tekst, '**stary** wpis');
+});
+
 test('duch po restarcie: „robi” bez pracy → błąd z powodem', async () => {
     const kat = tmp(); const a = atrapy(kat);
     a.cfg.chat = () => new Promise(() => {});   // wisi jak model przy restarcie

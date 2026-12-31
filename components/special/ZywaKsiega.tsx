@@ -7,6 +7,7 @@
  * nagranie się nie zapisywało, a „media Stada” dokładał ręcznie gość — tu dane i nagranie leżą w Katedrze.
  * Sfera w czasie nagrania oddycha głośnością Twojego głosu (AnalyserNode), nie zegarem.
  */
+import { czystyWpis } from '../../services/CzystyWpis.js';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import WlasnyManuskrypt from './WlasnyManuskrypt';
 
@@ -291,7 +292,7 @@ function KartaWpisu({ w, odswiez, ustawBlad }: { w: Wpis; odswiez: () => void; u
                     <button onClick={() => { if (confirm('Wpis pójdzie do kosza Księgi (_kosz) — usunąć?')) void akcja(() => zMostu(`/api/zywa-ksiega/${w.id}`, { method: 'DELETE' })); }} className="ml-auto text-[#a0522d] hover:text-rose-700">🗑</button>
                 </div>
                 {w.zdjecie && <img src={plikUrl(w, w.zdjecie.plik)} alt="Zdjęcie Suwerena" className="float-right mb-2 ml-3 max-h-64 w-auto max-w-[45%] rounded-lg border-2 border-[#5c3a21] object-cover shadow-md" />}
-                <p className="whitespace-pre-wrap font-serif text-lg leading-relaxed">{w.tekst}</p>
+                <p className="whitespace-pre-wrap font-serif text-lg leading-relaxed">{czystyWpis(w.tekst)}</p>
                 <div className="clear-both" />
                 {w.nagranie && <video src={plikUrl(w, w.nagranie.plik)} controls className="mt-3 max-h-80 w-full rounded-lg border-2 border-[#5c3a21] bg-black" />}
                 <div className="mt-3 grid gap-3 sm:grid-cols-2">
@@ -355,6 +356,15 @@ export default function ZywaKsiega() {
 function IskryKsiegi() {
     const [wpisy, setWpisy] = useState<Wpis[] | null>(null);
     const [tekst, setTekst] = useState('');
+    /** 🧽 Wklejony Markdown/LaTeX czyścimy od razu, na oczach Suwerena; czysty tekst wkleja przeglądarka (działa Ctrl+Z). */
+    const wklej = (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
+        const surowy = e.clipboardData.getData('text/plain'), czysty = czystyWpis(surowy);
+        if (!surowy || czysty === surowy.replace(/\r\n?/g, '\n').trim()) return;
+        e.preventDefault();
+        const pole = e.currentTarget, od = pole.selectionStart, doo = pole.selectionEnd, wolne = 4000 - (tekst.length - (doo - od));
+        const wstaw = czysty.slice(0, Math.max(0, wolne));
+        if (!document.execCommand('insertText', false, wstaw)) setTekst(tekst.slice(0, od) + wstaw + tekst.slice(doo));
+    };
     const [publiczny, setPubliczny] = useState(true);
     const [zapisuje, setZapisuje] = useState('');
     const [blad, setBlad] = useState('');
@@ -394,7 +404,7 @@ function IskryKsiegi() {
 
             <section className="space-y-3 rounded-3xl border border-amber-500/30 bg-gradient-to-b from-slate-950 to-[#160f08] p-4 shadow-[0_0_40px_rgba(245,158,11,0.08)]">
                 <div className="text-sm font-bold text-amber-200">✨ Wrzutnia Iskry</div>
-                <textarea value={tekst} onChange={(e) => setTekst(e.target.value)} maxLength={4000} rows={4} placeholder="Parę słów z przepływu…"
+                <textarea value={tekst} onChange={(e) => setTekst(e.target.value)} onPaste={wklej} maxLength={4000} rows={4} placeholder="Parę słów z przepływu…"
                     className="w-full rounded-xl border border-amber-700/40 bg-black/40 p-3 font-serif text-base text-amber-50 placeholder:text-amber-200/30" />
                 <WyborZdjecia plik={fotka} ustaw={setFotka} />
                 <PanelNagrania n={n} glosnosc={glosnosc} znakow={tekst.length} />

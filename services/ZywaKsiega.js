@@ -13,6 +13,7 @@
  * Restart w trakcie = „robi” → błąd z powodem (↻ ponów). Usunięcie = `_kosz/` (nigdy w nicość).
  * Publiczny odczyt (wizytówka, otakos.wtf) = krok 3, pole `publiczny` już jest.
  */
+import { czystyWpis } from './CzystyWpis.js';
 import fs from 'fs/promises';
 import fsSync from 'fs';
 import path from 'path';
@@ -206,7 +207,7 @@ export function utworzZywaKsiege(cfg = {}) {
     }
 
     async function dodaj({ tekst, publiczny = true } = {}) {
-        const t = String(tekst ?? '').trim();
+        const t = czystyWpis(tekst);
         if (!t) throw new Error('Zostaw choć parę słów z przepływu.');
         if (t.length > MAX_TEKSTU) throw new Error(`Iskra może mieć do ${MAX_TEKSTU} znaków.`);
         const id = `k-${dzisiaj()}-${crypto.randomBytes(3).toString('hex')}`;
@@ -376,7 +377,7 @@ export function utworzZywaKsiege(cfg = {}) {
     const ustaw = (id, { publiczny, tekst }) => zmien(id, (x) => {
         if (typeof publiczny === 'boolean') x.publiczny = publiczny;
         if (typeof tekst === 'string') {
-            const t = tekst.trim();
+            const t = czystyWpis(tekst);
             if (!t || t.length > MAX_TEKSTU) throw new Error(`Iskra: 1–${MAX_TEKSTU} znaków.`);
             x.tekst = t;
         }
@@ -406,9 +407,9 @@ export function utworzZywaKsiege(cfg = {}) {
             const il = w.stado.find((s) => s.rodzaj === 'ilustracja' && s.stan === 'gotowe' && s.plik);
             const v = encodeURIComponent(w.zmieniony ?? w.kiedy);
             return {
-                id: w.id, kiedy: w.kiedy, tekst: w.tekst,
+                id: w.id, kiedy: w.kiedy, tekst: czystyWpis(w.tekst),   // starsze wpisy mają znaczniki na dysku, plik zostaje
                 slowo: slowo ? { kto: slowo.kto, tekst: slowo.tekst } : null,
-                przeklad: (() => { const p = w.stado.find((s) => s.rodzaj === 'przeklad' && s.stan === 'gotowe' && s.tekst); return p ? { [p.jezyk || 'en']: { tekst: p.tekst, slowo: p.slowo ?? null } } : null; })(),
+                przeklad: (() => { const p = w.stado.find((s) => s.rodzaj === 'przeklad' && s.stan === 'gotowe' && s.tekst); return p ? { [p.jezyk || 'en']: { tekst: czystyWpis(p.tekst), slowo: p.slowo ?? null } } : null; })(),
                 ilustracja: il ? { kto: il.kto, styl: il.styl?.nazwa ?? null, url: `/wizytowka/ksiega/${w.id}/${il.plik}?v=${v}` } : null,
                 zdjecie: w.zdjecie ? { url: `/wizytowka/ksiega/${w.id}/${w.zdjecie.plik}?v=${encodeURIComponent(w.zdjecie.kiedy)}` } : null,
                 nagranie: w.nagranie ? { url: `/wizytowka/ksiega/${w.id}/${w.nagranie.plik}?v=${v}`, sekundy: w.nagranie.sekundy } : null,
