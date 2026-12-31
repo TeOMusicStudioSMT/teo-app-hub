@@ -16828,6 +16828,7 @@ const GolDnia = utworzGolDnia({
 // raw = nagranie ze Studia Zebrra Football (apka _OtakOs_Apki/studio-zebrra) → mp4 odcinka
 // 📖 Żywa Księga: Iskra Suwerena (słowa + nagranie twarzy) → stado dotwarza słowo (Kronikarz) i ilustrację (Paleta, FLUX)
 const ZywaKsiega = utworzZywaKsiege({
+    film: async (mk) => { const z = await Manuskrypt.czytaj(mk); return { sciezka: z.stan === 'gotowe' ? await Manuskrypt.plikWideo(mk) : null, tytul: z.tytul, jezyk: z.jezyk, sekundy: z.sekundyWideo }; },   // 📎 Mini-Opowieść do wpisu
     katalog: ANTIGRAVITY_DIR,
     style: wczytajStyle(__dirname),   // 🎨 32 style anidoodle (TeO_Skille/sztuka) — Kronikarz wybiera, Paleta maluje
     chat: (model, system, user) => piszModelem(model, system, user),

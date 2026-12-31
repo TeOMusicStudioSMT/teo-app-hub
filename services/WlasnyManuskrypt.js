@@ -796,7 +796,7 @@ export function utworzManuskrypt(cfg) {
         }
         return out.sort((a, b) => String(b.utworzono).localeCompare(String(a.utworzono)));
     }
-    const skrot = (z) => ({ id: z.id, stan: z.stan, tytul: z.tytul, autor: z.autor, rodzaj: z.rodzaj, plik: z.plik, scen: z.sceny?.length ?? 0, utworzono: z.utworzono, powod: z.powod ?? null,
+    const skrot = (z) => ({ id: z.id, stan: z.stan, tytul: z.tytul, autor: z.autor, rodzaj: z.rodzaj, plik: z.plik, zWpisu: z.zWpisu ?? null, scen: z.sceny?.length ?? 0, utworzono: z.utworzono, powod: z.powod ?? null,
         krok: z.kroki?.at(-1)?.opis ?? null, youtube: z.youtube ?? null, wypozyczalnia: z.wypozyczalnia ?? null });
     /** Widok dla Huba: bez bloków źródła (duże), sceny z adresami obrazów. */
     async function widok(id) {

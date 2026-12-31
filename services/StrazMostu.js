@@ -210,7 +210,7 @@ export const SCIEZKA_OPISU = /^\/wizytowka\/opis\/[0-9a-f]{24}$/;
 /** 🖨️ Printful pobiera pliki druku bestsellerów (services/PrintfulSync.js): losowy token, 72 h, tylko PNG z sklep-shopify. */
 export const SCIEZKA_PRINTFUL = /^\/wizytowka\/printful\/[0-9a-f]{32}\.png$/;
 /** 📖 Żywa Księga dla świata (services/ZywaKsiega.js): lista wpisów „dla świata” i ich ilustracje/nagrania — tylko odczyt. */
-export const SCIEZKA_KSIEGI = /^\/wizytowka\/ksiega(\/k-\d{8}-[0-9a-f]{6}\/(zdjecie\.jpg|ilustracja\.png|nagranie\.mp4))?$/;
+export const SCIEZKA_KSIEGI = /^\/wizytowka\/ksiega(\/k-\d{8}-[0-9a-f]{6}\/(zdjecie\.jpg|ilustracja\.png|nagranie\.mp4|film-[0-9a-f]{8}\.(mp4|jpg)))?$/;
 /** 🌍 Licznik wejść (services/LicznikWejsc.js): strony Suwerena zgłaszają wejście gościa — kraj z Cloudflare, bez IP. */
 export const SCIEZKA_WEJSCIA = '/wizytowka/wejscie';
 /** 💃🎟️ Kod tańca kupującego (services/KodyTanca.js): strona, stan i film (GET), zużycie kodu (POST, ≤ 5/min z adresu). */
@@ -305,7 +305,7 @@ export const SCIEZKI_DLA_SPAROWANYCH = new Set(['/api/stado/projekt/nowy', '/api
  * nagranie, rysunek, ↻ stado i pliki wpisu — trasy same żądają tokenu parowania (dostepStada), usunięcie wpisu
  * zostaje przy maszynie.
  */
-export const WZOR_KSIEGI_DLA_SPAROWANYCH = /^\/api\/zywa-ksiega(\/k-\d{8}-[0-9a-f]{6}(\/(zdjecie|nagranie|rysunek|stado|plik\/(zdjecie\.jpg|ilustracja\.png|nagranie\.mp4)))?)?$/;
+export const WZOR_KSIEGI_DLA_SPAROWANYCH = /^\/api\/zywa-ksiega(\/k-\d{8}-[0-9a-f]{6}(\/(zdjecie|nagranie|rysunek|stado|plik\/(zdjecie\.jpg|ilustracja\.png|nagranie\.mp4|film-[0-9a-f]{8}\.(mp4|jpg))))?)?$/;
 /** 🎛️ Podgląd jednej kampanii Jasona z telefonu (stan po zleceniu ze Stołu Narad) — tylko odczyt. */
 // odczyt kampanii + 🎬 storyboard teledysku (liczy go kod, bez kosztu); klatki FLUX i pobrania zostają przy maszynie
 export const WZOR_JASONA_DLA_SPAROWANYCH = /^\/api\/jason\/kampanie\/j-[0-9a-f]{8}(\/(teo-story|storyboard))?$/;

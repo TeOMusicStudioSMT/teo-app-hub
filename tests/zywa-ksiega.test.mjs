@@ -8,7 +8,7 @@ import { execFileSync } from 'node:child_process';
 import express from 'express';
 import ffmpegPath from 'ffmpeg-static';
 import { utworzZywaKsiege, zamontujTrasyZywejKsiegi, odczytajSlowo, oczyscRysunek, odczytajPrzeklad, SYSTEM_PRZEKLADU, zapasowyKadr } from '../services/ZywaKsiega.js';
-import { SCIEZKI_TYLKO_LOKALNE, czyDlaSparowanych } from '../services/StrazMostu.js';
+import { SCIEZKI_TYLKO_LOKALNE, SCIEZKA_KSIEGI, czyDlaSparowanych } from '../services/StrazMostu.js';
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'ksiega-'));
 const czekaj = async (f) => { for (let i = 0; i < 500 && !(await f()); i++) await new Promise((r) => setTimeout(r, 10)); };
@@ -130,6 +130,20 @@ test('✎ poprawka wpisu: same akapity zostawiają przekład, inne słowa zlecaj
     let x = await K.ustaw(w.id, { tekst: 'Raz dwa.\n\nTrzy cztery.' }); assert.equal(x.stado[2].stan, 'gotowe'); assert.equal(x.tekst, 'Raz dwa.\n\nTrzy cztery.');
     x = await K.ustaw(w.id, { tekst: 'Raz dwa.\n\nPięć.' }); assert.equal(x.stado[2].stan, 'czeka'); await czekaj(gotowe);
     assert.deepEqual([a.wolania.chat.length, a.wolania.rysuj.length, a.wolania.przeklad.length], [przed[0], przed[1], przed[2] + 1]); assert.equal((await K.ustaw(w.id, { publiczny: false })).publiczny, false);
+});
+
+test('📎 film Mini-Opowieści przypięty do wpisu: kopia, publicznie tylko z wpisu 🌍, odpięcie zostawia oryginał; Straż zna tylko taką nazwę', async () => {
+    const kat = tmp(), zrodlo = path.join(kat, 'montaz.mp4'); fs.writeFileSync(zrodlo, 'FILM-1');
+    const prawdziwy = path.join(kat, 'p.mp4'); execFileSync(ffmpegPath, ['-loglevel', 'error', '-f', 'lavfi', '-i', 'testsrc=s=160x90:d=3', '-pix_fmt', 'yuv420p', prawdziwy]);
+    const K = utworzZywaKsiege({ ...atrapy(kat).cfg, film: async (mk) => ({ sciezka: { 'mk-8df02268': zrodlo, 'mk-0000beef': prawdziwy }[mk] ?? null, tytul: 'Złota Pauza', jezyk: 'pl', sekundy: 81 }) }), w = await K.dodaj({ tekst: 'Wpis z filmem.' });
+    await assert.rejects(K.przypnijFilm(w.id, { manuskrypt: '../x' }), /który film/); await assert.rejects(K.przypnijFilm(w.id, { manuskrypt: 'mk-00000000' }), /nie jest gotowy/);
+    await K.przypnijFilm(w.id, { manuskrypt: 'mk-8df02268' }); fs.writeFileSync(zrodlo, 'FILM-2');
+    const [p] = await K.publiczne(); assert.equal(p.filmy.length, 1); assert.match(p.filmy[0].url, /\/film-8df02268\.mp4\?v=/); assert.equal(fs.readFileSync(await K.plikPubliczny(w.id, 'film-8df02268.mp4'), 'utf8'), 'FILM-1');
+    await K.przypnijFilm(w.id, { manuskrypt: 'mk-8df02268' }); assert.equal((await K.czytaj(w.id)).filmy.length, 1); assert.equal(fs.readFileSync(await K.plik(w.id, 'film-8df02268.mp4'), 'utf8'), 'FILM-2');
+    assert.ok(SCIEZKA_KSIEGI.test(`/wizytowka/ksiega/${w.id}/film-8df02268.mp4`)); assert.ok(!SCIEZKA_KSIEGI.test(`/wizytowka/ksiega/${w.id}/film-..%2Fwpis.mp4`)); assert.ok(!SCIEZKA_KSIEGI.test(`/wizytowka/ksiega/${w.id}/wpis.json`));
+    await K.przypnijFilm(w.id, { manuskrypt: 'mk-0000beef' }); const f2 = (await K.publiczne())[0].filmy; assert.equal(f2[0].okladka, null); assert.match(f2[1].okladka, /film-0000beef\.jpg/); assert.ok(fs.statSync(await K.plikPubliczny(w.id, 'film-0000beef.jpg')).size > 500); await K.odepnijFilm(w.id, 'mk-0000beef');
+    await K.ustaw(w.id, { publiczny: false }); await assert.rejects(K.plikPubliczny(w.id, 'film-8df02268.mp4'));
+    await K.odepnijFilm(w.id, 'mk-8df02268'); assert.deepEqual((await K.czytaj(w.id)).filmy, []); assert.ok(fs.existsSync(zrodlo)); await assert.rejects(K.plik(w.id, 'film-8df02268.mp4'));
 });
 
 test('duch po restarcie: „robi” bez pracy → błąd z powodem', async () => {

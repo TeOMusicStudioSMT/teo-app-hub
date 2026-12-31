@@ -164,6 +164,7 @@ export async function podmien(z, na, prob = 8) {
 }
 
 /** ComfyUI budzony przez most mówi „wstaje” — to nie porażka, tylko chwila czekania. */
+export const MAX_FILMOW = 6;
 export const COMFY_WSTAJE = /wstaje|budz|startu|starting|not ready/i;
 
 export function utworzZywaKsiege(cfg = {}) {
@@ -403,9 +404,37 @@ export function utworzZywaKsiege(cfg = {}) {
     /** Ścieżka pliku wpisu — tylko pliki, które wpis wskazuje (nie wpis.json, nic spoza katalogu). */
     async function plik(id, nazwa) {
         const w = await czytaj(id);
-        const dozwolone = [w.zdjecie?.plik, w.nagranie?.plik, ...w.stado.map((s) => s.plik)].filter(Boolean);
+        const dozwolone = [w.zdjecie?.plik, w.nagranie?.plik, ...(w.filmy ?? []).flatMap((f) => [f.plik, f.okladka]), ...w.stado.map((s) => s.plik)].filter(Boolean);
         if (!dozwolone.includes(nazwa)) throw new Error('Nie ma takiego pliku we wpisie.');
         return path.join(dir(id), nazwa);
+    }
+
+    /**
+     * 📎 Mini-Opowieść przypięta do wpisu: KOPIA filmu w katalogu wpisu (ponowny montaż nie zmieni tego, co widzi świat, dopóki
+     * Suweren nie przypnie go jeszcze raz). Wpis 🌍 pokazuje ją od razu gościom otakos.wtf i teo.center.
+     */
+    async function przypnijFilm(id, { manuskrypt } = {}) {
+        if (!/^mk-[0-9a-f]{8}$/.test(String(manuskrypt))) throw new Error('Nie wiem, który film przypiąć.');
+        const w = await czytaj(id), f = await cfg.film?.(manuskrypt);
+        if (!f?.sciezka) throw new Error('Ten film nie jest gotowy.');
+        if ((w.filmy ?? []).filter((x) => x.id !== manuskrypt).length >= MAX_FILMOW) throw new Error(`Wpis ma już ${MAX_FILMOW} filmów — odepnij któryś.`);
+        const nazwa = `film-${manuskrypt.slice(3)}.mp4`;
+        await fs.copyFile(f.sciezka, path.join(dir(id), `${nazwa}.tmp`));
+        await podmien(path.join(dir(id), `${nazwa}.tmp`), path.join(dir(id), nazwa));
+        // okładka z tytułem (film zaczyna się od czerni); nie wyszła = odtwarzacz bez okładki
+        const okladka = await new Promise((ok) => execFile(cfg.ffmpeg ?? 'ffmpeg', ['-y', '-loglevel', 'error', '-ss', '2', '-i', path.join(dir(id), nazwa), '-frames:v', '1', '-q:v', '4', path.join(dir(id), `film-${manuskrypt.slice(3)}.jpg`)], { windowsHide: true, timeout: 60_000 }, (e) => ok(e ? null : `film-${manuskrypt.slice(3)}.jpg`)));
+        return zmien(id, (x) => {
+            const nowy = { id: manuskrypt, plik: nazwa, okladka, tytul: String(f.tytul ?? '').slice(0, 120), jezyk: f.jezyk === 'en' ? 'en' : 'pl', sekundy: f.sekundy ?? null, kiedy: new Date().toISOString() }, l = x.filmy ?? [], i = l.findIndex((y) => y.id === manuskrypt);
+            x.filmy = i < 0 ? [...l, nowy] : l.map((y, j) => (j === i ? nowy : y));
+        });
+    }
+    /** Odpina film od wpisu; oryginał w Montażowni zostaje. */
+    async function odepnijFilm(id, manuskrypt) {
+        const f = ((await czytaj(id)).filmy ?? []).find((x) => x.id === manuskrypt);
+        if (!f) throw new Error('Tego filmu nie ma we wpisie.');
+        const w = await zmien(id, (x) => { x.filmy = (x.filmy ?? []).filter((y) => y.id !== manuskrypt); });
+        for (const p of [f.plik, f.okladka].filter(Boolean)) await fs.rm(path.join(dir(id), p), { force: true }).catch(() => {});
+        return w;
     }
 
     const stan = () => ({ pracuje, kolejka: [...kolejka] });
@@ -423,6 +452,7 @@ export function utworzZywaKsiege(cfg = {}) {
                 ilustracja: il ? { kto: il.kto, styl: il.styl?.nazwa ?? null, url: `/wizytowka/ksiega/${w.id}/${il.plik}?v=${v}` } : null,
                 zdjecie: w.zdjecie ? { url: `/wizytowka/ksiega/${w.id}/${w.zdjecie.plik}?v=${encodeURIComponent(w.zdjecie.kiedy)}` } : null,
                 nagranie: w.nagranie ? { url: `/wizytowka/ksiega/${w.id}/${w.nagranie.plik}?v=${v}`, sekundy: w.nagranie.sekundy } : null,
+                filmy: (w.filmy ?? []).map((f) => ({ id: f.id, tytul: f.tytul, jezyk: f.jezyk, sekundy: f.sekundy, url: `/wizytowka/ksiega/${w.id}/${f.plik}?v=${encodeURIComponent(f.kiedy)}`, okladka: f.okladka ? `/wizytowka/ksiega/${w.id}/${f.okladka}?v=${encodeURIComponent(f.kiedy)}` : null })),
                 rysunki: w.rysunki.map((r) => ({ id: r.id, kto: r.kto, tytul: r.tytul, klatki: r.klatki })),
             };
         });
@@ -434,7 +464,7 @@ export function utworzZywaKsiege(cfg = {}) {
         return plik(id, nazwa);
     }
 
-    return { lista, czytaj, dodaj, ponowStado, zdjecie, usunZdjecie, nagranie, rysunek, ustaw, usun, plik, stan, sprzatnijDuchy, publiczne, plikPubliczny, katalog };
+    return { przypnijFilm, odepnijFilm, lista, czytaj, dodaj, ponowStado, zdjecie, usunZdjecie, nagranie, rysunek, ustaw, usun, plik, stan, sprzatnijDuchy, publiczne, plikPubliczny, katalog };
 }
 
 /** Trasy (Straż: `/api/zywa-ksiega` tylko maszyna). `raw` = express.raw z mostu (nagranie). */
@@ -454,6 +484,8 @@ export function zamontujTrasyZywejKsiegi(app, K, { raw, dostep } = {}) {
     app.get('/api/zywa-ksiega', async (_req, res) => { try { res.json({ success: true, wpisy: await K.lista(), stado: K.stan() }); } catch (e) { blad(res, e, 500); } });
     app.post('/api/zywa-ksiega', async (req, res) => { try { res.json({ success: true, wpis: await K.dodaj(req.body ?? {}) }); } catch (e) { blad(res, e); } });
     app.get('/api/zywa-ksiega/:id', async (req, res) => { try { res.json({ success: true, wpis: await K.czytaj(req.params.id) }); } catch (e) { blad(res, e, 404); } });
+    app.post('/api/zywa-ksiega/:id/film', async (req, res) => { try { res.json({ success: true, wpis: await K.przypnijFilm(req.params.id, req.body ?? {}) }); } catch (e) { blad(res, e); } });
+    app.delete('/api/zywa-ksiega/:id/film/:mk', async (req, res) => { try { res.json({ success: true, wpis: await K.odepnijFilm(req.params.id, req.params.mk) }); } catch (e) { blad(res, e); } });
     app.put('/api/zywa-ksiega/:id', async (req, res) => { try { res.json({ success: true, wpis: await K.ustaw(req.params.id, req.body ?? {}) }); } catch (e) { blad(res, e); } });
     app.delete('/api/zywa-ksiega/:id', async (req, res) => { try { res.json({ success: true, ...(await K.usun(req.params.id)) }); } catch (e) { blad(res, e); } });
     app.post('/api/zywa-ksiega/:id/stado', async (req, res) => { try { res.json({ success: true, wpis: await K.ponowStado(req.params.id) }); } catch (e) { blad(res, e); } });

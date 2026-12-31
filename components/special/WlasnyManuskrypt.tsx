@@ -40,7 +40,7 @@ export default function WlasnyManuskrypt({ otworzId = null }: { otworzId?: strin
     const [domaluj, setDomaluj] = useState(false);
     const [slow, setSlow] = useState(140);
     const [cena, setCena] = useState('1.99');
-    const [praca, setPraca] = useState('');
+    const [praca, setPraca] = useState(''), [przypiety, setPrzypiety] = useState('');
     const [blad, setBlad] = useState('');
 
     const odswiez = useCallback(async () => {
@@ -147,6 +147,7 @@ export default function WlasnyManuskrypt({ otworzId = null }: { otworzId?: strin
                                 <button disabled={!!praca} onClick={() => akcja('/youtube', {}, 'Kronikarz pisze opis filmu…')} className="rounded-lg bg-rose-700/60 px-2 py-1">📺 Film do publikacji YouTube</button>
                                 {akt.youtube && <span>📺 {akt.youtube.etap === 'do_akceptacji' ? 'czeka na ✓ w Izbie zgód' : akt.youtube.etap}</span>}
                             </div>
+                            {akt.zWpisu && <div className="flex flex-wrap items-center gap-2"><button disabled={!!praca} onClick={() => rob('przypinam film do wpisu…', async () => { await zMostu(`/api/zywa-ksiega/${akt.zWpisu}/film`, { method: 'POST', body: JSON.stringify({ manuskrypt: akt.id }) }); setPrzypiety(akt.id); })} className="rounded-lg bg-amber-500 px-3 py-1 font-bold text-slate-950 disabled:opacity-40">📎 Przypnij do wpisu w Żywej Księdze</button><span className="text-amber-200/70">{przypiety === akt.id ? '✓ przypięty' : 'Jeśli wpis jest 🌍, film zobaczą też goście otakos.wtf i teo.center.'}</span></div>}
                             <video controls className="w-full rounded-xl" src={`${MOST}/api/manuskrypt/${akt.id}/wideo`} />
                             <div className="flex flex-wrap items-center gap-2">
                                 📚 Wypożyczalnia teostory.studio:

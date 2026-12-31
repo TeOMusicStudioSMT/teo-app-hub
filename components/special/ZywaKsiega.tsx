@@ -16,7 +16,8 @@ const MOST = 'http://127.0.0.1:3001';
 interface Kreska { kolor: string; grubosc: number; punkty: [number, number][] }
 interface Rysunek { id: string; kto: string; tytul: string | null; kiedy: string; klatki: Kreska[][] }
 interface Dodatek { rodzaj: 'slowo' | 'ilustracja'; kto: string; stan: 'czeka' | 'robi' | 'gotowe' | 'blad'; tekst?: string | null; plik?: string | null; powod?: string | null; model?: string | null; styl?: { id: string; nazwa: string } | null }
-interface Wpis { id: string; kiedy: string; tekst: string; publiczny: boolean; zdjecie?: { plik: string; kiedy: string } | null; nagranie: { plik: string; kiedy: string; sekundy: number | null } | null; rysunki: Rysunek[]; stado: Dodatek[] }
+interface Film { id: string; plik: string; okladka?: string | null; tytul: string; sekundy: number | null }
+interface Wpis { filmy?: Film[]; id: string; kiedy: string; tekst: string; publiczny: boolean; zdjecie?: { plik: string; kiedy: string } | null; nagranie: { plik: string; kiedy: string; sekundy: number | null } | null; rysunki: Rysunek[]; stado: Dodatek[] }
 
 const KTO: Record<string, string> = { kronikarz: '📜 Kronikarz', paleta: '🎨 Paleta', suweren: '👑 Suweren' };
 const ATRAMENTY = [{ kolor: '#2c1810', nazwa: 'Sepia' }, { kolor: '#b45309', nazwa: 'Złoty ochra' }, { kolor: '#991b1b', nazwa: 'Karmin' }, { kolor: '#0e7490', nazwa: 'Cyjan' }];
@@ -311,6 +312,11 @@ function KartaWpisu({ w, odswiez, ustawBlad, naOpowiesc }: { w: Wpis; odswiez: (
                 </div>}
                 <div className="clear-both" />
                 {w.nagranie && <video src={plikUrl(w, w.nagranie.plik)} controls className="mt-3 max-h-80 w-full rounded-lg border-2 border-[#5c3a21] bg-black" />}
+                {!!w.filmy?.length && <div className={`mt-3 grid gap-3 ${w.filmy.length > 1 ? 'sm:grid-cols-2' : ''}`}>{w.filmy.map((f) => (
+                    <figure key={f.id} className="overflow-hidden rounded-lg border-2 border-[#5c3a21] bg-black">
+                        <video src={plikUrl(w, f.plik)} poster={f.okladka ? plikUrl(w, f.okladka) : undefined} controls preload="metadata" className="aspect-video w-full" />
+                        <figcaption className="flex items-center gap-2 bg-[#2a1a0e] px-2 py-1 text-xs text-amber-200">🎬 {f.tytul}<button onClick={() => { if (confirm(`Odpiąć „${f.tytul}” od wpisu? Film zostanie w Montażowni.`)) void akcja(() => zMostu(`/api/zywa-ksiega/${w.id}/film/${f.id}`, { method: 'DELETE' })); }} className="ml-auto underline">odepnij</button></figcaption>
+                    </figure>))}</div>}
                 <div className="mt-3 grid gap-3 sm:grid-cols-2">
                     <div className="rounded-lg border border-[#c4a168] bg-[#efdcb4] p-3 text-sm">
                         <div className="mb-1 text-[11px] font-bold text-[#7a5230]">{KTO.kronikarz} odpowiada</div>
