@@ -28,6 +28,8 @@ export const DRZEWO = [
         { id: 'teterhia', nazwa: 'Teterhia', odmiana: 'Teterhii', znak: '🏝️', gra: 'teterhia-wieczna-saga', opis: 'Świat z ziarna: wyspa, questy Kustosza, kopanie i budowanie.' },
         { id: 'room-companion', nazwa: 'RooM Companion', znak: '🗝️', gra: 'swiaty-katedry', opis: 'Pokoje zagadek, które przechodzi człowiek albo Towarzysz AI.' },
         { id: 'one-jo-puso', nazwa: 'One Jo-Puso', znak: '⛵', gra: 'one-jo-puso', opis: 'Piraci Latarni: archipelag pod mgłą i stół karciany.' },
+        // `bezRadia`: gra liczy muzykę sama i nie czyta `muzyka/radio/radio.json`, więc Radio nie może jej obiecywać utworów
+        { id: 'zlota-pauza', nazwa: 'Złota Pauza', odmiana: 'Złotej Pauzie', znak: '📎', gra: 'zlota-pauza', bezRadia: true, opis: 'Robot z „Ostatniego spinacza” kontra Pętla Zadań: pułapka, trzy pauzy i film z każdej partii.' },
     ] },
     { id: 'story', nazwa: 'TeO Story', znak: '🎬', barwa: '274 62%', opis: 'Opowieści i obraz: Reżyser, Tablica Produkcji, Montażownia i Żywe Księgi.', link: '/apps/story/', repo: { katalog: 'studia', id: 'TeO_Story_Studio' }, galezie: [
         { id: 'studio-zebrra', nazwa: 'Zebra Studio', znak: '🦓', opis: 'Studio sportu, tańca i wiadomości z prowadzącymi 3D.', link: '/apki/studio-zebrra/', repo: APKI('studio-zebrra') },
@@ -57,6 +59,7 @@ const GRY = [...SEGMENTY.values()].filter((s) => s.gra);
 export const WROSNIETE = [
     ['radio-latarni', 'one-jo-puso', 'Radio gra na pokładzie'], ...['teoquest', 'ach-squer', 'room-companion', 'one-jo-puso'].map((g) => ['bieg-sprawnosci', g, 'Dyscyplina Biegu']),
     ['podpis-katedry', 'ksiega-wlasnosci', 'Pieczęć pod każdym przedmiotem'], ['ksiega-wlasnosci', 'teoquest', 'Relikty drużyny'], ['ksiega-wlasnosci', 'one-jo-puso', 'Karty jako przedmioty'],
+    ['story', 'zlota-pauza', 'Ten sam Robot i kanon dłoni z filmu 3D'],
 ].map(([z, d, opis]) => ({ id: `${z}>${d}`, z, do: d, opis }));
 export const STARTOWE = [['radio-latarni', 'teoquest'], ['bieg-sprawnosci', 'studio-zebrra'], ['stado', 'teoquest']];
 export const MAX_POLACZEN = 60, UTWOROW_W_GRZE = 6, KAMIEN = 'Kierunki z Drzewa', ZADAN_W_KAMIENIU = 6, MAX_KAMIENI = 24, MAX_KIERUNKOW = 60;
@@ -64,7 +67,7 @@ export const MAX_POLACZEN = 60, UTWOROW_W_GRZE = 6, KAMIEN = 'Kierunki z Drzewa'
 const odm = (s) => s.odmiana ?? s.nazwa, zrosle = (a, b) => WROSNIETE.some((w) => (w.z === a && w.do === b) || (w.z === b && w.do === a));
 /** Która synapsa coś robi (czyste). Zwraca opis dla człowieka albo null. */
 export function dzialanie(z, d) {
-    if (z === 'radio-latarni' && SEGMENTY.get(d)?.gra && !zrosle(z, d)) return { typ: 'radio', opis: `Utwory dnia z Radia Latarni grają też w ${odm(SEGMENTY.get(d))}. Usłyszysz je przy następnym wejściu do gry.` };
+    if (z === 'radio-latarni' && SEGMENTY.get(d)?.gra && !SEGMENTY.get(d).bezRadia && !zrosle(z, d)) return { typ: 'radio', opis: `Utwory dnia z Radia Latarni grają też w ${odm(SEGMENTY.get(d))}. Usłyszysz je przy następnym wejściu do gry.` };
     if (z === 'bieg-sprawnosci' && d === 'studio-zebrra') return { typ: 'bieg', opis: 'Skrót każdego zachowanego biegu trafia do materiałów Zebry w Montażowni TeO Story.' };
     if (z === 'story' && d === 'teoquest') return { typ: 'kino', opis: 'Odcinki kina TeoQuest zapisują się w serialu „Kino TeoQuest” u Reżysera, a odcinek zaplanowany tam jest następnym tematem dla Stada.' };
     if (z === 'stado' && SEGMENTY.get(d)?.gra) return { typ: 'meldunek', opis: `Raz dziennie, gdy w kodzie coś się zmieniło, stado dopisuje meldunek do historii ${SEGMENTY.get(d).nazwa}. Do chmury idą tylko tytuły zmian.` };

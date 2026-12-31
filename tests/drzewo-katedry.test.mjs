@@ -11,9 +11,9 @@ async function katedra(wiecej = {}) {
     return { K, A, T, cfg, D: utworzDrzewo(cfg), prosby, git, biegi, zebra: path.join(K, 'produkcje', 'zebrra-sports', 'montaz') };
 }
 
-test('drzewo: siedem konarów, pięć gier, bez dubli, a wrośnięte i startowe pary istnieją', () => {
-    assert.equal(DRZEWO.length, 7); assert.equal(SEGMENTY.size, DRZEWO.length + DRZEWO.reduce((s, p) => s + p.galezie.length, 0)); assert.equal([...SEGMENTY.values()].filter((s) => s.gra).length, 5);
-    for (const w of WROSNIETE) assert.ok(SEGMENTY.has(w.z) && SEGMENTY.has(w.do), w.id); for (const [z, d] of STARTOWE) assert.ok(dzialanie(z, d), `${z}>${d}`); assert.equal(mozliwe().length, 11); assert.equal(dzialanie('story', 'teoquest').typ, 'kino'); assert.deepEqual(ustawPare('teoquest', 'story'), ['story', 'teoquest']); assert.deepEqual(celePrzepiecia('story', 'teoquest'), []);
+test('drzewo: siedem konarów, sześć gier, bez dubli, a wrośnięte i startowe pary istnieją', () => {
+    assert.equal(DRZEWO.length, 7); assert.equal(SEGMENTY.size, DRZEWO.length + DRZEWO.reduce((s, p) => s + p.galezie.length, 0)); assert.equal([...SEGMENTY.values()].filter((s) => s.gra).length, 6);
+    for (const w of WROSNIETE) assert.ok(SEGMENTY.has(w.z) && SEGMENTY.has(w.do), w.id); for (const [z, d] of STARTOWE) assert.ok(dzialanie(z, d), `${z}>${d}`); assert.equal(mozliwe().length, 12); assert.equal(dzialanie('radio-latarni', 'zlota-pauza'), null, 'gra bez odtwarzacza radia nie dostaje obietnicy'); assert.equal(dzialanie('stado', 'zlota-pauza').typ, 'meldunek'); assert.equal(dzialanie('story', 'teoquest').typ, 'kino'); assert.deepEqual(ustawPare('teoquest', 'story'), ['story', 'teoquest']); assert.deepEqual(celePrzepiecia('story', 'teoquest'), []);
     assert.deepEqual(ustawPare('teoquest', 'radio-latarni'), ['radio-latarni', 'teoquest']); assert.deepEqual(ustawPare('fashion', 'teoquest'), ['fashion', 'teoquest']); assert.throws(() => ustawPare('teoquest', 'teoquest')); assert.throws(() => ustawPare('teoquest', 'obcy'));
 });
 test('czyste: git, meldunek i GDD jako Markdown', () => {
