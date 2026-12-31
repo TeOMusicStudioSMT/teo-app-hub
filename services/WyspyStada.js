@@ -84,8 +84,10 @@ export function utworzWyspyStada(cfg) {
             await pisz(plik(id), prop); return prop;
         } finally { zajete = false; }
     }
+    /** 📜 Dziennik wysp: przyjęte wyspy zostają na Mapie Wysp gry. Spis powstaje z plików, które naprawdę leżą w grze. */
+    async function spiszWyspy() { let ile = 0; for (const k of miejsca()) { const l = []; for (const f of (await fs.readdir(k).catch(() => [])).filter((x) => /^d-[0-9a-f]{8}\.json$/.test(x))) { const p = await czytaj(path.join(k, f), null); if (p?.teoquest === 'wyspa-dnia' && p.nazwa && p.wstep) l.push({ id: p.id, dzien: p.dzien, autor: p.autor, nazwa: p.nazwa, wstep: p.wstep }); } if (!l.length) continue; l.sort((a, b) => String(b.dzien).localeCompare(String(a.dzien))); await pisz(path.join(k, 'lista.json'), l); ile = l.length; } return ile; }
     /** ✓ = wyspa staje się dzisiejsza; poprzednia zostaje w katalogu pod swoim id. */
-    const wloz = async (p) => { const dokad = miejsca(); if (!dokad.length) throw blad(409, 'Gra TeoQuest nie ma katalogu public ani dist.'); const dz = { ...p, dzien: czas().slice(0, 10) }; for (const k of dokad) { await pisz(path.join(k, `${p.id}.json`), dz); await pisz(path.join(k, 'dzis.json'), dz); } };
+    const wloz = async (p) => { const dokad = miejsca(); if (!dokad.length) throw blad(409, 'Gra TeoQuest nie ma katalogu public ani dist.'); const dz = { ...p, dzien: czas().slice(0, 10) }; for (const k of dokad) { await pisz(path.join(k, `${p.id}.json`), dz); await pisz(path.join(k, 'dzis.json'), dz); } await spiszWyspy(); };
     const decyduj = (id, akcja, { powod = null } = {}) => poKolei(async () => {
         plik(id); const prop = (await propozycje()).find((p) => p.id === id); if (!prop) throw blad(404, 'Nie ma takiej propozycji.'); if (prop.stan !== 'do_zgody') return { stan: prop.stan, juz: true }; if (!['przyjmij', 'odrzuc'].includes(akcja)) throw blad(400, `Nieznana akcja „${akcja}”.`);
         const tak = akcja === 'przyjmij', n = prop.przepis.nazwa.pl; if (tak) await wloz(prop.przepis); Object.assign(prop, { stan: tak ? 'przyjeta' : 'odrzucona', decyzja: { kiedy: czas(), powod: powod ? String(powod).slice(0, 500) : null } }); await pisz(plik(id), prop);
@@ -96,8 +98,8 @@ export function utworzWyspyStada(cfg) {
     const zrodloIzby = { id: 'wyspy', emoji: '🏝️', nazwa: 'Wyspa Dnia (TeoQuest)', decyduj, czekajace: async () => (await propozycje()).filter((p) => p.stan === 'do_zgody').map((p) => { const w = p.przepis; return { id: p.id, kiedy: p.utworzono, tytul: `Wyspa Dnia „${w.nazwa.pl}” od ${p.autor}`, opis: [`po angielsku: ${w.nazwa.en}`, w.wstep.pl, `Legenda: ${w.legenda.map((x) => x.pl).join(' ')}`, `Koniec: ${w.koniec.pl}`, `Miejsca: ${w.miejsca.map((m) => m.nazwa.pl).join(', ')}`, `Brama gry: do wszystkiego da się dojść, ${procent(p.brama)}`, `Przejdź szkic przy Katedrze: /apki/teoquest/?wyspa=${p.id}`, p.uwagaZrzutu].filter(Boolean).join('\n'), obrazy: p.zrzuty.filter((x) => fsSync.existsSync(x)), akcje: [{ id: 'przyjmij', etykieta: '✓ wynurz ją z mgły', zdalnie: true }, { id: 'odrzuc', etykieta: '✕ odrzuć', zdalnie: true }] }; }) };
     /** 🌙 Raz na noc, między 3 a 7: najwyżej jedna wyspa. */
     async function nocnyPrzebieg() { const u = { wlaczony: true, ostatniaNoc: null, ...(await czytaj(USTAW, {})) }, d = new Date(teraz()), dzis = d.toISOString().slice(0, 10); if (!u.wlaczony || u.ostatniaNoc === dzis || d.getHours() < 3 || d.getHours() >= 7 || cfg.zajete?.()) return null; await pisz(USTAW, { ...u, ostatniaNoc: dzis }); try { return await zaproponuj(); } catch (e) { return { blad: e.message }; } }
-    const startPetli = () => (process.env.OTAKOS_WYSPY_STADA === '0' ? null : setInterval(() => { nocnyPrzebieg().catch(() => {}); }, 10 * 60_000));
-    return { propozycje, szkic, zaproponuj, decyduj, dzisiejsza, zrodloIzby, nocnyPrzebieg, startPetli, pracuje: () => zajete };
+    const startPetli = () => (process.env.OTAKOS_WYSPY_STADA === '0' ? null : (void spiszWyspy().catch((e) => console.warn('[Wyspy Stada] dziennik wysp:', e.message)), setInterval(() => { nocnyPrzebieg().catch(() => {}); }, 10 * 60_000)));
+    return { propozycje, szkic, zaproponuj, decyduj, dzisiejsza, spiszWyspy, zrodloIzby, nocnyPrzebieg, startPetli, pracuje: () => zajete };
 }
 /** Trasy (Straż `/api/teoquest/`: maszyna; z telefonu decyzje idą przez Izbę zgód). */
 export function zamontujTrasyWysp(app, W) {
