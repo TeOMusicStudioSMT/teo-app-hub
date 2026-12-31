@@ -54,7 +54,8 @@ type View =
     | 'aktualizacja'
     | 'brief'
     | 'odwiedziny'
-    | 'zywa-ksiega';
+    | 'zywa-ksiega'
+    | 'jo-puso';
 
 interface LoungeNavigationProps {
     activeView: View;
@@ -104,6 +105,7 @@ const MORE_NAV: { id: View; label: string; icon: React.ReactNode; desc: string; 
     { id: 'zywa-ksiega',   label: '📖 Żywa Księga', icon: <span className="text-base">📖</span>, desc: 'Twoja Iskra rano (słowa + nagranie twarzy) — stado dotwarza słowo i ilustrację', grupa: 'swiat' },
     { id: 'swiat',         label: '🧱 Świat klocków', icon: <span className="text-base">🧱</span>, desc: 'Płytki TeOgochi z prawdziwych dzieł, projekty stada, film klockowy', grupa: 'swiat' },
     { id: 'telefon',       label: '📱 StoL i Delegat', icon: <span className="text-base">📱</span>, desc: 'Parowanie telefonu (StoL) i Delegat Mobilny przez tunel', grupa: 'swiat' },
+    { id: 'jo-puso',       label: '🃏 Paczki One Jo-Puso', icon: <span className="text-base">🃏</span>, desc: 'Nowe karty do gry: szkic, sprawdzenie widełkami gry i Twoje ✓', grupa: 'swiat' },
     { id: 'skladnica',     label: '📦 Składnica',    icon: <span className="text-base">📦</span>, desc: 'Wspólne postacie, sceny, rekwizyty, kreacje i bryły dla wszystkich modułów', grupa: 'swiat' },
     // ── Działy w budowie — kandydaci do własnych kafelków ──
     { id: 'twoje-biznesy', label: '🏢 TWOJE BIZNESY', icon: <span className="text-base">🏢</span>, desc: 'Rejestr działalności, głos agentów, Służba w GRV → Freedom Studio', grupa: 'departamenty' },

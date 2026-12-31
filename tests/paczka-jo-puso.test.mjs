@@ -26,7 +26,8 @@ async function atrapaGry() {
     return kat;
 }
 
-const brama = async (kat) => utworzPaczkeJoPuso({ katalog: kat, plik: path.join(kat, 'wnioski.json') });
+let budowy = 0;
+const brama = async (kat) => utworzPaczkeJoPuso({ katalog: kat, budujGre: async (k) => { assert.equal(k, kat); budowy++; await new Promise((r) => setTimeout(r, 20)); return { ogon: 'gotowe' }; }, plik: path.join(kat, 'wnioski.json') });
 const sprzatnij = (kat) => fs.rm(kat, { recursive: true, force: true });
 
 /** Szkic → paczka gotowa do wejścia: dopisujemy słowa, bo tylko ich w szkicu nie ma. */
@@ -34,7 +35,7 @@ function zapisanaPaczka(p, packId = 'proba_dnia') {
     return {
         ...p, packId,
         opis: 'Paczka na próbę: sześć kart o tym, co zostaje po ciszy.',
-        cards: p.cards.map((k, i) => ({ ...k, id: `${packId}_${i + 1}`, name: `Karta Próby ${i + 1}`, opis: 'Jedno zdanie, które gracz czyta na karcie.' })),
+        cards: p.cards.map((k, i) => ({ ...k, id: `${packId}_${i + 1}`, name: `Karta Próby ${i + 1}`, opis: 'Jedno zdanie, które gracz czyta na karcie.', en: { name: `Trial Card ${i + 1}`, opis: 'One sentence the player reads on the card.' } })),
     };
 }
 
@@ -203,6 +204,11 @@ test('trasy mostu: szkic, sprawdzenie, złożenie i ✓ po prawdziwym HTTP', asy
     assert.deepEqual(JSON.parse(await fs.readFile(przyjety.plik, 'utf8')), dobra);
     assert.equal((await we(`/api/jo-puso/wniosek/${zlozony.wniosek.id}/przyjmij`, {})).kod, 409, 'drugie ✓ = odmowa, nie drugi plik');
     assert.equal((await we('/api/jo-puso/wniosek/jp-nie-ma/przyjmij', {})).kod, 404);
+    // karta bez angielskiego i karta o zajętym id nie przechodzą: gra by je pominęła albo nie dała się zbudować
+    const bezEn = await we('/api/jo-puso/sprawdz', { paczka: { ...zapisanaPaczka(paczka, 'bez_en'), cards: zapisanaPaczka(paczka, 'bez_en').cards.map(({ en, ...k }) => k) } }); assert.ok(bezEn.powody.some((p) => p.includes('angielskiej')));
+    assert.ok((await we('/api/jo-puso/sprawdz', { paczka: { ...dobra, packId: 'inna' } })).powody.some((p) => p.includes('są już w grze')));
+    const po = await we('/api/jo-puso'); assert.ok(po.zasady.efekty.length > 5 && po.zasady.rzadkosci.length === 4); assert.equal(po.paczki.at(-1).karty.length, dobra.cards.length);
+    const [b1, b2] = await Promise.all([we('/api/jo-puso/zbuduj', {}), we('/api/jo-puso/zbuduj', {})]); assert.ok(b1.success && b2.success); assert.equal(budowy, 1, 'dwa kliki to jeden build');
 
     serwer.close();
     await sprzatnij(kat);

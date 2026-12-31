@@ -24,6 +24,7 @@
 import fs from 'fs/promises';
 import path from 'path';
 import crypto from 'crypto';
+import { execFile } from 'child_process';
 import { fileURLToPath } from 'url';
 
 const TU = path.dirname(fileURLToPath(import.meta.url));
@@ -128,6 +129,7 @@ export async function szkic({ dzien, packId, ile = 6, ziarno, opis = '', katalog
             rodzaj: 'ekwipunek',
             opis: `${DO_NAPISANIA}: jedno–dwa zdania, które gracz czyta na karcie.`,
             obraz: null,
+            en: { name: `${DO_NAPISANIA} ${i + 1}`, opis: `${DO_NAPISANIA}: ten sam opis po angielsku.` },
             oncePerScene: false,
             versions,
         });
@@ -155,6 +157,7 @@ export function miejscaDoNapisania(paczka) {
     for (const k of paczka?.cards ?? []) {
         if (String(k?.name ?? '').includes(DO_NAPISANIA)) gdzie.push(`${k?.id}: nazwa`);
         if (String(k?.opis ?? '').includes(DO_NAPISANIA)) gdzie.push(`${k?.id}: opis`);
+        if (`${k?.en?.name ?? ''}${k?.en?.opis ?? ''}`.includes(DO_NAPISANIA)) gdzie.push(`${k?.id}: angielski`);
     }
     return gdzie;
 }
@@ -178,9 +181,9 @@ export async function plikiPaczek(katalog = KATALOG_GRY()) {
         const numery = pliki.map((p) => Number(p.match(/^pakiet-(\d+)/)[1]));
         const wGrze = [];
         for (const plik of pliki) {
-            let packId = null;
-            try { packId = JSON.parse(await fs.readFile(path.join(dane, plik), 'utf8'))?.packId ?? null; } catch { /* nieczytelny = sam slug */ }
-            wGrze.push({ plik, packId: typeof packId === 'string' ? packId : null });
+            let packId = null, karty = [];
+            try { const p = JSON.parse(await fs.readFile(path.join(dane, plik), 'utf8')); packId = p?.packId ?? null; karty = (p?.cards ?? []).map((k) => ({ id: String(k?.id ?? ''), nazwa: String(k?.name ?? '') })); } catch { /* nieczytelny = sam slug */ }
+            wGrze.push({ plik, packId: typeof packId === 'string' ? packId : null, karty });
         }
         return { dane, pliki, wGrze, nastepny: (numery.length ? Math.max(...numery) : 0) + 1 };
     } catch {
@@ -207,6 +210,11 @@ export async function sprawdz(paczka, { katalog = KATALOG_GRY() } = {}) {
     // ⚠️ To jest POWÓD, nie uwaga: szkielet w grze to karty bez słów, czyli karty, których nie ma.
     if (puste.length) powody.push(`szkic jeszcze nie napisany — „${DO_NAPISANIA}” w: ${puste.join(', ')}`);
 
+    // Gra jest dwujęzyczna, a karta bez angielskiego zatrzymuje jej build (katalog przedmiotów GRV).
+    const bezEn = (Array.isArray(paczka?.cards) ? paczka.cards : []).filter((k) => !k?.en?.name?.trim?.() || !k?.en?.opis?.trim?.()).map((k) => k?.id);
+    if (bezEn.length) powody.push(`brakuje angielskiej nazwy albo opisu: ${bezEn.join(', ')}`);
+    if (Array.isArray(paczka?.cards)) for (const k of paczka.cards) if (!String(k?.opis ?? '').trim()) powody.push(`${k?.id}: brak opisu`);
+
     if (!powody.length) {
         const spiace = spioceEfekty(paczka);
         if (spiace.length) uwagi.push(`efekty, których gra jeszcze nie wykonuje: ${spiace.join(', ')}`);
@@ -220,6 +228,9 @@ export async function sprawdz(paczka, { katalog = KATALOG_GRY() } = {}) {
         const zajete = wGrze.filter((x) => (x.packId ? x.packId === paczka.packId : x.plik.includes(slug)));
         if (zajete.length) powody.push(`packId „${paczka.packId}” już leży w grze (${zajete.map((x) => x.plik).join(', ')})`);
     }
+    // Gra składa wszystkie paczki w jedną pulę i kartę o zajętym id pomija. Lepiej powiedzieć to tutaj.
+    const idWGrze = new Set(wGrze.flatMap((x) => x.karty.map((k) => k.id))), powtorki = (Array.isArray(paczka?.cards) ? paczka.cards : []).map((k) => k?.id).filter((x) => idWGrze.has(x));
+    if (powtorki.length) powody.push(`karty o tych id są już w grze: ${powtorki.join(', ')}`);
 
     return { powody, uwagi };
 }
@@ -229,12 +240,28 @@ export function nazwaPliku(nr, packId) {
     return `pakiet-${String(nr).padStart(2, '0')}-${slugPaczki(packId)}.json`;
 }
 
+/**
+ * Buduje grę od nowa, żeby przyjęta paczka naprawdę do niej weszła: gra czyta `src/dane` przy buildzie.
+ * Vite podmienia `dist` dopiero po udanym złożeniu, więc nieudany build zostawia grę taką, jaka była.
+ */
+export function zbudujGre(katalog = KATALOG_GRY(), limitMs = 240_000) {
+    const vite = path.join(katalog, 'node_modules', 'vite', 'bin', 'vite.js');
+    return new Promise((ok, zle) => {
+        execFile(process.execPath, [vite, 'build'], { cwd: katalog, timeout: limitMs, windowsHide: true, maxBuffer: 8 * 1024 * 1024 }, (e, out, err) => {
+            if (!e) { ok({ ogon: String(out).trim().split('\n').at(-1) }); return; }
+            const tekst = `${err}\n${out}`.replace(/\u001b\[[0-9;]*m/g, '').trim();
+            zle(blad(e.killed ? 'Build gry przekroczył limit czasu.' : /Cannot find module/.test(tekst) ? `Gra nie ma zainstalowanych paczek. Uruchom npm install w ${katalog}.` : `Build gry nie przeszedł: ${tekst.split('\n').find((l) => /error/i.test(l)) ?? tekst.slice(-300)}`, 500));
+        });
+    });
+}
+
 const blad = (msg, kod = 400) => Object.assign(new Error(msg), { kod });
 
 export function utworzPaczkeJoPuso({
     katalog = KATALOG_GRY(),
     plik = path.join(process.cwd(), '_OtakOs_Wymiar', 'jo-puso', 'wnioski.json'),
     teraz = () => Date.now(),
+    budujGre = zbudujGre,
 } = {}) {
     const PUSTE = () => ({ wersja: 1, wnioski: [] });
 
@@ -355,14 +382,19 @@ export function utworzPaczkeJoPuso({
                 ...(w.uwagi ?? []).map((u) => `⚠ ${u}`),
             ].filter(Boolean).join('\n'),
             akcje: [
-                { id: 'przyjmij', etykieta: '✓ Wpuść do gry', zdalnie: true, potwierdz: 'Paczka zostanie zapisana jako nowy plik w folderze gry One Jo-Puso. Commit zostaje Tobie.' },
+                { id: 'przyjmij', etykieta: '✓ Wpuść do gry', zdalnie: true, potwierdz: 'Paczka zostanie zapisana jako nowy plik w folderze gry One Jo-Puso. Gra zobaczy ją po przebudowaniu (Hub, Paczki One Jo-Puso, „Przebuduj grę”).' },
                 { id: 'odrzuc', etykieta: '✕ Odrzuć paczkę', zdalnie: true },
             ],
         })),
         decyduj: (id, akcja, o = {}) => decyduj(id, akcja, o),
     };
 
+    let budowa = null;
+    /** Jeden build naraz: drugi klik czeka na ten sam. */
+    const zbuduj = () => (budowa ??= budujGre(katalog).finally(() => { budowa = null; }));
+
     return {
+        zbuduj,
         szkic: (o = {}) => szkic({ ...o, katalog }),
         sprawdz: (p) => sprawdz(p, { katalog }),
         zasady: () => zasadyGry(katalog),
@@ -378,13 +410,14 @@ export function zamontujTrasyPaczki(app, P) {
     app.get('/api/jo-puso', async (_req, res) => {
         try {
             const z = await P.zasady();
-            const { pliki, nastepny } = await P.pliki();
-            res.json({ success: true, gra: P.katalog(), zasady: z.odmowa ? null : { efektow: Object.keys(z.zasady.EFEKTY).length, kartWPaczce: z.zasady.KART_W_PACZCE }, odmowa: z.odmowa ?? null, pliki, nastepny, wnioski: await P.lista() });
+            const { pliki, wGrze, nastepny } = await P.pliki();
+            res.json({ success: true, gra: P.katalog(), zasady: z.odmowa ? null : { efektow: Object.keys(z.zasady.EFEKTY).length, kartWPaczce: z.zasady.KART_W_PACZCE, maksKart: z.zasady.WIDELKI_PAKIETU.kart[1], maksSila: z.zasady.WIDELKI_PAKIETU.power[1], rodzaje: z.zasady.RODZAJE, rzadkosci: z.zasady.RZADKOSCI.map((id) => ({ id, nazwa: z.zasady.ODBICIA?.[id]?.nazwa ?? id, szansa: z.zasady.ODBICIA?.[id]?.szansa ?? null })), efekty: Object.entries(z.zasady.EFEKTY).map(([kod, e]) => ({ kod, opis: e.opis, gdzie: e.gdzie, dziala: !!e.dziala })) }, odmowa: z.odmowa ?? null, pliki, paczki: wGrze, nastepny, wnioski: await P.lista() });
         } catch (e) { nieudane(res, e); }
     });
     app.post('/api/jo-puso/szkic', async (req, res) => { try { res.json({ success: true, ...(await P.szkic(req.body ?? {})) }); } catch (e) { nieudane(res, e); } });
     app.post('/api/jo-puso/sprawdz', async (req, res) => { try { res.json({ success: true, ...(await P.sprawdz(req.body?.paczka ?? req.body)) }); } catch (e) { nieudane(res, e); } });
     app.post('/api/jo-puso/zloz', async (req, res) => { try { res.json({ success: true, wniosek: await P.zloz(req.body?.paczka ?? req.body, { kto: req.body?.kto }) }); } catch (e) { nieudane(res, e); } });
+    app.post('/api/jo-puso/zbuduj', async (_req, res) => { try { res.json({ success: true, ...(await P.zbuduj()) }); } catch (e) { nieudane(res, e); } });
     app.get('/api/jo-puso/wniosek/:id', async (req, res) => { try { res.json({ success: true, wniosek: await P.wniosek(req.params.id) }); } catch (e) { nieudane(res, e); } });
     app.post('/api/jo-puso/wniosek/:id/:akcja', async (req, res) => { try { res.json({ success: true, ...(await P.decyduj(req.params.id, req.params.akcja, { powod: req.body?.powod })) }); } catch (e) { nieudane(res, e); } });
 }
