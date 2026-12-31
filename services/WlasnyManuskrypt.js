@@ -273,7 +273,11 @@ export function utworzManuskrypt(cfg) {
         await fs.mkdir(dir(z.id), { recursive: true });
         const t = path.join(dir(z.id), `zadanie.json.${process.pid}.tmp`);
         await fs.writeFile(t, JSON.stringify(z, null, 1));
-        await fs.rename(t, path.join(dir(z.id), 'zadanie.json'));
+        // Windows: plik czytany w tej chwili przez Hub albo antywirus = EPERM; to chwila, nie awaria (31.12.2026 zabrała dwa filmy na starcie)
+        for (let i = 0; ; i++) {
+            try { await fs.rename(t, path.join(dir(z.id), 'zadanie.json')); return; }
+            catch (e) { if (!['EPERM', 'EBUSY', 'EACCES'].includes(e.code) || i >= 20) throw e; await new Promise((ok) => setTimeout(ok, 50 + i * 25)); }
+        }
     }
     const krok = (z, opis) => { z.kroki = [...(z.kroki ?? []), { kiedy: czas(), opis }].slice(-60); };
 
@@ -407,7 +411,36 @@ export function utworzManuskrypt(cfg) {
     }
     const systemRezysera = async (z) => MO.systemScenariusza({ jezyk: z.jezyk, sciaga: MO.sciagaZKarty(await cfg.kartaRezysera?.().catch(() => '')) });
 
+    /** 🌍 Druga wersja językowa: przekład narracji, a kadry, ruch kamery i muzyka z oryginału (bez FLUX i bez nowej kompozycji). */
+    async function wersjaJezykowa(id) {
+        const o = await opowiescDoZmiany(id);
+        if (o.wersjaZ) throw new Error('To już jest wersja językowa — zrób ją z oryginału.');
+        if (!o.sceny?.length) throw new Error('Najpierw potrzebny jest scenariusz oryginału.');
+        if (!cfg.rozpisz) throw new Error('Reżyser niedostępny w tej Katedrze.');
+        const jest = (await wersje()).find((z) => z.wersjaZ === o.id);
+        if (jest) return jest;
+        const z = { id: `mk-${crypto.randomBytes(4).toString('hex')}`, rodzaj: 'opowiesc', wersjaZ: o.id, stan: 'pisze', utworzono: czas(), plik: o.plik, esencja: o.esencja, zWpisu: o.zWpisu ?? null, tytul: o.tytul, tytulSuwerena: true, autor: o.autor, jezyk: o.jezyk === 'en' ? 'pl' : 'en', ile: o.ile,
+            bohater: o.bohater, aktor: o.aktor ?? null, sceny: [], kroki: [], lektor: o.lektor ?? null, podklad: o.muzyka?.plik ?? (o.podklad === 'joanna' ? null : o.podklad ?? null), glosnosc: o.glosnosc, napisy: o.napisy };
+        krok(z, `🌍 ${z.jezyk === 'en' ? 'angielska' : 'polska'} wersja filmu „${o.tytul}” — Reżyser przekłada narrację`);
+        pracuje.add(z.id); await zapisz(z); kolejka = kolejka.then(() => przeloz(z)).catch(() => {});
+        return z;
+    }
+    async function wersje() { const l = []; for (const d of await fs.readdir(KAT).catch(() => [])) if (ID.test(d)) { const z = await czytaj(d).catch(() => null); if (z?.wersjaZ) l.push(z); } return l; }
+    async function przeloz(z) {
+        try {
+            const o = await czytaj(z.wersjaZ).catch(() => { throw new Error('Oryginał tej wersji zniknął — nie ma czego przekładać.'); });
+            const w = await zapytajRezysera(MO.prosbaPrzekladu(o, z.jezyk), { z, system: MO.systemPrzekladu(z.jezyk), format: MO.schematPrzekladu(o.sceny.length), sprawdz: (d) => MO.sprawdzPrzeklad(d, o, z.jezyk) });
+            await fs.mkdir(path.join(dir(z.id), 'obrazy'), { recursive: true });
+            for (const s of o.sceny) if (s.obraz) await fs.copyFile(path.join(dir(o.id), 'obrazy', s.obraz.plik), path.join(dir(z.id), 'obrazy', s.obraz.plik));
+            Object.assign(z, { stan: 'sceny', powod: null, tytul: w.tytul, sceny: o.sceny.map(({ audio: _a, sekundy: _s, ...s }, i) => ({ ...s, ...w.sceny[i] })) });
+            krok(z, '🌍 przekład gotowy — przeczytaj go i przyjmij; kadry i muzyka są z oryginału');
+            nadaj(`🌍 „${z.tytul}”: przekład czeka na akceptację w Żywej Księdze.`);
+        } catch (e) { Object.assign(z, { stan: 'blad', powod: String(e?.message ?? e).slice(0, 500) }); krok(z, `⛔ ${z.powod}`); }
+        finally { pracuje.delete(z.id); await zapisz(z).catch(() => {}); }
+    }
+
     async function napisz(z) {
+        if (z.wersjaZ) return przeloz(z);
         try {
             const w = await zapytajRezysera(MO.prosbaScenariusza(z), { z, system: await systemRezysera(z), format: MO.schemat(z.ile), sprawdz: (d) => { const x = MO.sprawdzScenariusz(d, z); return { wynik: x.scenariusz, bledy: x.bledy, uwagi: x.uwagi }; } });
             Object.assign(z, { stan: 'sceny', powod: null, bohater: w.bohater, tytul: z.tytulSuwerena ? z.tytul : w.tytul, sceny: MO.przeplecRuchy(w.sceny).map((s) => ({ ...s, rozdzial: null, obraz: null })) });
@@ -450,6 +483,7 @@ export function utworzManuskrypt(cfg) {
     /** 🎲 Jedna scena od nowa (reszta zostaje). */
     async function losujScene(id, nr) {
         const z = await opowiescDoZmiany(id), n = Number(nr);
+        if (z.wersjaZ) throw new Error('To wersja językowa — scenę losuj w oryginale, tu popraw jej tekst.');
         if (!z.sceny.some((s) => s.nr === n)) throw Object.assign(new Error('Nie ma takiej sceny.'), { kod: 404 });
         Object.assign(z, { stan: 'pisze', powod: null }); krok(z, `🎲 scena ${n} od nowa`);
         pracuje.add(z.id); await zapisz(z);
@@ -796,7 +830,7 @@ export function utworzManuskrypt(cfg) {
         }
         return out.sort((a, b) => String(b.utworzono).localeCompare(String(a.utworzono)));
     }
-    const skrot = (z) => ({ id: z.id, stan: z.stan, tytul: z.tytul, autor: z.autor, rodzaj: z.rodzaj, plik: z.plik, zWpisu: z.zWpisu ?? null, scen: z.sceny?.length ?? 0, utworzono: z.utworzono, powod: z.powod ?? null,
+    const skrot = (z) => ({ id: z.id, jezyk: z.jezyk, wersjaZ: z.wersjaZ ?? null, stan: z.stan, tytul: z.tytul, autor: z.autor, rodzaj: z.rodzaj, plik: z.plik, zWpisu: z.zWpisu ?? null, scen: z.sceny?.length ?? 0, utworzono: z.utworzono, powod: z.powod ?? null,
         krok: z.kroki?.at(-1)?.opis ?? null, youtube: z.youtube ?? null, wypozyczalnia: z.wypozyczalnia ?? null });
     /** Widok dla Huba: bez bloków źródła (duże), sceny z adresami obrazów. */
     async function widok(id) {
@@ -843,7 +877,7 @@ export function utworzManuskrypt(cfg) {
         return { usuniety: z.id };
     }
 
-    return { probaGlosu, nowaOpowiesc, napiszOdNowa, ustawScenariusz, losujScene, nowy, przepodziel, ilustracjaSceny, produkuj, lista, widok, czytaj, plik, plikZAdresu, plikWideo, plikAudiobooka, doYouTube, doWypozyczalni, usun };
+    return { probaGlosu, nowaOpowiesc, wersjaJezykowa, napiszOdNowa, ustawScenariusz, losujScene, nowy, przepodziel, ilustracjaSceny, produkuj, lista, widok, czytaj, plik, plikZAdresu, plikWideo, plikAudiobooka, doYouTube, doWypozyczalni, usun };
 }
 
 /** Trasy (Straż `/api/manuskrypt`: tylko maszyna). */
@@ -855,6 +889,7 @@ export function zamontujTrasyManuskryptu(app, M) {
     app.put('/api/manuskrypt/:id/scenariusz', (req, res) => odp(res, M.ustawScenariusz(req.params.id, req.body ?? {}).then((z) => M.widok(z.id)).then((zadanie) => ({ zadanie }))));
     app.post('/api/manuskrypt/:id/proba-glosu', (req, res) => M.probaGlosu(req.params.id, req.body ?? {}).then((g) => res.type(g.ext === 'mp3' ? 'audio/mpeg' : 'audio/wav').send(g.audio)).catch((e) => res.status(400).json({ success: false, message: e.message })));
     app.post('/api/manuskrypt/:id/napisz', (req, res) => odp(res, M.napiszOdNowa(req.params.id, req.body ?? {}).then((z) => M.widok(z.id)).then((zadanie) => ({ zadanie }))));
+    app.post('/api/manuskrypt/:id/wersja', (req, res) => odp(res, M.wersjaJezykowa(req.params.id).then((z) => M.widok(z.id)).then((zadanie) => ({ zadanie }))));
     app.post('/api/manuskrypt/:id/scena/:nr/losuj', (req, res) => odp(res, M.losujScene(req.params.id, req.params.nr).then((z) => M.widok(z.id)).then((zadanie) => ({ zadanie }))));
     app.get('/api/manuskrypt/:id', (req, res) => odp(res, M.widok(req.params.id).then((zadanie) => ({ zadanie }))));
     app.post('/api/manuskrypt/:id/podziel', (req, res) => odp(res, M.przepodziel(req.params.id, req.body ?? {}).then((z) => M.widok(z.id)).then((zadanie) => ({ zadanie }))));

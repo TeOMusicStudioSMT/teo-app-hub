@@ -49,6 +49,22 @@ export function prosbaSceny({ z, nr }) {
     return `The film "${z.tytul}", main character: ${z.bohater}\nEssence:\n${z.esencja}\n\nAll scenes:\n${inne}\n\nWrite a NEW version of scene ${nr} only: it must connect scene ${nr - 1 || 'the opening'} with what follows, with a different idea for the picture than now. Narration language: ${z.jezyk === 'en' ? 'English' : 'Polish'}.`;
 }
 
+/** 🌍 Druga wersja językowa filmu: tłumaczymy tylko to, co słychać i widać w napisach — kadry, ruch i muzyka zostają. */
+export const schematPrzekladu = (ile) => ({ type: 'object', required: ['tytul', 'sceny'], properties: { tytul: { type: 'string' }, sceny: { type: 'array', minItems: ile, maxItems: ile, items: { type: 'object', required: ['tytul', 'narracja'], properties: { tytul: { type: 'string' }, narracja: { type: 'string' } } } } } });
+export const systemPrzekladu = (jezyk) => `You translate the narration of a short film into natural spoken ${jezyk === 'en' ? 'English' : 'Polish'} that a narrator reads aloud. Keep the meaning, the rhythm and the punch line of every scene; idioms become idioms, not word-for-word copies. Keep each scene about as long as the original. Add nothing, drop nothing, keep the order and number of scenes. No symbols, no notes. Answer with JSON only.`;
+export const prosbaPrzekladu = (o, jezyk) => `Translate into ${jezyk === 'en' ? 'English' : 'Polish'}: the film title, and for each of the ${o.sceny.length} scenes its "tytul" (short heading) and "narracja" (what the narrator says).\n\n${JSON.stringify({ tytul: o.tytul, sceny: o.sceny.map((s) => ({ tytul: s.naglowek, narracja: s.tekst })) }, null, 1)}`;
+export function sprawdzPrzeklad(d, oryginal, jezyk) {
+    const sceny = (Array.isArray(d?.sceny) ? d.sceny : []).map(oczyscScene).map(({ naglowek, tekst }) => ({ naglowek, tekst })), tytul = krotko(d?.tytul, 120), b = [];
+    if (!tytul) b.push('brak tytułu');
+    if (sceny.length !== oryginal.sceny.length) b.push(`scen jest ${sceny.length}, ma być ${oryginal.sceny.length}`);
+    sceny.slice(0, oryginal.sceny.length).forEach((s, i) => {
+        const n = slowa(s.tekst).length, m = slowa(oryginal.sceny[i].tekst).length;
+        if (n < m * 0.6 || n > m * 1.9 + 4) b.push(`scena ${i + 1}: przekład ma ${n} słów, oryginał ${m} — nic nie dodawaj i nie pomijaj`);
+        if (n >= 6 && poPolsku(s.tekst) !== (jezyk !== 'en')) b.push(`scena ${i + 1}: zły język (ma być ${jezyk === 'en' ? 'English' : 'polski'})`);
+    });
+    return { wynik: { tytul, sceny }, bledy: b };
+}
+
 const POLSKIE = /[ąćęłńóśźż]/i, POLSKIE_SLOWA = /(^|\s)(się|jest|nie|oraz|który|która|przez|jego|światło|na|w|z|i)(?=\s)/gi, ANGIELSKIE_SLOWA = /(^|\s)(the|and|of|with|is|a|in|his|her|to)(?=\s)/gi;
 const ile_ = (t, r) => (String(t).match(r) ?? []).length;
 const poPolsku = (t) => ile_(t, POLSKIE_SLOWA) + (POLSKIE.test(t) ? 2 : 0) > ile_(t, ANGIELSKIE_SLOWA);

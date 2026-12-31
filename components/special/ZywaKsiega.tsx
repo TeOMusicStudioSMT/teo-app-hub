@@ -16,7 +16,7 @@ const MOST = 'http://127.0.0.1:3001';
 interface Kreska { kolor: string; grubosc: number; punkty: [number, number][] }
 interface Rysunek { id: string; kto: string; tytul: string | null; kiedy: string; klatki: Kreska[][] }
 interface Dodatek { rodzaj: 'slowo' | 'ilustracja'; kto: string; stan: 'czeka' | 'robi' | 'gotowe' | 'blad'; tekst?: string | null; plik?: string | null; powod?: string | null; model?: string | null; styl?: { id: string; nazwa: string } | null }
-interface Film { id: string; plik: string; okladka?: string | null; tytul: string; sekundy: number | null }
+interface Film { id: string; plik: string; okladka?: string | null; tytul: string; sekundy: number | null; jezyk?: 'pl' | 'en'; wersje?: Record<string, Film> }
 interface Wpis { filmy?: Film[]; id: string; kiedy: string; tekst: string; publiczny: boolean; zdjecie?: { plik: string; kiedy: string } | null; nagranie: { plik: string; kiedy: string; sekundy: number | null } | null; rysunki: Rysunek[]; stado: Dodatek[] }
 
 const KTO: Record<string, string> = { kronikarz: '📜 Kronikarz', paleta: '🎨 Paleta', suweren: '👑 Suweren' };
@@ -280,6 +280,13 @@ function KartaWpisu({ w, odswiez, ustawBlad, naOpowiesc }: { w: Wpis; odswiez: (
         try { naOpowiesc((await zMostu<{ zadanie: { id: string } }>('/api/manuskrypt/opowiesc', { method: 'POST', body: JSON.stringify({ tekst: w.tekst, zWpisu: w.id, jezyk }) })).zadanie.id); }
         catch (e) { ustawBlad((e as Error).message); } finally { setOpowiada(false); }
     };
+    const [jezykFilmu, setJezykFilmu] = useState<Record<string, string>>({});
+    /** 🌍 Druga wersja językowa przypiętego filmu: przekład czeka na ✓ w zakładce Manuskryptu. */
+    const wersja = async (mk: string) => {
+        setOpowiada(true);
+        try { naOpowiesc((await zMostu<{ zadanie: { id: string } }>(`/api/manuskrypt/${mk}/wersja`, { method: 'POST', body: '{}' })).zadanie.id); }
+        catch (e) { ustawBlad((e as Error).message); } finally { setOpowiada(false); }
+    };
     const [rysuje, setRysuje] = useState(false);
     const [dogrywa, setDogrywa] = useState(false);
     const [wysyla, setWysyla] = useState(false);
@@ -312,11 +319,16 @@ function KartaWpisu({ w, odswiez, ustawBlad, naOpowiesc }: { w: Wpis; odswiez: (
                 </div>}
                 <div className="clear-both" />
                 {w.nagranie && <video src={plikUrl(w, w.nagranie.plik)} controls className="mt-3 max-h-80 w-full rounded-lg border-2 border-[#5c3a21] bg-black" />}
-                {!!w.filmy?.length && <div className={`mt-3 grid gap-3 ${w.filmy.length > 1 ? 'sm:grid-cols-2' : ''}`}>{w.filmy.map((f) => (
-                    <figure key={f.id} className="overflow-hidden rounded-lg border-2 border-[#5c3a21] bg-black">
-                        <video src={plikUrl(w, f.plik)} poster={f.okladka ? plikUrl(w, f.okladka) : undefined} controls preload="metadata" className="aspect-video w-full" />
-                        <figcaption className="flex items-center gap-2 bg-[#2a1a0e] px-2 py-1 text-xs text-amber-200">🎬 {f.tytul}<button onClick={() => { if (confirm(`Odpiąć „${f.tytul}” od wpisu? Film zostanie w Montażowni.`)) void akcja(() => zMostu(`/api/zywa-ksiega/${w.id}/film/${f.id}`, { method: 'DELETE' })); }} className="ml-auto underline">odepnij</button></figcaption>
-                    </figure>))}</div>}
+                {!!w.filmy?.length && <div className={`mt-3 grid gap-3 ${w.filmy.length > 1 ? 'sm:grid-cols-2' : ''}`}>{w.filmy.map((f) => {
+                    const j = jezykFilmu[f.id] ?? f.jezyk ?? 'pl', v = f.wersje?.[j] ?? f, inny = f.jezyk === 'en' ? 'pl' : 'en';
+                    return <figure key={f.id} className="overflow-hidden rounded-lg border-2 border-[#5c3a21] bg-black">
+                        <video key={v.id} src={plikUrl(w, v.plik)} poster={v.okladka ? plikUrl(w, v.okladka) : undefined} controls preload="metadata" className="aspect-video w-full" />
+                        <figcaption className="flex flex-wrap items-center gap-2 bg-[#2a1a0e] px-2 py-1 text-xs text-amber-200">🎬 {v.tytul}
+                            {f.wersje?.[inny]
+                                ? <button onClick={() => setJezykFilmu((x) => ({ ...x, [f.id]: v === f ? inny : f.jezyk ?? 'pl' }))} title="Goście stron dostają wersję w swoim języku sami" className="underline">{v === f ? inny.toUpperCase() : (f.jezyk ?? 'pl').toUpperCase()} ⇄</button>
+                                : <button disabled={opowiada} onClick={() => void wersja(f.id)} title="Przekład narracji do Twojej akceptacji; kadry i muzyka zostają" className="underline disabled:opacity-50">🌍 zrób wersję {inny.toUpperCase()}</button>}
+                            <button onClick={() => { if (confirm(`Odpiąć „${v.tytul}” od wpisu?${v === f && f.wersje?.[inny] ? ' Razem z drugą wersją językową.' : ''} Film zostanie w Montażowni.`)) void akcja(() => zMostu(`/api/zywa-ksiega/${w.id}/film/${v.id}`, { method: 'DELETE' })); }} className="ml-auto underline">odepnij</button></figcaption>
+                    </figure>; })}</div>}
                 <div className="mt-3 grid gap-3 sm:grid-cols-2">
                     <div className="rounded-lg border border-[#c4a168] bg-[#efdcb4] p-3 text-sm">
                         <div className="mb-1 text-[11px] font-bold text-[#7a5230]">{KTO.kronikarz} odpowiada</div>

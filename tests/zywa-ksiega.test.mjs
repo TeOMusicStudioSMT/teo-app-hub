@@ -132,6 +132,22 @@ test('✎ poprawka wpisu: same akapity zostawiają przekład, inne słowa zlecaj
     assert.deepEqual([a.wolania.chat.length, a.wolania.rysuj.length, a.wolania.przeklad.length], [przed[0], przed[1], przed[2] + 1]); assert.equal((await K.ustaw(w.id, { publiczny: false })).publiczny, false);
 });
 
+test('🌍 wersja EN siedzi w oryginale: świat dostaje ją w `wersje`, kolejność przypinania obojętna, ponowne przypięcie jej nie gubi, odpięcie sprząta pliki', async () => {
+    const kat = fs.mkdtempSync(path.join(os.tmpdir(), 'ksiega-wersje-')), zr = path.join(kat, 'z.mp4'); fs.writeFileSync(zr, 'F');
+    const F = { 'mk-aaaaaaaa': { tytul: 'Pauza', jezyk: 'pl' }, 'mk-bbbbbbbb': { tytul: 'The Pause', jezyk: 'en', wersjaZ: 'mk-aaaaaaaa' } };
+    const K = utworzZywaKsiege({ ...atrapy(kat).cfg, film: async (mk) => ({ sciezka: zr, sekundy: 9, ...F[mk] }) });
+    for (const kolejnosc of [['mk-aaaaaaaa', 'mk-bbbbbbbb', 'mk-aaaaaaaa'], ['mk-bbbbbbbb', 'mk-aaaaaaaa']]) {
+        const w = await K.dodaj({ tekst: 'Wpis z filmem.' });
+        for (const mk of kolejnosc) await K.przypnijFilm(w.id, { manuskrypt: mk });
+        const [f, ...reszta] = (await K.publiczne()).find((x) => x.id === w.id).filmy;
+        assert.equal(reszta.length, 0); assert.equal(f.tytul, 'Pauza'); assert.equal(f.wersje.en.tytul, 'The Pause'); assert.match(f.wersje.en.url, /film-bbbbbbbb\.mp4/);
+        assert.ok(fs.existsSync(await K.plikPubliczny(w.id, 'film-bbbbbbbb.mp4')));
+        await K.odepnijFilm(w.id, 'mk-bbbbbbbb'); assert.deepEqual((await K.publiczne()).find((x) => x.id === w.id).filmy[0].wersje, {}); await assert.rejects(K.plik(w.id, 'film-bbbbbbbb.mp4'));
+        await K.przypnijFilm(w.id, { manuskrypt: 'mk-bbbbbbbb' }); const p = await K.plik(w.id, 'film-bbbbbbbb.mp4');
+        await K.odepnijFilm(w.id, 'mk-aaaaaaaa'); assert.deepEqual((await K.czytaj(w.id)).filmy, []); assert.ok(!fs.existsSync(p));
+    }
+});
+
 test('📎 film Mini-Opowieści przypięty do wpisu: kopia, publicznie tylko z wpisu 🌍, odpięcie zostawia oryginał; Straż zna tylko taką nazwę', async () => {
     const kat = tmp(), zrodlo = path.join(kat, 'montaz.mp4'); fs.writeFileSync(zrodlo, 'FILM-1');
     const prawdziwy = path.join(kat, 'p.mp4'); execFileSync(ffmpegPath, ['-loglevel', 'error', '-f', 'lavfi', '-i', 'testsrc=s=160x90:d=3', '-pix_fmt', 'yuv420p', prawdziwy]);

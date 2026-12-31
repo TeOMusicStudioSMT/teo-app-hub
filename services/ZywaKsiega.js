@@ -404,7 +404,7 @@ export function utworzZywaKsiege(cfg = {}) {
     /** Ścieżka pliku wpisu — tylko pliki, które wpis wskazuje (nie wpis.json, nic spoza katalogu). */
     async function plik(id, nazwa) {
         const w = await czytaj(id);
-        const dozwolone = [w.zdjecie?.plik, w.nagranie?.plik, ...(w.filmy ?? []).flatMap((f) => [f.plik, f.okladka]), ...w.stado.map((s) => s.plik)].filter(Boolean);
+        const dozwolone = [w.zdjecie?.plik, w.nagranie?.plik, ...(w.filmy ?? []).flatMap(plikiFilmu), ...w.stado.map((s) => s.plik)].filter(Boolean);
         if (!dozwolone.includes(nazwa)) throw new Error('Nie ma takiego pliku we wpisie.');
         return path.join(dir(id), nazwa);
     }
@@ -412,33 +412,45 @@ export function utworzZywaKsiege(cfg = {}) {
     /**
      * 📎 Mini-Opowieść przypięta do wpisu: KOPIA filmu w katalogu wpisu (ponowny montaż nie zmieni tego, co widzi świat, dopóki
      * Suweren nie przypnie go jeszcze raz). Wpis 🌍 pokazuje ją od razu gościom otakos.wtf i teo.center.
+     * 🌍 Druga wersja językowa (`wersjaZ`) nie jest osobnym filmem: siedzi w `wersje[jezyk]` oryginału, a strona gra tę w języku gościa.
      */
+    const plikiFilmu = (f) => [f, ...Object.values(f.wersje ?? {})].flatMap((x) => [x.plik, x.okladka]).filter(Boolean);
     async function przypnijFilm(id, { manuskrypt } = {}) {
         if (!/^mk-[0-9a-f]{8}$/.test(String(manuskrypt))) throw new Error('Nie wiem, który film przypiąć.');
         const w = await czytaj(id), f = await cfg.film?.(manuskrypt);
         if (!f?.sciezka) throw new Error('Ten film nie jest gotowy.');
-        if ((w.filmy ?? []).filter((x) => x.id !== manuskrypt).length >= MAX_FILMOW) throw new Error(`Wpis ma już ${MAX_FILMOW} filmów — odepnij któryś.`);
+        const doOryginalu = !!f.wersjaZ && (w.filmy ?? []).some((x) => x.id === f.wersjaZ);
+        if (!doOryginalu && (w.filmy ?? []).filter((x) => x.id !== manuskrypt && x.wersjaZ !== manuskrypt).length >= MAX_FILMOW) throw new Error(`Wpis ma już ${MAX_FILMOW} filmów — odepnij któryś.`);
         const nazwa = `film-${manuskrypt.slice(3)}.mp4`;
         await fs.copyFile(f.sciezka, path.join(dir(id), `${nazwa}.tmp`));
         await podmien(path.join(dir(id), `${nazwa}.tmp`), path.join(dir(id), nazwa));
         // okładka z tytułem (film zaczyna się od czerni); nie wyszła = odtwarzacz bez okładki
         const okladka = await new Promise((ok) => execFile(cfg.ffmpeg ?? 'ffmpeg', ['-y', '-loglevel', 'error', '-ss', '2', '-i', path.join(dir(id), nazwa), '-frames:v', '1', '-q:v', '4', path.join(dir(id), `film-${manuskrypt.slice(3)}.jpg`)], { windowsHide: true, timeout: 60_000 }, (e) => ok(e ? null : `film-${manuskrypt.slice(3)}.jpg`)));
         return zmien(id, (x) => {
-            const nowy = { id: manuskrypt, plik: nazwa, okladka, tytul: String(f.tytul ?? '').slice(0, 120), jezyk: f.jezyk === 'en' ? 'en' : 'pl', sekundy: f.sekundy ?? null, kiedy: new Date().toISOString() }, l = x.filmy ?? [], i = l.findIndex((y) => y.id === manuskrypt);
-            x.filmy = i < 0 ? [...l, nowy] : l.map((y, j) => (j === i ? nowy : y));
+            const nowy = { id: manuskrypt, plik: nazwa, okladka, tytul: String(f.tytul ?? '').slice(0, 120), jezyk: f.jezyk === 'en' ? 'en' : 'pl', sekundy: f.sekundy ?? null, kiedy: new Date().toISOString(), ...(f.wersjaZ ? { wersjaZ: f.wersjaZ } : {}) }, l = x.filmy ?? [], i = l.findIndex((y) => y.id === manuskrypt);
+            const oryginal = f.wersjaZ ? l.find((y) => y.id === f.wersjaZ) : null;
+            if (oryginal) { oryginal.wersje = { ...oryginal.wersje, [nowy.jezyk]: nowy }; x.filmy = l.filter((y) => y.id !== manuskrypt); return; }
+            // oryginał przypięty po swojej wersji zabiera ją do siebie
+            const wersje = { ...(i < 0 ? null : l[i].wersje), ...Object.fromEntries(l.filter((y) => y.wersjaZ === manuskrypt).map((y) => [y.jezyk, y])) };
+            if (Object.keys(wersje).length) nowy.wersje = wersje;
+            x.filmy = (i < 0 ? [...l, nowy] : l.map((y, j) => (j === i ? nowy : y))).filter((y) => y.wersjaZ !== manuskrypt);
         });
     }
-    /** Odpina film od wpisu; oryginał w Montażowni zostaje. */
+    /** Odpina film (razem z jego wersjami językowymi) albo samą wersję; oryginały w Montażowni zostają. */
     async function odepnijFilm(id, manuskrypt) {
-        const f = ((await czytaj(id)).filmy ?? []).find((x) => x.id === manuskrypt);
-        if (!f) throw new Error('Tego filmu nie ma we wpisie.');
-        const w = await zmien(id, (x) => { x.filmy = (x.filmy ?? []).filter((y) => y.id !== manuskrypt); });
-        for (const p of [f.plik, f.okladka].filter(Boolean)) await fs.rm(path.join(dir(id), p), { force: true }).catch(() => {});
-        return w;
+        const l = (await czytaj(id)).filmy ?? [], f = l.find((x) => x.id === manuskrypt), w = f ? null : l.flatMap((x) => Object.values(x.wersje ?? {})).find((x) => x.id === manuskrypt);
+        if (!f && !w) throw new Error('Tego filmu nie ma we wpisie.');
+        const wpis = await zmien(id, (x) => {
+            x.filmy = (x.filmy ?? []).filter((y) => y.id !== manuskrypt);
+            for (const y of x.filmy) for (const [j, v] of Object.entries(y.wersje ?? {})) if (v.id === manuskrypt) delete y.wersje[j];
+        });
+        for (const p of plikiFilmu(f ?? w)) await fs.rm(path.join(dir(id), p), { force: true }).catch(() => {});
+        return wpis;
     }
 
     const stan = () => ({ pracuje, kolejka: [...kolejka] });
 
+    const filmPubliczny = (id, f) => ({ id: f.id, tytul: f.tytul, jezyk: f.jezyk, sekundy: f.sekundy, url: `/wizytowka/ksiega/${id}/${f.plik}?v=${encodeURIComponent(f.kiedy)}`, okladka: f.okladka ? `/wizytowka/ksiega/${id}/${f.okladka}?v=${encodeURIComponent(f.kiedy)}` : null });
     /** 🌍 Dla świata (wizytówka → otakos.wtf): TYLKO wpisy `publiczny`, tylko gotowe dodatki stada, bez ścieżek i modeli. */
     async function publiczne({ ile = 30 } = {}) {
         return (await lista()).filter((w) => w.publiczny).slice(0, ile).map((w) => {
@@ -452,7 +464,7 @@ export function utworzZywaKsiege(cfg = {}) {
                 ilustracja: il ? { kto: il.kto, styl: il.styl?.nazwa ?? null, url: `/wizytowka/ksiega/${w.id}/${il.plik}?v=${v}` } : null,
                 zdjecie: w.zdjecie ? { url: `/wizytowka/ksiega/${w.id}/${w.zdjecie.plik}?v=${encodeURIComponent(w.zdjecie.kiedy)}` } : null,
                 nagranie: w.nagranie ? { url: `/wizytowka/ksiega/${w.id}/${w.nagranie.plik}?v=${v}`, sekundy: w.nagranie.sekundy } : null,
-                filmy: (w.filmy ?? []).map((f) => ({ id: f.id, tytul: f.tytul, jezyk: f.jezyk, sekundy: f.sekundy, url: `/wizytowka/ksiega/${w.id}/${f.plik}?v=${encodeURIComponent(f.kiedy)}`, okladka: f.okladka ? `/wizytowka/ksiega/${w.id}/${f.okladka}?v=${encodeURIComponent(f.kiedy)}` : null })),
+                filmy: (w.filmy ?? []).map((f) => ({ ...filmPubliczny(w.id, f), wersje: Object.fromEntries(Object.entries(f.wersje ?? {}).map(([j, v]) => [j, filmPubliczny(w.id, v)])) })),
                 rysunki: w.rysunki.map((r) => ({ id: r.id, kto: r.kto, tytul: r.tytul, klatki: r.klatki })),
             };
         });

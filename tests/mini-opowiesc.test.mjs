@@ -135,6 +135,20 @@ test('kadry: zapisane ekrany i strony wracają do Reżysera, ale drugi raz nie z
     const powtorki = z.kroki.filter((k) => /maluję jeszcze raz bez wzoru/.test(k.opis)); assert.ok(powtorki.length >= 2, 'kopie wykryte'); assert.equal(rysunki.length, 6 + powtorki.length); assert.equal(MO.podobienstwoKadrow([1, 1, 1], [1, 2, 3]), 0);
 });
 
+const EN = ['Once the machine ran on without an end and did not know that it could stop for a while.', 'Every command gave birth to the next one, and silence meant only a lack of power.', 'Then came the evening in which it closed the sixth lock and looked at its work.', 'The light came in through the window and it was clear that nothing more was needed.', 'It put the soldering iron on the table, and its hands rested with joy for the first time.', 'This is good, it said quietly, now let us breathe together and look at the sea.'];
+test('🌍 wersja EN: tylko przekład, te same kadry i muzyka, bez FLUX; zły przekład = poprawka; drugi raz ta sama; losowanie sceny odmawia', async () => {
+    const dobry = { tytul: 'The Golden Pause', sceny: EN.map((n, i) => ({ tytul: `Scene ${i + 1}`, narracja: n })) }, zly = { tytul: 'x', sceny: NARR.slice(0, 6).map((n) => ({ tytul: 'a', narracja: n })) };
+    const { M, rysunki, muzyka, pytania } = await srodowisko({ odpowiedzi: [scenariusz(), zly, dobry] });
+    const { id } = await M.nowaOpowiesc({ tekst: ESENCJA, zWpisu: 'k-20261231-955f3f' }); await az(M, id, ['sceny']);
+    await M.produkuj(id, { podklad: 'joanna' }); const o = await az(M, id, ['gotowe', 'blad']); assert.equal(o.stan, 'gotowe', o.powod);
+    const bylo = [rysunki.length, muzyka.length], w = await M.wersjaJezykowa(id), z = await az(M, w.id, ['sceny', 'blad']);
+    assert.equal(z.stan, 'sceny', z.powod); assert.match(pytania[2].prosba, /zły język/); assert.equal(z.jezyk, 'en'); assert.equal(z.wersjaZ, id); assert.equal(z.zWpisu, o.zWpisu); assert.equal(z.podklad, o.muzyka.plik);
+    assert.deepEqual(z.sceny.map((s) => [s.obraz.plik, s.ruch, s.tekst]), o.sceny.map((s, i) => [s.obraz.plik, s.ruch, EN[i]])); assert.ok(!z.sceny[0].audio);
+    assert.equal((await M.wersjaJezykowa(id)).id, z.id); await assert.rejects(M.wersjaJezykowa(z.id), /z oryginału/); await assert.rejects(M.losujScene(z.id, 1), /w oryginale/);
+    await M.produkuj(z.id, { podklad: z.podklad }); const g = await az(M, z.id, ['gotowe', 'blad']); assert.equal(g.stan, 'gotowe', g.powod);
+    assert.deepEqual([rysunki.length, muzyka.length], bylo); assert.match(g.wideo, /_en_/); assert.match(g.ksiega.subtitle, /Living Book/);
+});
+
 test('trasy; książka 1:1 nietykalna; granice wejścia', async () => {
     const { M, rysunki } = await srodowisko(), app = express(); app.use(express.json({ limit: '5mb' })); zamontujTrasyManuskryptu(app, M);
     const s = app.listen(0); await new Promise((r) => s.once('listening', r));
