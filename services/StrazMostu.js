@@ -62,6 +62,7 @@ export const SCIEZKI_TYLKO_LOKALNE = [
     '/api/zebrra-taniec',   // 🩰 Taniec w Zebrra Sports: model, głos, nagranie, publikacja — tylko przy maszynie
     '/api/wieczor-tanca',   // 🌙 Wieczór Tańca: zakłada odcinki programów, skleja film, publikacja — tylko przy maszynie
     '/api/mame-leon',   // 🦎 Mame Leon Show: model, głos, nagranie, publikacja — tylko przy maszynie
+    '/api/live-animacja',   // 🎥✨ Live + Animacja: nagrania Suwerena i składanie filmu — tylko przy maszynie
     '/api/zywa-ksiega',   // 📖 Żywa Księga: wpisy Suwerena, nagranie twarzy, stado (model, FLUX) — tylko przy maszynie (publiczny odczyt = wizytówka, krok 3)
     '/api/grv/wlasnosc',     // 🌀 Księga własności przedmiotów (portale między grami) — tylko przy maszynie
     '/api/grv/ladownia',   // 💰 Ładownia, wraki i Pula Skarbów: ruch prawdziwych GRV — tylko przy maszynie

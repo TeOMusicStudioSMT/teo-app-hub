@@ -150,6 +150,7 @@ import * as Tlumacz        from './services/Tlumacz.js';
 import * as Glowny         from './services/Glowny.js';
 import { utworzArgoBoba }   from './services/ArgoBob.js';
 import { utworzZywaKsiege, zamontujTrasyZywejKsiegi } from './services/ZywaKsiega.js';
+import { utworzLiveAnimacje, zamontujTrasyLive } from './services/LiveAnimacja.js';
 import { utworzStalaObsada, zamontujTrasyStalejObsady } from './services/StalaObsada.js';
 import { utworzLicznikWejsc, zamontujTrasyLicznika } from './services/LicznikWejsc.js';
 import { wczytajStyle } from './services/StylePalety.js';
@@ -16844,6 +16845,9 @@ const ZywaKsiega = utworzZywaKsiege({
 });
 ZywaKsiega.sprzatnijDuchy().catch((e) => console.warn('[Żywa Księga] duchy:', e.message));
 zamontujTrasyZywejKsiegi(app, ZywaKsiega, { raw: express.raw, dostep: async (req, res) => (await dostepStada(req, res)) !== null });   // 📱 StoL z tokenem parowania
+// 🎥✨ Live + Animacja (TeO Story, Etap B): nagranie z telefonu + przezroczysta warstwa z edytora → film
+const LiveAnimacja = utworzLiveAnimacje({ katalog: path.join(ANTIGRAVITY_DIR, 'live-animacja'), produkcje: path.join(ANTIGRAVITY_DIR, 'produkcje'), ffmpeg: ffmpegPath, ffprobe: ffprobePath, szyna: Szyna });
+zamontujTrasyLive(app, LiveAnimacja, { raw: express.raw });
 // 🎭 Stała Obsada Katedry: aktor z jednego obrazu → karta 6 ujęć (FLUX z wzorem) → ✓ → wzory każdego kadru z nim
 const StalaObsada = utworzStalaObsada({
     katalog: path.join(ANTIGRAVITY_DIR, 'stala-obsada'),
