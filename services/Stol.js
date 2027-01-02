@@ -42,7 +42,7 @@ let cfg = {
 };
 export function skonfiguruj(o) { cfg = { ...cfg, ...o }; }
 
-export const ZRODLA = { 'podcast-twin': '🎙️ Podcast Twin', koom: '📖 Księga KOOM', plik: '📄 Plik', telefon: '📱 Telefon', hub: '🏛️ Katedra', assety3d: '🗿 Assety 3D' };
+export const ZRODLA = { 'podcast-twin': '🎙️ Podcast Twin', koom: '📖 Księga KOOM', plik: '📄 Plik', telefon: '📱 Telefon', hub: '🏛️ Katedra', assety3d: '🗿 Assety 3D', maszyna: '🎰 Maszyna Wzorów' };
 const MAX_TRESCI = 20_000;
 const MAX_KART = 200;
 

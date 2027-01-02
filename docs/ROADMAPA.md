@@ -4,7 +4,7 @@ Kierunki zatwierdzone przez Suwerena, które mają już opis, ale jeszcze nie s�
 
 | Kierunek | Opis | Następny krok |
 |---|---|---|
-| 📎 **Twór Stada (Asset GRV)** | [twor-stada-asset-grv.md](designs/twor-stada-asset-grv.md) | Odcisk i artefakt są w kodzie (metryka, nazwa, obraz, ✓ w Izbie zgód, księga); dalej odsprzedaż z 10% tantiem |
+| 📎 **Twór Stada (Asset GRV)** | [twor-stada-asset-grv.md](designs/twor-stada-asset-grv.md) | Odcisk i artefakt są w kodzie (metryka, nazwa, obraz, ✓ w Izbie zgód, księga); Maszyna Wzorów gra z niego muzykę i wydaje pomysły na Stół; dalej odsprzedaż z 10% tantiem |
 | 🥕 **Fizyczne Bliźniaki (PEIE)** | [fizyczne-blizniaki-peie.md](designs/fizyczne-blizniaki-peie.md) | Karta nadwyżki u siebie, bez sieci; na start tylko „oddam” |
 
 ## Zwiad na później

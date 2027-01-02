@@ -48,6 +48,8 @@ const NARZEDZIA: Narzedzie[] = [
     { id: 'teoquest', tytul: 'TeoQuest', url: `${MOST}/apki/teoquest/`, znak: '🌫️', kolor: '#dcb366', sprawdz: `${MOST}/apki/teoquest/` },
     // 📎 Złota Pauza — Robot z „Ostatniego spinacza” kontra Pętla Zadań (apka _OtakOs_Apki/zlota-pauza)
     { id: 'zlota-pauza', tytul: 'Złota Pauza', url: `${MOST}/apki/zlota-pauza/`, znak: '📎', kolor: '#f2b53c', sprawdz: `${MOST}/apki/zlota-pauza/` },
+    // 🎰 Maszyna Wzorów — bilet z partii Złotej Pauzy gra muzykę i wypluwa pomysły (apka _OtakOs_Apki/maszyna-wzorow)
+    { id: 'maszyna-wzorow', tytul: 'Maszyna Wzorów', url: `${MOST}/apki/maszyna-wzorow/`, znak: '🎰', kolor: '#46c9b0', sprawdz: `${MOST}/apki/maszyna-wzorow/` },
     // 💃🥊 Taneczne Starcie — bijatyka taneczna Mini-TeOgochi (apka _OtakOs_Apki/taneczne-starcie, ring: services/RingTaneczny.js)
     { id: 'starcie', tytul: 'Taneczne Starcie', url: `${MOST}/apki/taneczne-starcie/`, znak: '💃', kolor: '#db2777', sprawdz: `${MOST}/apki/taneczne-starcie/` },
     // 🦓🦁 Studio Zebrra Sports (dawniej Football) — ⚽ Gol Dnia i 🩰 taniec (apka _OtakOs_Apki/studio-zebrra, most: services/GolDnia.js, services/ZebrraTaniec.js)

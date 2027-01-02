@@ -8,7 +8,7 @@
  *   ✓         Suwerena w 📥 Izbie zgód (źródło `twory`, też z telefonu) → wpis `narodziny` w podpisanej księdze `twory-grv.json`.
  *
  * Najwyżej 3 dziennie, jeden na odcisk, bez kosztu w GRV. Odrzucony odcisk nie wraca. Księga to łańcuch skrótów z podpisem ed25519,
- * jak `StatkiGrv.js`; przerobiony plik = odmowa. Sprzedaż (akt własności, 10% tantiem) to krok 3.
+ * jak `StatkiGrv.js`; przerobiony plik = odmowa. Twór przyjęty bez obrazu można domalować: wpis `obraz`, raz. Sprzedaż (akt własności, 10% tantiem) to krok 3.
  */
 import crypto from 'crypto';
 import fs from 'fs/promises';
@@ -85,7 +85,7 @@ export const trescWpisu = (w) => `otakos-twor\n${w.skrot}`;
 export function zlozTwory(wpisy) {
     const m = new Map(), odciski = new Set(); let poprzedni = null;
     wpisy.forEach((w, i) => {
-        const zle = (co) => blad(500, `Księga tworów jest niespójna we wpisie ${i + 1}: ${co}. Nic nie zmieniam.`); if (!w || w.lp !== i + 1 || w.poprzedni !== poprzedni || w.skrot !== skrotWpisu(w)) throw zle('łańcuch się nie zgadza'); if (w.rodzaj !== 'narodziny') throw zle('nieznany rodzaj wpisu'); if (!ID.test(w.id) || m.has(w.id) || odciski.has(w.dane?.odcisk?.skrot)) throw zle('twór urodzony drugi raz');
+        const zle = (co) => blad(500, `Księga tworów jest niespójna we wpisie ${i + 1}: ${co}. Nic nie zmieniam.`); if (!w || w.lp !== i + 1 || w.poprzedni !== poprzedni || w.skrot !== skrotWpisu(w)) throw zle('łańcuch się nie zgadza'); if (w.rodzaj === 'obraz') { const t = m.get(w.id); if (!t || t.obraz || !w.dane?.obraz?.sha256) throw zle('obraz bez tworu albo drugi raz'); t.obraz = w.dane.obraz; poprzedni = w.skrot; return; } if (w.rodzaj !== 'narodziny') throw zle('nieznany rodzaj wpisu'); if (!ID.test(w.id) || m.has(w.id) || odciski.has(w.dane?.odcisk?.skrot)) throw zle('twór urodzony drugi raz');
         odciski.add(w.dane.odcisk.skrot); m.set(w.id, { id: w.id, wlasciciel: w.wlasciciel, tworca: w.wlasciciel, tantiemy_procent: w.dane.tantiemy_procent, urodzony: w.czas, ...w.dane }); poprzedni = w.skrot;
     }); return m;
 }
@@ -110,6 +110,9 @@ export function utworzTwory(cfg) {
         catch (e) { p.uwagaObrazu = `Paleta nie namalowała obrazu: ${e.message}`.slice(0, 300); }
         p.prob = (p.prob ?? 0) + 1;
     }
+    async function dopisz(id, rodzaj, dane) { const k = await ksiega(), nick = await cfg.nick(); if (!nick) throw blad(409, 'Katedra nie ma nicku. Ustaw go w karcie Wystawy (🪪 Wizytówka), bo twór ma twórcę.'); const w = { lp: k.wpisy.length + 1, id, rodzaj, wlasciciel: nick, dane, czas: czas(), poprzedni: k.wpisy.at(-1)?.skrot ?? null }; w.skrot = skrotWpisu(w); w.podpis = await cfg.podpisz(trescWpisu(w)); const wpisy = [...k.wpisy, w]; zlozTwory(wpisy); await pisz(KSIEGA, { wpisy }); }
+    /** Twór przyjęty, zanim Paleta zdążyła: obraz dochodzi osobnym wpisem w księdze. */
+    const domaluj = (id) => poKolei(async () => { const p = await wez(id); if (p.stan !== 'przyjety' || p.obraz) throw blad(409, 'Ten twór nie czeka na obraz.'); if (pracuje.has(id)) return { twor: p }; pracuje.add(id); praca = praca.then(async () => { try { await maluj(p); if (p.obraz) await poKolei(() => dopisz(id, 'obraz', { obraz: p.obraz })); } catch (e) { Object.assign(p, { obraz: null, uwagaObrazu: e.message }); } finally { pracuje.delete(id); await pisz(plik(id), p).catch(() => {}); } }); return { twor: p }; });
     /** Jeden twór naraz, w tle. */
     function zlec(p, co) {
         pracuje.add(p.id); praca = praca.then(async () => { try { p.stan = 'robi'; p.powod = null; await pisz(plik(p.id), p); if (co === 'opis' || !p.opis) try { await opisz(p); } catch (e) { if (!p.opis) throw e; /* stara nazwa zostaje */ } if (co === 'obraz' || (co === 'calosc' && !p.obraz)) await maluj(p); p.stan = 'do_zgody'; } catch (e) { Object.assign(p, { stan: 'blad', powod: e.message }); } finally { pracuje.delete(p.id); await pisz(plik(p.id), p).catch(() => {}); } }); return p;
@@ -123,15 +126,15 @@ export function utworzTwory(cfg) {
     const ponow = (id, co = 'calosc') => poKolei(async () => { const p = await wez(id); if (!(p.stan === 'blad' || (co !== 'calosc' && p.stan === 'do_zgody'))) throw blad(409, 'Ten twór nie czeka na ponowienie.'); return { twor: { ...zlec(p, co) } }; });
     const decyduj = (id, akcja, { powod = null } = {}) => poKolei(async () => {
         const p = await wez(id); if (p.stan !== 'do_zgody') return { stan: p.stan, juz: true }; if (!['przyjmij', 'odrzuc'].includes(akcja)) throw blad(400, `Nieznana akcja „${akcja}”.`); const tak = akcja === 'przyjmij';
-        if (tak) { const k = await ksiega(), nick = await cfg.nick(); if (!nick) throw blad(409, 'Katedra nie ma nicku. Ustaw go w karcie Wystawy (🪪 Wizytówka), bo twór ma twórcę.'); if (!k.twory.has(id)) { const { pedzel: _p, rdzen: _r, ...m } = p.metryka, w = { lp: k.wpisy.length + 1, id, rodzaj: 'narodziny', wlasciciel: nick, dane: { ...p.opis, metryka: m, odcisk: p.odcisk, obraz: p.obraz, tantiemy_procent: TANTIEMY_PROCENT }, czas: czas(), poprzedni: k.wpisy.at(-1)?.skrot ?? null }; w.skrot = skrotWpisu(w); w.podpis = await cfg.podpisz(trescWpisu(w)); const wpisy = [...k.wpisy, w]; zlozTwory(wpisy); await pisz(KSIEGA, { wpisy }); } }
+        if (tak) { if (!(await ksiega()).twory.has(id)) { const { pedzel: _p, rdzen: _r, ...m } = p.metryka; await dopisz(id, 'narodziny', { ...p.opis, metryka: m, odcisk: p.odcisk, obraz: p.obraz, tantiemy_procent: TANTIEMY_PROCENT }); } }
         Object.assign(p, { stan: tak ? 'przyjety' : 'odrzucony', decyzja: { kiedy: czas(), powod: powod ? String(powod).slice(0, 500) : null } }); await pisz(plik(id), p);
         try { await cfg.jajo?.decyzja?.({ zrodlo: 'twory', obiekt: id, tytul: `Twór „${p.opis.nazwa.pl}”`, werdykt: tak ? 'zatwierdz' : 'odrzuc', opis: p.opis.historia.pl, ...(powod ? { uwagi: powod } : {}) }); if (tak) { for (const [a, xp] of Object.entries(XP)) if (a !== 'paleta' || p.obraz) await cfg.nagroda?.({ id: a, xp, klucz: `twor:${id}:${a}`, powod: `Twór Stada: ${p.opis.nazwa.pl}` }); await cfg.jajo?.wiesc?.({ tresc: `📎 Narodził się twór „${p.opis.nazwa.pl}” (${RZADKOSCI[p.metryka.rzadkosc].pl}).`, rodzaj: 'twory', skad: 'Twory Stada' }); } } catch { /* JaJo i XP są opcjonalne */ }
         return { stan: p.stan };
     });
     const obraz = (p) => (p.obraz ? path.join(OBRAZY, path.basename(p.obraz.plik)) : null), wzorPlik = (id) => { plik(id); return path.join(OBRAZY, `${id}.wzor.svg`); };
     const zrodloIzby = { id: 'twory', emoji: '📎', nazwa: 'Twory Stada', czekajace: async () => (await propozycje()).filter((p) => p.stan === 'do_zgody').map((p) => ({ id: p.id, kiedy: p.utworzono, tytul: `Twór „${p.opis.nazwa.pl}” (${RZADKOSCI[p.metryka.rzadkosc].pl})`, opis: [p.opis.historia.pl, `${p.metryka.przedmiot.pl}, ${p.metryka.tworzywo.pl}, skaza: ${p.metryka.skaza.pl}`, `z partii ${p.odcisk.kod}`, `po angielsku: ${p.opis.nazwa.en}`, p.uwagaObrazu].filter(Boolean).join(' · '), obrazy: [obraz(p)].filter((x) => x && fsSync.existsSync(x)), akcje: [{ id: 'przyjmij', etykieta: '✓ niech się narodzi', zdalnie: true }, { id: 'odrzuc', etykieta: '✕ odrzuć', zdalnie: true }, { id: 'nazwij', etykieta: '↻ nazwij od nowa' }, { id: 'maluj', etykieta: '↻ namaluj od nowa' }] })), decyduj: (id, akcja, o) => (['maluj', 'nazwij'].includes(akcja) ? ponow(id, akcja === 'maluj' ? 'obraz' : 'opis').then(({ twor }) => ({ stan: twor.stan })) : decyduj(id, akcja, o)) };
-    return { oddaj, ponow, decyduj, propozycje, zrodloIzby, dziennie: DZIENNIE,
-        async lista() { return [...(await ksiega()).twory.values()].reverse(); },
+    return { oddaj, ponow, domaluj, decyduj, propozycje, zrodloIzby, dziennie: DZIENNIE,
+        async lista() { const l = await propozycje(); return [...(await ksiega()).twory.values()].reverse().map((t) => ({ ...t, maluje: pracuje.has(t.id), uwagaObrazu: t.obraz ? null : l.find((p) => p.id === t.id)?.uwagaObrazu ?? null })); },
         async dzis() { return (await propozycje()).filter((p) => dzien(p.utworzono) === dzien(teraz())).length; },
         async pliki(id) { const p = await wez(id); return { obraz: obraz(p), wzor: wzorPlik(id) }; },
         async metrykaNarodzin(id) { const w = (await ksiega()).wpisy.find((x) => x.id === id); if (!w) throw blad(404, 'Tego tworu nie ma w księdze.'); const k = crypto.createPublicKey({ key: Buffer.from(await cfg.klucz(), 'base64'), format: 'der', type: 'spki' }); return { wpis: w, podpisZgodny: crypto.verify(null, Buffer.from(trescWpisu(w), 'utf8'), k, Buffer.from(w.podpis ?? '', 'base64')) }; },
@@ -143,5 +146,6 @@ export function zamontujTrasyTworow(app, T) {
     const plik = (co) => async (req, res) => { if (req.lokalny === false) return res.status(403).end(); try { const p = (await T.pliki(req.params.id))[co]; if (!p || !fsSync.existsSync(p)) return res.status(404).end(); if (co === 'wzor') res.type('image/svg+xml'); res.sendFile(path.resolve(p)); } catch (e) { res.status(e.status ?? 500).end(); } };
     app.get('/api/twory', odp(async () => ({ twory: await T.lista(), propozycje: (await T.propozycje()).filter((p) => p.stan !== 'przyjety'), dzis: await T.dzis(), dziennie: T.dziennie })));
     app.post('/api/twory/oddaj', odp(async (req) => T.oddaj(req.body ?? {}))); app.post('/api/twory/:id/ponow', odp((req) => T.ponow(req.params.id, ['obraz', 'opis'].includes(req.body?.co) ? req.body.co : 'calosc')));
+    app.post('/api/twory/:id/domaluj', odp((req) => T.domaluj(req.params.id)));
     app.get('/api/twory/:id/obraz', plik('obraz')); app.get('/api/twory/:id/wzor', plik('wzor')); app.get('/api/twory/:id/metryka', odp((req) => T.metrykaNarodzin(req.params.id)));
 }

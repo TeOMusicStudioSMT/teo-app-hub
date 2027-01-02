@@ -3,13 +3,14 @@
  * Warsztat (co Stado robi i co czeka na ✓), galeria narodzonych i oddanie partii zapisanej wcześniej do pliku.
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { otworzApke } from '../../lib/pierscien';
 
 const BRIDGE = 'http://127.0.0.1:3001';
 interface Dwa { pl: string; en: string }
 interface Metryka { przedmiot: Dwa; tworzywo: Dwa; skaza: Dwa; rozmiar: Dwa; rzadkosc: 'pospolity' | 'rzadki' | 'epicki' | 'legendarny'; cechy: { spokoj: number; spryt: number; hart: number } }
 interface Obraz { plik: string; sha256: string }
 interface Propozycja { id: string; stan: 'kolejka' | 'robi' | 'do_zgody' | 'blad' | 'odrzucony'; odcisk: { kod: string }; metryka: Metryka; opis: { nazwa: Dwa; historia: Dwa } | null; obraz: Obraz | null; uwagaObrazu: string | null; powod: string | null }
-interface Twor { id: string; tworca: string; urodzony: string; nazwa: Dwa; historia: Dwa; metryka: Metryka; odcisk: { kod: string }; obraz: Obraz | null }
+interface Twor { id: string; tworca: string; urodzony: string; nazwa: Dwa; historia: Dwa; metryka: Metryka; odcisk: { kod: string }; obraz: Obraz | null; maluje?: boolean; uwagaObrazu?: string | null }
 interface Stan { twory: Twor[]; propozycje: Propozycja[]; dzis: number; dziennie: number }
 
 const wolaj = async (sciezka: string, body?: unknown) => {
@@ -31,7 +32,7 @@ function Cechy({ m }: { m: Metryka }) {
 export default function TworyStada() {
     const [stan, setStan] = useState<Stan | null>(null), [info, setInfo] = useState(''), [praca, setPraca] = useState(''), plik = useRef<HTMLInputElement>(null);
     const wczytaj = useCallback(async () => { try { setStan(await wolaj('/api/twory')); } catch (e) { setInfo(e instanceof TypeError ? 'Most nie odpowiada.' : (e as Error).message); } }, []);
-    const wTrakcie = !!stan?.propozycje.some(pracuje);
+    const wTrakcie = !!stan?.propozycje.some(pracuje) || !!stan?.twory.some((t) => t.maluje);
     useEffect(() => { void wczytaj(); }, [wczytaj]);
     useEffect(() => { if (!wTrakcie) return; const i = setInterval(() => void wczytaj(), 5000); return () => clearInterval(i); }, [wTrakcie, wczytaj]);
     const rob = async (id: string, f: () => Promise<string>) => { setPraca(id); setInfo(''); try { setInfo(await f()); } catch (e) { setInfo((e as Error).message); } setPraca(''); await wczytaj(); };
@@ -82,6 +83,10 @@ export default function TworyStada() {
                         <div className="flex justify-between gap-2"><b className="text-white" translate="no">{t.nazwa.pl}</b><span className={`text-xs font-bold ${BARWA[t.metryka.rzadkosc]}`}>{t.metryka.rzadkosc}</span></div>
                         <p className="text-sm text-slate-200">{t.historia.pl}</p><Cechy m={t.metryka} />
                         <p className="text-xs text-slate-500">Partia {t.odcisk.kod}, twórca {t.tworca}, {new Date(t.urodzony).toLocaleDateString('pl-PL')}</p>
+                        {t.uwagaObrazu && !t.maluje && <p className="text-xs text-rose-300">Na razie widać sam wzór partii. {t.uwagaObrazu}</p>}
+                        <div className="flex flex-wrap gap-2">
+                            <button className={`${guzik} border-amber-400 bg-amber-400/15 text-amber-100`} onClick={() => otworzApke({ id: 'maszyna-wzorow', tytul: 'Maszyna Wzorów', url: `${BRIDGE}/apki/maszyna-wzorow/?bilet=${t.id}`, znak: '🎰', kolor: '#46c9b0' })}>🎰 Włóż do Maszyny</button>
+                            {!t.obraz && <button className={`${guzik} border-slate-500 text-slate-200`} disabled={!!praca || t.maluje} onClick={() => rob(t.id, async () => { await wolaj(`/api/twory/${t.id}/domaluj`, {}); return 'Paleta maluje. Jeśli ComfyUI śpi, najpierw wstanie.'; })}>{t.maluje ? 'Paleta maluje' : 'Namaluj obraz'}</button>}</div>
                     </article>))}</div>
             </section>
         </div>

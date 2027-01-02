@@ -122,6 +122,7 @@ import { utworzSklepStatkow, zamontujTrasySklepuStatkow } from './services/Sklep
 import { utworzStatki, zamontujTrasyStatkow } from './services/StatkiGrv.js';
 import { utworzOdciski, zamontujTrasyOdciskow } from './services/OdciskPartii.js';
 import { utworzTwory, zamontujTrasyTworow } from './services/TworyStada.js';
+import { utworzMaszyne, zamontujTrasyMaszyny } from './services/MaszynaWzorow.js';
 import { zamontujTrasyRingu } from './services/RingTaneczny.js';
 import { zamontujTrasyAreny } from './services/ArenaSieciowa.js';
 import { utworzBazylike } from './services/BazylikaDzwieku.js';
@@ -16583,14 +16584,18 @@ const TworyStada = utworzTwory({ katalog: path.join(ANTIGRAVITY_DIR, 'twory-stad
     model: (agent) => TrybKatedry.modelDla(ModeleAgentow.modelZPamieci(agent) || modelMechanika()),
     karta: async (agent) => (await Persony.karta(agent))?.tresc ?? null,
     rysuj: async ({ prompt, ziarno }) => {
-        const przed = await stanWideoZBudzeniem('Obraz Tworu Stada');
-        if (!przed.comfy) throw new Error(przed.braki.join(' | '));
+        // ComfyUI budzony przez most wstaje ~30–90 s: Paleta czeka do 3 min (pierwszy twór Suwerena został bez obrazu, bo nie czekała)
+        for (let proba = 0; ; proba++) { const przed = await stanWideoZBudzeniem('Obraz Tworu Stada'); if (przed.comfy) break; if (proba >= 18 || !/wstaje|startuje|budz/i.test(przed.braki.join(' '))) throw new Error(przed.braki.join(' | ')); await new Promise((r) => setTimeout(r, 10_000)); }
         await Karta.przedRenderem('obrazem Tworu Stada').catch(() => {});
         return Assety3D.kadrFilmu({ prompt, ziarno, szer: 1024, wys: 1024, prefiks: 'katedra/twory-stada/twor' });
     },
     nick: async () => (await Wizytowka.profil()).nick || null, klucz: async () => (await Wizytowka.klucz()).publiczny, podpisz: (t) => Wizytowka.podpiszTekst(t),
     nagroda: (o) => nagrodaZaPrace(o), jajo: { decyzja: (o) => Jajo.decyzja(o), wiesc: (o) => Jajo.wiesc(o) } });
 zamontujTrasyTworow(app, TworyStada); Izba.zarejestruj(TworyStada.zrodloIzby);
+// 🎰 Maszyna Wzorów (services/MaszynaWzorow.js, apka _OtakOs_Apki/maszyna-wzorow): bilet = odcisk partii, wajcha = muzyka z tarczy i wydruk do szuflady.
+zamontujTrasyMaszyny(app, utworzMaszyne({ katalog: path.join(ANTIGRAVITY_DIR, 'maszyna-wzorow'), twory: TworyStada, odciski: Odciski,
+    pisz: async ({ system, prompt, ksztalt }) => (await piszModelem(TrybKatedry.modelDla(ModeleAgentow.modelZPamieci('pionek') || modelMechanika()), system, prompt, { json: ksztalt })).tekst,
+    naStol: (k) => Stol.dodaj({ ...k, zrodlo: 'maszyna' }) }));
 // 🏝️ Wyspy Stada (services/WyspyStada.js): TeOgochi wymyślają Wyspę Dnia do TeoQuest, mapę układa kod, gra sama sprawdza, że da się ją przejść, ✓ w Izbie wynurza ją z mgły.
 const WyspyStada = utworzWyspyStada({ katalog: path.join(ANTIGRAVITY_DIR, 'wyspy-stada'), katalogGry: path.join(APKI_DIR, 'teoquest'),
     pisz: async ({ system, prompt, model, ksztalt }) => (await piszModelem(model, system, prompt, { json: ksztalt ?? true })).tekst,

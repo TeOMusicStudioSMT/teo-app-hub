@@ -68,3 +68,8 @@ test('trasy: oddanie, obraz, wzór i metryka; obcy i złe id odbijają się', as
         lokalny = false; assert.equal((await fetch(u)).status, 403); assert.equal((await fetch(`${u}/${id}/obraz`)).status, 403);
     } finally { srv.close(); }
 });
+test('przyjęty bez obrazu: domalowanie dochodzi drugim podpisanym wpisem, ale tylko raz', async () => {
+    const o = atrapaOdciskow(), s = await stado({ odciski: o, bezPedzla: true }); await s.T.oddaj({}); await s.T.cisza(); const [p] = await s.T.propozycje(); await assert.rejects(s.T.domaluj(p.id), /nie czeka/); await s.T.decyduj(p.id, 'przyjmij'); assert.match((await s.T.lista())[0].uwagaObrazu, /karta zajęta/);
+    await s.T.domaluj(p.id); await s.T.cisza(); assert.equal((await s.T.lista())[0].obraz, null, 'pędzel dalej padnięty: księga bez zmian');
+    const z = await stado({ kat: s.kat, odciski: o }); await z.T.domaluj(p.id); assert.equal((await z.T.lista())[0].maluje, true); await z.T.cisza(); const [t] = await z.T.lista(); assert.match(t.obraz.sha256, /^[0-9a-f]{64}$/); assert.equal(t.uwagaObrazu, null); await assert.rejects(z.T.domaluj(p.id), /nie czeka/); assert.equal((await z.T.metrykaNarodzin(p.id)).podpisZgodny, true);
+});
