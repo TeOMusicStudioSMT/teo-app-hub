@@ -82,6 +82,14 @@ test('modele nie wstały → błąd i wyłączenie usługi, którą włączyliś
     assert.deepEqual(a.wywolania, ['service start --staged --quiet', 'service stop --quiet']);
 });
 
+test('start zgłosił błąd, ale usługa wstała → utwór powstaje, a usługę i tak wyłączamy', async () => {
+    const { muz } = await katalogi();
+    const a = atrapa({ zyje: false, readiness: ['ready'] });
+    const m = utworzMuzykeFlash({ katalogMuzyki: muz, fetch: a.fetch, spij: async () => {}, uruchom: async (x) => { await a.uruchom(x); if (x[1] === 'start') throw new Error('could not reach the ACE Music service: timeout'); } });
+    await m.zrobUtwor({ opis: 'calm ambient pads, cathedral', tytul: 'Mimo błędu' });
+    assert.deepEqual(a.wywolania, ['service start --staged --quiet', 'service stop --quiet']);
+});
+
 test('🧟 usługa stoi w „failed” → most stawia ją od nowa i robi utwór', async () => {
     const { muz } = await katalogi();
     const a = atrapa({ zyje: true, readiness: ['failed', 'warming', 'ready'] });

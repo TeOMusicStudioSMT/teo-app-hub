@@ -79,7 +79,11 @@ export function utworzMuzykeFlash(cfg) {
     async function gotowa() {
         let i = await info();
         let wlaczona = false;
-        if (!i) { await uruchom(['service', 'start', '--staged', '--quiet']); wlaczona = true; i = await info(); }
+        if (!i) {
+            // „Nie doczekałem się” ze startu nie znaczy, że usługa nie wstała: 2027-01-02 zgłosiła błąd, wstała chwilę później i do południa nikt jej nie wyłączył.
+            try { await uruchom(['service', 'start', '--staged', '--quiet']); } catch (e) { i = await info(); if (!i) { await uruchom(['service', 'stop', '--quiet']).catch(() => {}); throw e; } }
+            wlaczona = true; i = await info();
+        }
         // 🧟 Usługa, której modele kiedyś nie wstały, stoi dalej i odpowiada „failed” na zawsze. Sama się nie podniesie, więc stawiamy ją od nowa
         //    (2026-12-27: trzy utwory krain przepadły na jednym takim trupie). Nieżywa nikomu nie służy, także gdy włączył ją Suweren.
         else if (i.readiness === 'failed') { await uruchom(['service', 'stop', '--quiet']).catch(() => {}); await uruchom(['service', 'start', '--staged', '--quiet']); wlaczona = true; i = await info(); }

@@ -6818,7 +6818,7 @@ let comfyStartuje = null;
 async function comfyZyje(ms = 1500) {
     try {
         const c = new AbortController(); const t = setTimeout(() => c.abort(), ms);
-        const r = await fetch(`${COMFY_BASE}/object_info`, { signal: c.signal });
+        const r = await fetch(`${COMFY_BASE}/system_stats`, { signal: c.signal });   // nie /object_info: ono przegląda całe wyjście ComfyUI (8,7 tys. plików)
         clearTimeout(t);
         return r.ok;
     } catch { return false; }
@@ -10423,6 +10423,8 @@ app.delete('/api/silniki-obrazu/:id', async (req, res) => {
 // muzyka) najpierw PROSI serwer głosu Katedry, VoiceStudio i Ollamę o oddanie karty (`przedRenderem`) — 2026-10-13
 // Chatterbox trzymał 3,3 GB i Wan liczył krok 43 min. Wyłącz: OTAKOS_GPU_ZWALNIAJ=0 (Ollamę: OTAKOS_GPU_ZWALNIAJ_OLLAMA=0).
 Karta.skonfiguruj({ ollamaBase: OLLAMA_BASE, nadaj: (z) => Szyna.nadaj(z), wlaczone: true });
+// 😴 ComfyUI po 5 min bez roboty oddaje kartę i RAM (OTAKOS_COMFY_BEZCZYNNOSC_S, 0 = nigdy).
+Karta.utworzUsypiaczRenderu({ comfyBase: COMFY_BASE, nadaj: (z) => Szyna.nadaj(z) }).startPetli();
 // 🧠 Pamięć Katedry (Hub, StoL, /stan) pokazuje też KARTĘ: kto ile trzyma i przycisk „zwolnij kartę”.
 StanKatedry.skonfiguruj({ karta: () => Karta.pamiecKarty() });
 
@@ -10461,20 +10463,25 @@ app.get('/api/karta/stan', async (_req, res) => {
 /**
  * Poproś o oddanie karty. Nikogo nie ubija — patrz RuchNaKarcie.js.
  * `co` (2026-10-13, 🧠 Pamięć Katedry): 'glos' = model serwera głosu Katedry (:5002) śpi, 'ollama' = keep_alive 0,
- * 'voicestudio' = modele VoiceStudio; bez `co` / 'wszystko' = wszyscy (jak przed renderem).
+ * 'voicestudio' = modele VoiceStudio, 'comfyui' = wagi ComfyUI (tylko gdy nic nie liczy); bez `co` / 'wszystko' = wszyscy (jak przed renderem).
  */
 app.post('/api/karta/zwolnij', async (req, res) => {
     try {
         const co = String(req.body?.co || 'wszystko');
         let r;
-        if (co === 'wszystko') r = await Karta.zrobMiejsceNaRender({ ollamaBase: OLLAMA_BASE, powod: 'prośba Suwerena' });
+        if (co === 'wszystko') {
+            const z = await Karta.oddajKarteZSpiacegoRenderu(COMFY_BASE);   // sam ComfyUI też, gdy nic nie liczy
+            r = await Karta.zrobMiejsceNaRender({ ollamaBase: OLLAMA_BASE, powod: 'prośba Suwerena' });
+            if (r.zwolniono) { r.zwolniono.zdjete.push(...z.zdjete); r.zwolniono.comfyui = z; }
+        }
         else {
             const przed = await Karta.stanKarty();
             const z = co === 'glos' ? await Karta.oddajKarteZKlonu('prośba Suwerena')
                 : co === 'ollama' ? await Karta.oddajKarteZMysli(OLLAMA_BASE)
                 : co === 'voicestudio' ? await Karta.oddajKarteZMowy()
+                : co === 'comfyui' ? await Karta.oddajKarteZSpiacegoRenderu(COMFY_BASE)
                 : null;
-            if (!z) return res.status(400).json({ success: false, message: `Nie znam „${co}” — glos, ollama, voicestudio albo wszystko.` });
+            if (!z) return res.status(400).json({ success: false, message: `Nie znam „${co}” — glos, ollama, voicestudio, comfyui albo wszystko.` });
             r = { przed, po: await Karta.stanKarty(), zwolniono: { zdjete: z.zdjete ?? [], [co]: z }, powod: z.powod ?? null };
         }
         const ile = (r.zwolniono?.zdjete ?? []).reduce((s, m) => s + (m.vramMiB || 0), 0);
@@ -15794,15 +15801,16 @@ app.post('/api/video/edit', async (req, res) => {
 
 // ── 🫀 PULS MASZYNY — żywe tętno sprzętu (skórka PULS w Orbicie) ─────────────
 // RAM/CPU z os, VRAM+temperatura z nvidia-smi (cichy brak gdy karta bez CUDA).
+let poprzedniCpu = null;
 app.get('/api/system/pulse', async (req, res) => {
     const totalMB = Math.round(os.totalmem() / 1048576);
     const freeMB  = Math.round(os.freemem() / 1048576);
     const cpus    = os.cpus();
-    // Chwilowe obciążenie CPU: średnia (busy/total) od startu — wystarcza do wizualizacji trendu
-    const cpuPct  = Math.round(cpus.reduce((acc, c) => {
-        const t = Object.values(c.times).reduce((a, b) => a + b, 0);
-        return acc + (1 - c.times.idle / t);
-    }, 0) / cpus.length * 100);
+    // Obciążenie CPU od poprzedniego pytania. Dawniej średnia od startu Windows: po pięciu dniach pracy pokazywała 8 % niezależnie od tego, co się działo.
+    const suma = cpus.reduce((a, c) => { const t = Object.values(c.times).reduce((x, y) => x + y, 0); return { t: a.t + t, i: a.i + c.times.idle }; }, { t: 0, i: 0 });
+    const baza = poprzedniCpu && suma.t > poprzedniCpu.t ? poprzedniCpu : { t: 0, i: 0 };
+    const cpuPct = Math.round((1 - (suma.i - baza.i) / (suma.t - baza.t)) * 100);
+    poprzedniCpu = suma;
 
     let gpu = null;
     try {
@@ -19573,7 +19581,7 @@ app.post('/api/mcp/execute', async (req, res) => {
                 } catch { return false; }
             };
             const [ollama, comfy] = await Promise.all([
-                zywy(`${OLLAMA_BASE}/api/ps`, 1500), zywy(`${COMFY_BASE}/object_info`, 2500),
+                zywy(`${OLLAMA_BASE}/api/ps`, 1500), zywy(`${COMFY_BASE}/system_stats`, 2500),
             ]);
             let modeleLlm = [];
             try {

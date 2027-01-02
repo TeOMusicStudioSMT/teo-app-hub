@@ -245,3 +245,15 @@ test('voice_server.py HTTP: POST /zwolnij bez modelu = zwolniono false z powodem
         assert.equal(bezCiala.ok, true);
     } finally { p.kill(); }
 });
+
+test('ComfyUI oddaje kartę raz, dopiero po ciszy i nigdy w trakcie liczenia', async () => {
+    let t = 0, kolejka = { queue_running: [1], queue_pending: [] }, historia = { a: {} }, prosby = 0, spi = false;
+    const u = Karta.utworzUsypiaczRenderu({ comfyBase: 'http://x', bezczynnoscMs: 300_000, osiadMs: 0, teraz: () => t, zwolnij: async () => { prosby++; return { zrobione: true }; }, pobierzJson: async (a) => { if (spi) throw new Error('śpi'); return a.includes('/queue') ? kolejka : historia; } });
+    const po = async (s) => { t += s * 1000; return (await u.krok()).stan; };
+    assert.equal(await po(0), 'liczy'); assert.equal(await po(900), 'liczy'); assert.equal(prosby, 0);
+    kolejka = { queue_running: [], queue_pending: [] }; assert.equal(await po(60), 'czeka'); assert.equal(await po(200), 'czeka');
+    assert.equal(await po(41), 'oddał', 'cisza liczona od ostatniej roboty'); assert.equal(prosby, 1);
+    assert.equal(await po(6000), 'oddane'); assert.equal(prosby, 1);
+    historia = { b: {} }; assert.equal(await po(60), 'czeka', 'nowe zlecenie przemknęło między pytaniami'); assert.equal(await po(301), 'oddał'); assert.equal(prosby, 2);
+    spi = true; assert.equal(await po(60), 'śpi');
+});

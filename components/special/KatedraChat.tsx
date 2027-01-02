@@ -1202,7 +1202,7 @@ ${String(d.tresc || '').slice(0, 4000)}
         if (/^\/zwolnij\s+kart/i.test(text)) {
             // 🎛️ Karta graficzna: prosimy serwer głosu, Ollamę i VoiceStudio o oddanie pamięci — nic się nie zamyka.
             setCurrentInput('');
-            const co = /g[lł]os/i.test(text) ? 'glos' : /ollam/i.test(text) ? 'ollama' : 'wszystko';
+            const co = /g[lł]os/i.test(text) ? 'glos' : /ollam/i.test(text) ? 'ollama' : /comfy/i.test(text) ? 'comfyui' : 'wszystko';
             const widgetId = addMessage({ sender: 'mechanik', content: `🎛️ ZWALNIAM KARTĘ (${co})...` });
             try {
                 const d = await (await fetch('http://127.0.0.1:3001/api/karta/zwolnij', {

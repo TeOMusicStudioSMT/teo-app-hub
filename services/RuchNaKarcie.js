@@ -299,6 +299,45 @@ export async function oddajKarteZRenderu(comfyBase) {
 }
 
 /**
+ * 😴 ComfyUI oddaje kartę, gdy od dłuższej chwili nic nie liczy.
+ *
+ * 2027-01-02 (Suweren: „czemu Katedra tak zamula”): po porannym rysowaniu Mini o 6:05 ComfyUI trzymał wagi do południa.
+ * Zmierzone przed i po jednym `/free`: karta 4504 → 1016 MiB zajęte, RAM 33,3 → 25,0 GB. Serwer głosu usypia się sam,
+ * Ollama po 5 min, a ComfyUI nikt nigdy nie prosił. Pytamy tylko lekkie `/queue` i numer ostatniego zlecenia; prosimy RAZ
+ * po każdej robocie, nigdy w trakcie. ⚠️ `torch_vram_total` z `/system_stats` kłamie (34 MB przy 3,4 GB na karcie),
+ * bo nowy ComfyUI rozdaje pamięć poza torchem, więc nie pytamy go, ile trzyma.
+ */
+export function utworzUsypiaczRenderu({ comfyBase, bezczynnoscMs = Number(process.env.OTAKOS_COMFY_BEZCZYNNOSC_S ?? 300) * 1000, pobierzJson = async (u) => { const r = await fetch(u, { signal: AbortSignal.timeout(5000) }); if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); }, osiadMs = 3000, teraz = () => Date.now(), zwolnij = () => oddajKarteZRenderu(comfyBase), nadaj = null } = {}) {
+    let ostatnie, odKiedy = null, oddane = false;
+    async function krok() {
+        if (!(bezczynnoscMs > 0)) return { stan: 'wyłączone' };
+        let kolejka, historia;
+        try { [kolejka, historia] = await Promise.all([pobierzJson(`${comfyBase}/queue`), pobierzJson(`${comfyBase}/history?max_items=1`)]); } catch { ostatnie = undefined; odKiedy = null; oddane = false; return { stan: 'śpi' }; }
+        const id = Object.keys(historia ?? {})[0] ?? null, pracuje = (kolejka.queue_running?.length ?? 0) + (kolejka.queue_pending?.length ?? 0) > 0;
+        if (pracuje || id !== ostatnie || odKiedy === null) { ostatnie = id; odKiedy = teraz(); oddane = false; return { stan: pracuje ? 'liczy' : 'czeka' }; }
+        if (oddane) return { stan: 'oddane' };
+        if (teraz() - odKiedy < bezczynnoscMs) return { stan: 'czeka' };
+        const przed = await stanKarty(), r = await zwolnij();
+        if (!r.zrobione) return { stan: 'odmowa', powod: r.powod };
+        oddane = true; await new Promise((ok) => setTimeout(ok, osiadMs));
+        const po = await stanKarty();
+        if (przed.znane && po.znane && przed.zajeteMiB - po.zajeteMiB > 300) { try { await nadaj?.({ agent: 'most', rodzaj: 'karta', tresc: `😴 ComfyUI nic nie liczył, więc oddał kartę: zajęte ${przed.zajeteMiB} → ${po.zajeteMiB} MiB.`, dane: { przed: przed.zajeteMiB, po: po.zajeteMiB } }); } catch { /* szyna nie jest powodem */ } }
+        return { stan: 'oddał', przed: przed.zajeteMiB, po: po.zajeteMiB };
+    }
+    return { krok, startPetli(co = 60_000) { const t = setInterval(() => { void krok().catch(() => {}); }, co); t.unref?.(); return t; } };
+}
+
+/** Na prośbę człowieka: ComfyUI oddaje kartę, ale tylko gdy nic nie liczy. */
+export async function oddajKarteZSpiacegoRenderu(comfyBase) {
+    let k; try { k = await (await fetch(`${comfyBase}/queue`, { signal: AbortSignal.timeout(5000) })).json(); } catch { return { zrobione: false, zdjete: [], powod: 'ComfyUI śpi, więc nic nie trzyma.' }; }
+    if ((k.queue_running?.length ?? 0) + (k.queue_pending?.length ?? 0) > 0) return { zrobione: false, zdjete: [], powod: 'ComfyUI właśnie liczy. Nie przerywam.' };
+    const przed = await stanKarty(), r = await oddajKarteZRenderu(comfyBase);
+    if (!r.zrobione) return { ...r, zdjete: [] };
+    await new Promise((ok) => setTimeout(ok, 3000)); const po = await stanKarty(), ile = przed.znane && po.znane ? przed.zajeteMiB - po.zajeteMiB : 0;
+    return { zrobione: true, zdjete: ile > 50 ? [{ nazwa: 'ComfyUI', vramMiB: ile }] : [], powod: ile > 50 ? null : 'ComfyUI nic już nie trzymał.' };
+}
+
+/**
  * Zrób miejsce na RENDER.
  *
  * Zwraca `{ wolno, ... }` — `wolno: false` znaczy, że mimo próśb miejsca nie ma
@@ -442,5 +481,6 @@ export default {
     POTRZEBA_NA_RENDER, POTRZEBA_NA_MOWE,
     stanKarty, modeleGlosu, modeleMysli, oddajKarteZMowy, oddajKarteZMysli, oddajKarteZRenderu,
     zrobMiejsceNaRender, zrobMiejsceNaMowe,
+    utworzUsypiaczRenderu, oddajKarteZSpiacegoRenderu,
     skonfiguruj, procesyKarty, modelKlonu, oddajKarteZKlonu, przedRenderem, pamiecKarty, ODSTEP_PROSB_MS,
 };

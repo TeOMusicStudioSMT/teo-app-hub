@@ -58,6 +58,7 @@ export function rozpoznaj({ name = '', cmd = '', pid, wlasnyPid = cfg.wlasnyPid 
     if (/-m\s+pip\b|[\\/]pip(3)?(\.exe)?\s+install/i.test(c)) return { opis: 'instalacja pip (np. środowisko Kuźni)', chroniony: false, uwaga: 'Zamknięcie przerwie instalację.' };
     if (/whisper/i.test(c)) return { opis: 'Whisper (rozpoznawanie mowy)', chroniony: false, zamknij: 'uwaga', uwaga: 'Przerwie transkrypcję w toku.' };
     if (/kokoro|piper|xtts|f5-?tts|chatterbox/i.test(c)) return { opis: 'głos Katedry (TTS)', chroniony: false, zamknij: 'tak', uwaga: 'Można zamknąć, gdy nic nie mówi — wróci przy następnym głosie.' };
+    if (/acemusic|ace[-_]?step/i.test(c)) return { opis: 'ACE-Music (muzyka Joanny)', chroniony: false, zamknij: 'tak', uwaga: 'Można zamknąć, gdy Joanna nie komponuje. Most włączy usługę sam przy następnym utworze.' };
     if (n.startsWith('ollama')) return { opis: 'Ollama (modele językowe)', chroniony: false, zamknij: 'nie', uwaga: 'Lepiej nie — wyłączy stado, czat i produkcję gier do restartu Ollamy. Pamięć modelu zwolni się sama po 5 min bezczynności.' };
     if (/unrealeditor|ue4editor|ue5/i.test(n)) return { opis: 'Unreal Engine', chroniony: false, zamknij: 'uwaga', uwaga: 'Zapisz pracę w UE.' };
     if (n === 'claude') return { opis: 'Claude Code (Klaudiusz / Główny)', chroniony: false, zamknij: 'nie', uwaga: 'Lepiej nie — przerwie rozmowę z Klaudiuszem albo pracę Głównego.' };
@@ -206,7 +207,7 @@ export function tekstKarty(k) {
     for (const t of k.trzymaja ?? []) linie.push(`- ${t.kto}: ${t.co} — ${t.vramMiB ? `${t.vramMiB} MiB` : 'nic na karcie'}${t.uwaga ? ` (${t.uwaga})` : ''}`);
     const programy = (k.procesy ?? []).map((p) => `${p.program}#${p.pid}${p.vramMiB != null ? ` ${p.vramMiB} MiB` : ''}`);
     if (programy.length) linie.push(`- programy na karcie${(k.procesy ?? []).every((p) => p.vramMiB == null) ? ' (sterownik nie podaje pamięci na proces)' : ''}: ${programy.join(', ')}`);
-    linie.push('- zwolnij kartę (model głosu, Ollama, VoiceStudio — proszą, nic nie zabija): /zwolnij karte');
+    linie.push('- zwolnij kartę (model głosu, Ollama, VoiceStudio, ComfyUI bez roboty — proszą, nic nie zabija): /zwolnij karte');
     return linie.join('\n');
 }
 
