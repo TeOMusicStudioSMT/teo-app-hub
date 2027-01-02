@@ -120,6 +120,7 @@ import { utworzWspolnaPule, zamontujTrasyPuli } from './services/WspolnaPula.js'
 import { utworzLadownie, zamontujTrasyLadowni } from './services/LadowniaStatkow.js';
 import { utworzSklepStatkow, zamontujTrasySklepuStatkow } from './services/SklepStatkow.js';
 import { utworzStatki, zamontujTrasyStatkow } from './services/StatkiGrv.js';
+import { utworzOdciski, zamontujTrasyOdciskow } from './services/OdciskPartii.js';
 import { zamontujTrasyRingu } from './services/RingTaneczny.js';
 import { zamontujTrasyAreny } from './services/ArenaSieciowa.js';
 import { utworzBazylike } from './services/BazylikaDzwieku.js';
@@ -4903,6 +4904,8 @@ const StatkiGrv = utworzStatki({
     podpisz: (t) => Wizytowka.podpiszTekst(t),
 });
 zamontujTrasyStatkow(app, StatkiGrv);
+// 🖐️ Odcisk partii (services/OdciskPartii.js): most odtwarza zapis gry jej własnymi zasadami. Pierwszy krok Tworu Stada.
+zamontujTrasyOdciskow(app, utworzOdciski({ katalogApek: APKI_DIR }));
 // 💰 Ładownia statków, wraki i Pula Skarbów (services/LadowniaStatkow.js): prawdziwe GRV na trzech kontach Księgi.
 const LadowniaStatkow = utworzLadownie({
     katalog: ANTIGRAVITY_DIR, katalogGry: path.join(APKI_DIR, 'one-jo-puso'), statki: () => StatkiGrv, szyna: Szyna, naSprzedaz: (id) => SklepStatkow.naSprzedaz(id),

@@ -1,6 +1,6 @@
 # 📎 Twór Stada: artefakt z odcisku partii (Asset GRV)
 
-_Suweren, 2 stycznia 2027: „Spinacz = Stado Katedry”. Status: 🗺️ projekt, nic z tego jeszcze nie działa. Pierwsza gra: Złota Pauza._
+_Suweren, 2 stycznia 2027: „Spinacz = Stado Katedry”. Status: krok 1 (odcisk) działa, reszta to 🗺️ projekt. Pierwsza gra: Złota Pauza._
 
 ## Pomysł w trzech zdaniach
 
@@ -59,7 +59,7 @@ Nowe są: rodzaj `twor` w księdze, oferta w Marketplace i ekran finału w grze.
 
 ## 6. Kolejność
 
-1. **Odcisk:** liczenie w grze i w moście z tej samej reguły, wzór na ekranie końca. Gotowe, gdy oba wyniki są równe co do znaku.
+1. **Odcisk** (jest): liczenie w grze i w moście z tej samej reguły, wzór na ekranie końca. Gotowe, gdy oba wyniki są równe co do znaku.
 2. **Twór:** metryka, nazwa, obraz, Izba zgód, wpis narodzin. Tylko artefakty.
 3. **Sprzedaż:** oferta, akt własności, 10%. Gotowe po teście na dwóch Katedrach.
 4. **Zabawki i moduły** wracają do gry.
@@ -67,7 +67,4 @@ Nowe są: rodzaj `twor` w księdze, oferta w Marketplace i ekran finału w grze.
 ## Decyzje Suwerena (2 stycznia 2027)
 
 - **Trzy twory dziennie**, każdy po ✓ Suwerena.
-
-## Do rozstrzygnięcia
-
-- Czy twór kosztuje GRV przy narodzinach? Propozycja: nie, ceną jest wygrana partia.
+- **Narodziny nie kosztują GRV.** Ceną jest wygrana partia.

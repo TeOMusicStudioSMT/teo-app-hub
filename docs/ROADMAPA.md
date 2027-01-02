@@ -4,7 +4,7 @@ Kierunki zatwierdzone przez Suwerena, które mają już opis, ale jeszcze nie s�
 
 | Kierunek | Opis | Następny krok |
 |---|---|---|
-| 📎 **Twór Stada (Asset GRV)** | [twor-stada-asset-grv.md](designs/twor-stada-asset-grv.md) | Odcisk partii w Złotej Pauzie |
+| 📎 **Twór Stada (Asset GRV)** | [twor-stada-asset-grv.md](designs/twor-stada-asset-grv.md) | Odcisk partii działa; teraz artefakt: metryka, nazwa, obraz, ✓ w Izbie zgód |
 | 🥕 **Fizyczne Bliźniaki (PEIE)** | [fizyczne-blizniaki-peie.md](designs/fizyczne-blizniaki-peie.md) | Karta nadwyżki u siebie, bez sieci; na start tylko „oddam” |
 
 ## Zwiad na później
