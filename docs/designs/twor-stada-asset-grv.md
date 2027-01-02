@@ -1,6 +1,6 @@
 # 📎 Twór Stada: artefakt z odcisku partii (Asset GRV)
 
-_Suweren, 2 stycznia 2027: „Spinacz = Stado Katedry”. Status: krok 1 (odcisk) działa, reszta to 🗺️ projekt. Pierwsza gra: Złota Pauza._
+_Suweren, 2 stycznia 2027: „Spinacz = Stado Katedry”. Status: kroki 1 (odcisk) i 2 (artefakt: `services/TworyStada.js`) są w kodzie, reszta to 🗺️ projekt. Pierwsza gra: Złota Pauza._
 
 ## Pomysł w trzech zdaniach
 
@@ -60,7 +60,7 @@ Nowe są: rodzaj `twor` w księdze, oferta w Marketplace i ekran finału w grze.
 ## 6. Kolejność
 
 1. **Odcisk** (jest): liczenie w grze i w moście z tej samej reguły, wzór na ekranie końca. Gotowe, gdy oba wyniki są równe co do znaku.
-2. **Twór:** metryka, nazwa, obraz, Izba zgód, wpis narodzin. Tylko artefakty.
+2. **Twór:** metryka, nazwa, obraz, Izba zgód, wpis narodzin. Tylko artefakty. _W kodzie od 2 stycznia 2027. Odrzucony odcisk nie wraca, a odrzucony twór liczy się do trzech dziennie. Gdy pędzel zawiedzie, twór czeka bez obrazu i można go namalować od nowa._
 3. **Sprzedaż:** oferta, akt własności, 10%. Gotowe po teście na dwóch Katedrach.
 4. **Zabawki i moduły** wracają do gry.
 

@@ -69,6 +69,7 @@ export const SCIEZKI_TYLKO_LOKALNE = [
     '/api/sklep-statkow',   // ⛵🛒 Sklep Statków: wystawienie i zakup za GRV — tylko przy maszynie
     '/api/grv/statki',       // ⛵ Statki GRV: podpisana księga wodowań, rejsów i rozbić — tylko przy maszynie
     '/api/grv/odcisk',       // 🖐️ Odcisk partii: most odtwarza zapis gry — tylko przy maszynie
+    '/api/twory',            // 📎 Twory Stada: model, FLUX i podpisana księga — przy maszynie; ✓ z telefonu idzie przez Izbę
     '/api/grv/kapitanowie',   // 🛟 Rozbitkowie z innych Katedr na naszym morzu — tylko przy maszynie
     '/api/grv/gry',          // 🪙 Sakiewka gier: GRV znalezione i wydane w grach — tylko przy maszynie
     '/api/teoquest/',        // 🎁 Łupy Stada: talizmany do TeoQuest (model, puppeteer) — przy maszynie; z telefonu decyzje idą przez Izbę zgód

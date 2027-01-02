@@ -121,6 +121,7 @@ import { utworzLadownie, zamontujTrasyLadowni } from './services/LadowniaStatkow
 import { utworzSklepStatkow, zamontujTrasySklepuStatkow } from './services/SklepStatkow.js';
 import { utworzStatki, zamontujTrasyStatkow } from './services/StatkiGrv.js';
 import { utworzOdciski, zamontujTrasyOdciskow } from './services/OdciskPartii.js';
+import { utworzTwory, zamontujTrasyTworow } from './services/TworyStada.js';
 import { zamontujTrasyRingu } from './services/RingTaneczny.js';
 import { zamontujTrasyAreny } from './services/ArenaSieciowa.js';
 import { utworzBazylike } from './services/BazylikaDzwieku.js';
@@ -4905,7 +4906,8 @@ const StatkiGrv = utworzStatki({
 });
 zamontujTrasyStatkow(app, StatkiGrv);
 // 🖐️ Odcisk partii (services/OdciskPartii.js): most odtwarza zapis gry jej własnymi zasadami. Pierwszy krok Tworu Stada.
-zamontujTrasyOdciskow(app, utworzOdciski({ katalogApek: APKI_DIR }));
+const Odciski = utworzOdciski({ katalogApek: APKI_DIR });
+zamontujTrasyOdciskow(app, Odciski);
 // 💰 Ładownia statków, wraki i Pula Skarbów (services/LadowniaStatkow.js): prawdziwe GRV na trzech kontach Księgi.
 const LadowniaStatkow = utworzLadownie({
     katalog: ANTIGRAVITY_DIR, katalogGry: path.join(APKI_DIR, 'one-jo-puso'), statki: () => StatkiGrv, szyna: Szyna, naSprzedaz: (id) => SklepStatkow.naSprzedaz(id),
@@ -16575,6 +16577,20 @@ const LupyStada = utworzLupyStada({ katalog: path.join(ANTIGRAVITY_DIR, 'lupy-st
     zrzut: ({ zapytanie, plik }) => AppStudio.zrzutGry('teoquest', { zapytanie, plik, czekajMs: 400 }),
     nagroda: (o) => nagrodaZaPrace(o), jajo: { decyzja: (o) => Jajo.decyzja(o), wiesc: (o) => Jajo.wiesc(o) } });
 zamontujTrasyLupow(app, LupyStada); Izba.zarejestruj(LupyStada.zrodloIzby);
+// 📎 Twory Stada (services/TworyStada.js): z odcisku wygranej partii kod liczy metrykę, Pionek nazywa, Paleta maluje, ✓ w Izbie wpisuje do księgi.
+const TworyStada = utworzTwory({ katalog: path.join(ANTIGRAVITY_DIR, 'twory-stada'), odciski: Odciski,
+    pisz: async ({ system, prompt, model, ksztalt }) => (await piszModelem(model, system, prompt, { json: ksztalt ?? true })).tekst,
+    model: (agent) => TrybKatedry.modelDla(ModeleAgentow.modelZPamieci(agent) || modelMechanika()),
+    karta: async (agent) => (await Persony.karta(agent))?.tresc ?? null,
+    rysuj: async ({ prompt, ziarno }) => {
+        const przed = await stanWideoZBudzeniem('Obraz Tworu Stada');
+        if (!przed.comfy) throw new Error(przed.braki.join(' | '));
+        await Karta.przedRenderem('obrazem Tworu Stada').catch(() => {});
+        return Assety3D.kadrFilmu({ prompt, ziarno, szer: 1024, wys: 1024, prefiks: 'katedra/twory-stada/twor' });
+    },
+    nick: async () => (await Wizytowka.profil()).nick || null, klucz: async () => (await Wizytowka.klucz()).publiczny, podpisz: (t) => Wizytowka.podpiszTekst(t),
+    nagroda: (o) => nagrodaZaPrace(o), jajo: { decyzja: (o) => Jajo.decyzja(o), wiesc: (o) => Jajo.wiesc(o) } });
+zamontujTrasyTworow(app, TworyStada); Izba.zarejestruj(TworyStada.zrodloIzby);
 // 🏝️ Wyspy Stada (services/WyspyStada.js): TeOgochi wymyślają Wyspę Dnia do TeoQuest, mapę układa kod, gra sama sprawdza, że da się ją przejść, ✓ w Izbie wynurza ją z mgły.
 const WyspyStada = utworzWyspyStada({ katalog: path.join(ANTIGRAVITY_DIR, 'wyspy-stada'), katalogGry: path.join(APKI_DIR, 'teoquest'),
     pisz: async ({ system, prompt, model, ksztalt }) => (await piszModelem(model, system, prompt, { json: ksztalt ?? true })).tekst,
