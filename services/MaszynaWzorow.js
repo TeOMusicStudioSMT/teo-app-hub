@@ -14,7 +14,7 @@ import path from 'path';
 
 const blad = (status, message) => Object.assign(new Error(message), { status });
 export const CO = ['iskra', 'plan'], JEZYKI = { pl: 'po polsku', en: 'po angielsku' }, PAMIEC = 300;
-const DZIELA = ['krótki film bez ani jednego słowa', 'mała gra na pięć minut', 'piosenka', 'obraz do powieszenia na ścianie', 'zabawka z papieru albo drewna', 'książeczka na trzy strony', 'słuchowisko na jeden głos', 'taniec dla jednego stworka', 'nietypowy sprzęt domowy', 'pocztówka z miejsca, którego nie ma'];
+const DZIELA = ['krótki film bez ani jednego słowa', 'mała gra na pięć minut', 'piosenka', 'obraz do powieszenia na ścianie', 'zabawka z papieru albo drewna', 'książeczka na trzy strony', 'słuchowisko na jeden głos', 'taniec dla jednego stworka', 'krótka bajka do opowiedzenia na głos', 'pocztówka z miejsca, którego nie ma'];
 const HACZYKI = ['wszystko dzieje się od końca', 'nikt nie może się spieszyć', 'najważniejsza rzecz jest za mała, żeby ją zauważyć', 'bohaterem jest dźwięk', 'da się to zrobić tylko we dwoje', 'po wszystkim zostaje mniej, niż było', 'każda pomyłka coś dodaje', 'wszystko wisi w powietrzu'];
 const TEMATY = ['coś, co leży odłożone od tygodni', 'krótki ruch na świeżym powietrzu', 'dobre słowo dla kogoś bliskiego', 'coś zrobione rękami, bez ekranu', 'jeden kąt, który prosi się o porządek', 'piosenka wysłuchana od początku do końca', 'coś dobrego do zjedzenia', 'mały szkic pomysłu na kartce'];
 const PULAPKI = { sprezyna: 'sprężyna', magnes: 'magnes', katapulta: 'katapulta', zapadnia: 'zapadnia' };
